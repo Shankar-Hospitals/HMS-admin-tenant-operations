@@ -36,7 +36,7 @@ jobs:
       E2E_ENVIRONMENT: E2E
       PYTHONPATH: ${{ github.workspace }}/backend
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           fetch-depth: 0
       - name: Generate ephemeral CI secret material
@@ -49,7 +49,7 @@ jobs:
           echo "::add-mask::$ci_secret_key"
           echo "SECRET_KEY=$ci_secret_key" >> "$GITHUB_ENV"
           echo "INTEGRATION_MASTER_KEY_FILE=$ci_master_key_path" >> "$GITHUB_ENV"
-      - uses: actions/setup-python@v5
+      - uses: actions/setup-python@v7
         with:
           python-version: '3.12'
       - name: Install backend dependencies
@@ -347,7 +347,7 @@ jobs:
           echo "Gitleaks full legacy history finding count: $full_history_count"
       - name: Upload Playwright artifacts on failure
         if: failure()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: phase1-playwright-failure-artifacts
           path: |
