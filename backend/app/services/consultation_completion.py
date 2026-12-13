@@ -18,6 +18,7 @@ from app.models.tenant.queue_token import QueueToken
 from app.models.tenant.visit import Visit, VisitStatus
 from app.core.prescription_pdf_service import canonical_prescription_snapshot
 from app.services.prescription_clinical import clinical_sections
+from app.services.referrals import mark_seen as mark_referral_seen
 from app.services.appointment_lifecycle import complete_linked_appointment
 from app.services.audit_service import record_audit
 from app.services.patient_routing import ensure_route
@@ -89,6 +90,7 @@ async def complete_consultation(session: AsyncSession, visit_id: uuid.UUID, curr
     await VisitWorkflowService.transition(session, visit, VisitStatus.CONSULTATION_COMPLETED, current_user.get("sub"), VisitTransitionSource.DOCTOR)
     await VisitWorkflowService.transition(session, visit, VisitStatus.CLOSED, current_user.get("sub"), VisitTransitionSource.DOCTOR)
     await complete_linked_appointment(session, visit, current_user)   # A-10
+    await mark_referral_seen(session, visit, now)   # A-18: a referral that booked this visit is now seen
     token = (await session.execute(select(QueueToken).where(QueueToken.visit_id == visit.id).with_for_update())).scalar_one_or_none()
     if token:
         token.status = "completed"

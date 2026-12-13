@@ -134,3 +134,13 @@ async def validate_slot(
     if schedule is None:
         raise ValueError("Slot is not part of an active doctor schedule")
     return match, schedule
+
+
+async def first_free_slot(session: AsyncSession, doctor_id: uuid.UUID, target_date: date, *,
+                          tenant_schema: str | None = None) -> datetime | None:
+    """The first slot on ``target_date`` that is still in the future and has room (follow-ups, referrals)."""
+    _, slots = await available_slots(session, doctor_id, target_date, tenant_schema=tenant_schema,
+                                     include_unavailable=False)
+    now = datetime.now(timezone.utc)
+    free = [s for s in slots if s.is_available and s.remaining_capacity > 0 and s.slot_time > now]
+    return free[0].slot_time if free else None

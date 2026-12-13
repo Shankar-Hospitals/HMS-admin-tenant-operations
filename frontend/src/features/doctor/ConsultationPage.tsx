@@ -17,6 +17,7 @@ import { useWebSocket } from '@/hooks/useWebSocket'
 import type { Visit, Vitals, PatientHistoryItem, Consultation } from '@/types/common'
 import ClinicalAlertBanner from '@/components/shared/ClinicalAlertBanner'
 import BookFollowUpButton from '@/components/shared/BookFollowUpButton'
+import ReferralPanel from '@/components/shared/ReferralPanel'
 import { masterDataService, type ICD10Code } from '@/services/masterDataService'
 import CompleteConsultationDialog from '@/components/shared/CompleteConsultationDialog'
 
@@ -542,6 +543,7 @@ export default function ConsultationPage() {
         ) : (
           <>
             <ClinicalAlertBanner patientId={selectedVisit.patient_id} canEdit />
+            <ReferralPanel visitId={selectedVisit.id} doctorId={selectedVisit.doctor_id} />
             {isConsultationCompleted && (
               <div role="status" className="bg-emerald-50 border border-emerald-200 rounded-xl p-4 text-sm text-emerald-800">
                 This consultation is completed and the Visit is closed. Further clinical changes require the controlled amendment workflow.

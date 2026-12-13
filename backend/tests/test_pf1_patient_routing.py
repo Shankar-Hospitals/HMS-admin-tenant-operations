@@ -18,6 +18,7 @@ def _compile_jsonb_as_json(type_, compiler, **kw):
     return "JSON"
 
 from app.db.base import Base
+from app.models.tenant.referral import Referral
 from app.models.tenant.vitals import Vitals
 from app.models.tenant.patient_allergy import PatientAllergy
 from app.models.tenant.clinical_alert import ClinicalAlert
@@ -41,6 +42,7 @@ from app.services.patient_routing import expire_steps, present_step, transition_
 _TABLES = [
     OutboxEvent.__table__,  # A-03: emit_event() writes here in the same transaction
     Vitals.__table__, PatientAllergy.__table__, ClinicalAlert.__table__,  # A-17: PDF snapshot reads them
+    Referral.__table__,  # A-18: completion marks a referral seen
     Patient.__table__, Doctor.__table__, Visit.__table__, Consultation.__table__,
     Prescription.__table__, PrescriptionItem.__table__, LabOrder.__table__, Invoice.__table__, InvoiceLine.__table__,
     QueueToken.__table__, PharmacyQueue.__table__, AuditLog.__table__,

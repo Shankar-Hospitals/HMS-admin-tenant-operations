@@ -6,6 +6,7 @@ from app.api.v1.auth import router as auth_router
 from app.api.v1.billing import router as billing_router, webhook_router as billing_webhook_router
 from app.api.v1.cash_shifts import router as cash_shifts_router
 from app.api.v1.patient_clinical import allergies_router, follow_ups_router, settings_router
+from app.api.v1.referrals import router as referrals_router
 from app.api.v1.feedback import router as feedback_router
 from app.api.v1.consultations import router as consultations_router
 from app.api.v1.clinical_alerts import router as clinical_alerts_router
@@ -77,6 +78,7 @@ api_router.include_router(cash_shifts_router, prefix="/cash-shifts", tags=["cash
 api_router.include_router(allergies_router, prefix="/patient-allergies", tags=["patient-allergies"], **_tenant_guard)  # A-17
 api_router.include_router(follow_ups_router, prefix="/follow-ups", tags=["follow-ups"], **_tenant_guard)  # A-17
 api_router.include_router(settings_router, prefix="/settings", tags=["settings"], **_tenant_guard)  # A-17
+api_router.include_router(referrals_router, prefix="/referrals", tags=["referrals"], **_tenant_guard)  # A-18
 api_router.include_router(feedback_router, prefix="/feedback", tags=["feedback"], **_tenant_guard)
 api_router.include_router(nurse_departments_router, prefix="/nurse-departments", tags=["nurse-departments"], **_tenant_guard)
 api_router.include_router(nurse_roster_router, prefix="/nurse-roster", tags=["nurse-roster"], **_tenant_guard)

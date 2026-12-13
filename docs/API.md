@@ -252,6 +252,26 @@ Endpoints:
   (PUT: hospital_admin, audited; default true). When false, the WhatsApp/SMS link sends a separate
   `prescription_patient` document without the diagnosis; the hospital's copy is unchanged.
 
+## Referrals (A-18)
+
+- `POST /api/v1/referrals` (the visit's doctor, hospital_admin) `{visit_id, kind: internal|external, reason,
+  clinical_summary?, urgency: routine|urgent, …}` → 201, numbered `REF-000001` per hospital, audited.
+  - **internal** `{to_doctor_id, slot_time? | on_date?}`: books an appointment with that doctor in the same
+    transaction (at `slot_time`, else the first free slot on `on_date`, default today; never in the past). Status
+    `BOOKED`, `appointment_id` set, appointment notes `Referral REF-…`. 409 when the day has no free slot; 422 when
+    referring to the visit's own doctor.
+  - **external** `{external_doctor_name? , external_facility?, external_specialty?}` (at least one): status
+    `REFERRED`, no appointment.
+- `GET /api/v1/referrals/incoming?status_filter=` — internal referrals to the calling doctor (all for an admin).
+- `GET /api/v1/referrals/visit/{visit_id}` → `{made: [...], received}`; `received` is the referral whose appointment
+  this visit was checked in from, so the receiving doctor sees the reason and summary.
+- Completing the receiving consultation marks the referral `SEEN`.
+- `POST /api/v1/referrals/{id}/cancel` `{reason}` (referring doctor or admin; 409 once seen or cancelled).
+  Cancelling does not cancel the booked appointment.
+- `GET /api/v1/referrals/{id}/letter` → referral letter PDF (patient name, UHID, age, gender, recipient, reason,
+  summary, diagnosis, vitals, allergies, lab tests, referring doctor; no phone or Aadhaar). Stored write-once as
+  document type `referral_letter`; a new version only when the content changed.
+
 ## Public and field APIs (A-08)
 
 Three route groups, each accepting only its own kind of bearer token (the middleware answers `403` for the wrong

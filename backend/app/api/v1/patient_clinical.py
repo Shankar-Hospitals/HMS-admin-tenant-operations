@@ -2,7 +2,6 @@
 from __future__ import annotations
 
 import uuid
-from datetime import datetime, timezone
 from typing import List
 
 from fastapi import APIRouter, Depends, HTTPException, status
@@ -24,7 +23,7 @@ from app.schemas.patient_allergy import (
 from app.services import follow_up, hospital_settings, patient_allergies
 from app.services.appointment_status import actor_id
 from app.services.audit_service import record_audit
-from app.services.doctor_availability_service import available_slots
+from app.services.doctor_availability_service import first_free_slot
 
 allergies_router = APIRouter()
 follow_ups_router = APIRouter()
@@ -161,14 +160,10 @@ async def book_follow_up(payload: FollowUpBook, session: AsyncSession = Depends(
 
     slot_time = payload.slot_time
     if slot_time is None:
-        _, slots = await available_slots(session, visit.doctor_id, consultation.follow_up_date,
-                                         tenant_schema=current_user.get("tenant_schema"),
-                                         include_unavailable=False)
-        now = datetime.now(timezone.utc)
-        free = [s for s in slots if s.is_available and s.remaining_capacity > 0 and s.slot_time > now]
-        if not free:
+        slot_time = await first_free_slot(session, visit.doctor_id, consultation.follow_up_date,
+                                          tenant_schema=current_user.get("tenant_schema"))
+        if slot_time is None:
             raise HTTPException(status_code=409, detail="No free slot with this doctor on the follow-up date")
-        slot_time = free[0].slot_time
     appointment = AppointmentCreate(patient_id=visit.patient_id, doctor_id=visit.doctor_id, slot_time=slot_time,
                                     channel="desk", appt_type="opd", notes="Follow-up booked from consultation")
     return await _create_appointment(appointment, session, current_user, hold=False)
