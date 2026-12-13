@@ -2,10 +2,14 @@ from typing import Optional
 import uuid
 from datetime import date
 
-from sqlalchemy import Boolean, Date, ForeignKey, Integer, String, Text
+from sqlalchemy import Boolean, Date, ForeignKey, Integer, Sequence, String, Text
 from sqlalchemy.orm import Mapped, mapped_column
 
 from app.db.base import Base, TimestampMixin
+
+
+# A-21: per-hospital UHID numbers (created by migration 0114; declared here so metadata.create_all makes it too).
+UHID_SEQUENCE = Sequence("uhid_seq", start=1, metadata=Base.metadata)
 
 
 class Patient(Base, TimestampMixin):
