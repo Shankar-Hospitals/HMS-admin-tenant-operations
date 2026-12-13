@@ -70,8 +70,9 @@ def test_series_continues_from_a_set_number_and_skips_taken_uhids(schema):
     with pytest.raises(HTTPException) as exc:            # never backwards
         _set_format(schema, next_number=10)
     assert exc.value.status_code == 422
-    with pytest.raises(HTTPException):                   # longer than patients.uhid (20)
-        _set_format(schema, prefix="ABCDEFGHIJ", separator="-", digits=9)
+    with pytest.raises(HTTPException) as exc:            # invalid separator
+        _set_format(schema, separator="_")
+    assert exc.value.status_code == 422
     view = _run(_with_session(schema, lambda s: get_uhid_settings(session=s, _=_admin(schema))))
     assert (view["next_number"], view["next_uhid"]) == (4502, "SSSH-04502")
 
@@ -110,7 +111,8 @@ def test_aadhaar_is_encrypted_masked_and_searchable_by_last4(schema):
     audits = _run(_fetch(schema, "SELECT old_value::text AS o, new_value::text AS n FROM audit_logs"
                                  " WHERE resource_id = :r", r=str(patient.id)))
     assert all(AADHAAR not in (a["o"] or "") + (a["n"] or "") and "999988887777" not in (a["n"] or "") for a in audits)
-    assert any('"7777"' in (a["n"] or "") for a in audits)
+    # The change is recorded; the audit service redacts even the last four digits.
+    assert any('"aadhaar_last4": "[REDACTED]"' in (a["n"] or "") for a in audits)
 
 
 def test_aadhaar_is_optional(schema):
