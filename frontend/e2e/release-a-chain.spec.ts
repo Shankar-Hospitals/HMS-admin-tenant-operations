@@ -580,7 +580,9 @@ test.describe.serial('Release A deterministic OPD chain', () => {
     const invalidSignature = await postWebhook(request, fixture.integration_endpoint_id, validBody, 'tampered-signature')
     expect(invalidSignature.status()).toBe(400)
 
-    const wrongAmountBody = webhookBody(fixture, 'pay_ra5_wrong_amount', 24_999)
+    // A-14: a signed payment below the balance is a genuine part-payment and is recorded; one above the
+    // balance can never be right and is rejected.
+    const wrongAmountBody = webhookBody(fixture, 'pay_ra5_wrong_amount', 25_001)
     const wrongAmount = await postWebhook(request, fixture.integration_endpoint_id, wrongAmountBody)
     expect(wrongAmount.status()).toBe(400)
     expect(await wrongAmount.json()).toMatchObject({ detail: /amount or currency does not match/i })
