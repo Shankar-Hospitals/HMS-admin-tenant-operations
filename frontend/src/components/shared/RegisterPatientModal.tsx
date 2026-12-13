@@ -38,9 +38,12 @@ const patientSchema = z.object({
   address: z.string().optional(),
   insurance_provider: z.string().optional(),
   insurance_id: z.string().optional(),
+  // A-21: optional; when given it must be 12 digits. Stored encrypted by the server.
   aadhar_number: z.string()
     .transform(v => v.replace(/-/g, ''))
-    .pipe(z.string().length(12, 'Aadhar must be exactly 12 digits').regex(/^\d{12}$/, 'Only digits are allowed')),
+    .pipe(z.string().regex(/^(\d{12})?$/, 'Aadhaar must be exactly 12 digits'))
+    .optional(),
+  legacy_uhid: z.string().max(30).optional(),
   emergency_contact_name: z.string().optional(),
   emergency_contact_phone: z.string().optional(),
   emergency_contact_relation: z.string().optional(),
@@ -113,6 +116,8 @@ export function RegisterPatientModal({
       ...values,
       email: values.email || undefined,
       dob: values.dob || undefined,
+      aadhar_number: values.aadhar_number || undefined,
+      legacy_uhid: values.legacy_uhid?.trim() || undefined,
       age: calculatedAge ?? undefined,
     }
     setPendingValues(data)
@@ -238,7 +243,7 @@ export function RegisterPatientModal({
             </Field>
           </div>
 
-          <Field label="Aadhar Number *" error={errors.aadhar_number?.message}>
+          <Field label="Aadhaar Number (optional)" error={errors.aadhar_number?.message}>
             <input
               {...register('aadhar_number')}
               className={inputCls(!!errors.aadhar_number)}
@@ -251,6 +256,11 @@ export function RegisterPatientModal({
                 setValue('aadhar_number', formatted, { shouldValidate: true })
               }}
             />
+          </Field>
+
+          <Field label="Previous UHID (optional)" error={errors.legacy_uhid?.message}>
+            <input {...register('legacy_uhid')} className={inputCls(!!errors.legacy_uhid)} maxLength={30}
+              placeholder="Number from the old system" />
           </Field>
 
           <Field label="Email" error={errors.email?.message}>

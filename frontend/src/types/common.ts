@@ -71,7 +71,10 @@ export interface Patient {
   blood_group?: string
   insurance_provider?: string
   insurance_id?: string
-  aadhar_number?: string
+  /** A-21: Aadhaar is never returned in full; only the last four digits. */
+  aadhaar_last4?: string | null
+  aadhaar_masked?: string | null
+  legacy_uhid?: string | null
   emergency_contact_name?: string
   emergency_contact_phone?: string
   emergency_contact_relation?: string

@@ -44,8 +44,12 @@ CURRENT_USER = {"sub": str(uuid.uuid4()), "tenant_schema": "test_tenant", "role"
 from app.models.tenant.notification import Notification  # noqa: E402
 from app.models.tenant.outbox_event import OutboxEvent  # noqa: E402
 
+from app.models.tenant.patient_allergy import HospitalSetting  # noqa: E402
+
 # A-05: registration queues the welcome notification (notifications + outbox_events)
-_TABLES = [Patient.__table__, AuditLog.__table__, Notification.__table__, OutboxEvent.__table__]
+# A-21: the UHID format is a hospital setting
+_TABLES = [Patient.__table__, AuditLog.__table__, Notification.__table__, OutboxEvent.__table__,
+           HospitalSetting.__table__]
 
 
 @pytest_asyncio.fixture
@@ -136,8 +140,9 @@ async def test_search_by_aadhaar_uhid_phone_and_name(session):
     by_uhid = await list_patients(q=patient.uhid, include_inactive=False, skip=0, limit=20, session=session, _=CURRENT_USER)
     by_phone = await list_patients(q="9876543210", include_inactive=False, skip=0, limit=20, session=session, _=CURRENT_USER)
     by_name = await list_patients(q="asha", include_inactive=False, skip=0, limit=20, session=session, _=CURRENT_USER)
+    by_last4 = await list_patients(q="9012", include_inactive=False, skip=0, limit=20, session=session, _=CURRENT_USER)
 
-    for results in (by_aadhaar, by_uhid, by_phone, by_name):
+    for results in (by_aadhaar, by_uhid, by_phone, by_name, by_last4):
         assert len(results) == 1
         assert results[0].id == patient.id
 

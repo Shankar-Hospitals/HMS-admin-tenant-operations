@@ -13,7 +13,10 @@ export interface PatientCreate {
   blood_group?: string
   insurance_provider?: string
   insurance_id?: string
-  aadhar_number: string
+  /** Optional; 12 digits. Stored encrypted (A-21). */
+  aadhar_number?: string
+  /** The patient's number in the previous system, if any. */
+  legacy_uhid?: string
   emergency_contact_name?: string
   emergency_contact_phone?: string
   emergency_contact_relation?: string
@@ -28,7 +31,7 @@ export interface PatientDuplicateCandidate {
   last_name: string
   phone: string
   dob?: string
-  aadhar_number?: string
+  aadhaar_masked?: string | null
   matched_on: string[]
 }
 

@@ -1,10 +1,10 @@
 """
 Patients API — UHID registration, search, profile management.
 
-UHID format: YYYYMMDD-NNNN  (date of registration + daily sequence)
+UHID: per-hospital series from the ``uhid_seq`` sequence, e.g. ``SSSH-00001`` (A-21; see
+``app.services.patient_identity``). Aadhaar is optional and stored encrypted; responses carry only the last four.
 """
 import uuid
-from datetime import date
 from typing import List, Optional
 
 from fastapi import APIRouter, Depends, HTTPException, Query, status
@@ -14,7 +14,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.dependencies import get_current_user, require_role
 from app.db.engine import get_session, tenant_schema_var
-from app.services import tariff
+from app.services import patient_identity, tariff
 from app.services.notifications import TemplateKey, hospital_context, send_notification
 from app.services.audit_service import record_audit
 from app.models.tenant.consultation import Consultation
@@ -39,18 +39,14 @@ router = APIRouter()
 
 ALLOWED_ROLES = ("receptionist", "hospital_admin", "doctor", "nurse")
 STATUS_ROLES = ("receptionist", "hospital_admin")
-_UHID_GENERATION_ATTEMPTS = 5
 
 
-async def _generate_uhid(session: AsyncSession) -> str:
-    today = date.today().strftime("%Y%m%d")
-    prefix = f"UHID-{today}-"
-    # Count patients registered today
-    result = await session.execute(
-        select(func.count()).select_from(Patient).where(Patient.uhid.like(f"{prefix}%"))
-    )
-    count = result.scalar() or 0
-    return f"{prefix}{count + 1:04d}"
+def _audit_safe(data: dict) -> dict:
+    """Patient fields for the audit trail: never the Aadhaar number, only whether it changed."""
+    out = {k: (v.isoformat() if hasattr(v, "isoformat") else v) for k, v in data.items() if k != "aadhar_number"}
+    if "aadhar_number" in data:
+        out["aadhaar_last4"] = (data["aadhar_number"] or "")[-4:] or None
+    return out
 
 
 async def _find_duplicate_candidates(
@@ -58,19 +54,21 @@ async def _find_duplicate_candidates(
 ) -> List[PatientDuplicateCandidate]:
     """Find active patients that share a phone or Aadhaar number with a new registration."""
     conditions = [Patient.phone == phone]
-    if aadhar_number:
-        conditions.append(Patient.aadhar_number == aadhar_number)
+    aadhaar_condition = patient_identity.aadhaar_matches(aadhar_number) if aadhar_number else None
+    if aadhaar_condition is not None:
+        conditions.append(aadhaar_condition)
 
     rows = (await session.execute(
         select(Patient).where(Patient.is_active == True, or_(*conditions))  # noqa: E712
     )).scalars().all()
 
     candidates = []
+    wanted_hash = patient_identity.pii_crypto.lookup_hash(aadhar_number) if aadhar_number else None
     for row in rows:
         matched_on = []
         if row.phone == phone:
             matched_on.append("phone")
-        if aadhar_number and row.aadhar_number == aadhar_number:
+        if wanted_hash and row.aadhaar_hash == wanted_hash:
             matched_on.append("aadhar_number")
         candidates.append(
             PatientDuplicateCandidate(
@@ -80,7 +78,7 @@ async def _find_duplicate_candidates(
                 last_name=row.last_name,
                 phone=row.phone,
                 dob=row.dob,
-                aadhar_number=row.aadhar_number,
+                aadhaar_masked=row.aadhaar_masked,
                 matched_on=matched_on,
             )
         )
@@ -124,29 +122,22 @@ async def register_patient(
             },
         )
 
-    data = payload.model_dump(exclude={"override_duplicate"})
+    data = payload.model_dump(exclude={"override_duplicate", "aadhar_number"})
     await tariff.require_assignable_plan(session, payload.rate_plan_id)  # A-13
 
-    patient = None
-    last_error: Optional[IntegrityError] = None
-    for _attempt in range(_UHID_GENERATION_ATTEMPTS):
-        uhid = await _generate_uhid(session)
-        patient = Patient(id=uuid.uuid4(), uhid=uhid, **data)
-        session.add(patient)
-        try:
-            await session.commit()
-            break
-        except IntegrityError as exc:
-            # Concurrent registration claimed the same UHID — regenerate and retry.
-            await session.rollback()
-            last_error = exc
-            patient = None
-    else:
-        raise HTTPException(
-            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
-            detail="Could not generate a unique UHID — please try again.",
-        ) from last_error
-
+    try:
+        uhid = await patient_identity.next_uhid(session)     # A-21: sequence, unique under concurrency
+    except patient_identity.UhidFormatError as exc:
+        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=str(exc)) from exc
+    patient = Patient(id=uuid.uuid4(), uhid=uhid, **data)
+    patient_identity.set_aadhaar(patient, payload.aadhar_number)
+    session.add(patient)
+    try:
+        await session.commit()
+    except IntegrityError as exc:
+        await session.rollback()
+        raise HTTPException(status_code=status.HTTP_409_CONFLICT,
+                            detail="The patient could not be saved; please try again.") from exc
     await session.refresh(patient)
 
     await _record_patient_audit(
@@ -155,7 +146,7 @@ async def register_patient(
         action="CREATE",
         old_value=None,
         new_value={
-            **{k: (v.isoformat() if hasattr(v, "isoformat") else v) for k, v in data.items()},
+            **_audit_safe({**data, "aadhar_number": payload.aadhar_number}),
             "uhid": patient.uhid,
             "duplicate_override": bool(duplicates and payload.override_duplicate),
         },
@@ -194,11 +185,14 @@ async def list_patients(
             func.concat(Patient.first_name, " ", Patient.last_name).ilike(term),
             Patient.first_name.ilike(term),
             Patient.last_name.ilike(term),
+            Patient.legacy_uhid.ilike(term),                     # A-21: previous system's number
         ]
-        # Aadhaar is sensitive PII — only match on the full 12-digit number, not partials.
-        digits = q.strip()
-        if digits.isdigit() and len(digits) == 12:
-            conditions.append(Patient.aadhar_number == digits)
+        # Aadhaar (A-21): the last four digits, or the full 12-digit number via its keyed hash.
+        digits = q.strip().replace(" ", "").replace("-", "")
+        if digits.isdigit() and len(digits) == 4:
+            conditions.append(Patient.aadhaar_last4 == digits)
+        elif digits.isdigit() and len(digits) == 12:
+            conditions.append(patient_identity.aadhaar_matches(digits))
         stmt = stmt.where(or_(*conditions))
     stmt = stmt.order_by(Patient.created_at.desc()).offset(skip).limit(limit)
     result = await session.execute(stmt)
@@ -228,6 +222,15 @@ async def update_patient(
     if not patient or not patient.is_active:
         raise HTTPException(status_code=404, detail="Patient not found")
     update_data = payload.model_dump(exclude_unset=True)
+    if "aadhar_number" in update_data:                       # A-21: encrypted; audit only the last four
+        number = update_data.pop("aadhar_number")
+        if (patient.aadhaar_hash or None) != (patient_identity.pii_crypto.lookup_hash(number) if number else None):
+            old_last4 = patient.aadhaar_last4
+            patient_identity.set_aadhaar(patient, number)
+            await _record_patient_audit(
+                session, patient_id=patient.id, action="UPDATE", current_user=current_user,
+                old_value={"aadhaar_last4": old_last4}, new_value={"aadhaar_last4": patient.aadhaar_last4},
+            )
     if update_data.get("rate_plan_id") is not None and update_data["rate_plan_id"] != patient.rate_plan_id:
         await tariff.require_assignable_plan(session, update_data["rate_plan_id"])  # A-13
 
