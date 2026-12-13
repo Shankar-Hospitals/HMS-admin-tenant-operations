@@ -40,6 +40,7 @@ describe('navConfig RBAC filtering', () => {
       'Pharmacy',
       'Inventory & Purchase',
       'Billing & Finance',
+      'Reports',
       'Administration',
     ])
     expect(leafLabels(tree)).toEqual(
@@ -63,12 +64,12 @@ describe('navConfig RBAC filtering', () => {
 
   it('operations manager sees operations, stock and purchasing, but no clinical, billing or settings screens', () => {
     const tree = filterNavTree(NAV_TREE, ctx({ role: 'operations_manager', hasPermission: () => true }))
-    expect(domainLabels(tree)).toEqual(['Front Office', 'Pharmacy', 'Inventory & Purchase', 'Administration'])
+    expect(domainLabels(tree)).toEqual(['Front Office', 'Pharmacy', 'Inventory & Purchase', 'Reports', 'Administration'])
     expect(leafLabels(tree)).toEqual([
       'Dashboard', 'Patients', 'Appointments', 'Doctor Disruptions', 'OPD Queue', 'Patient Routing',
       'Stock Quarantine', 'Recall & Transfers', 'Inventory Counts',
       'Indents', 'Purchase Orders', 'Goods Receipts',
-      'Schedules & Slots', 'Nurse Roster (manage)',
+      'MIS Reports', 'Schedules & Slots', 'Nurse Roster (manage)',
     ])
   })
 
@@ -134,7 +135,7 @@ describe('navConfig RBAC filtering', () => {
   it('hides groups and subsections with no visible children', () => {
     // Billing officer has no clinical/lab/administration access at all.
     const tree = filterNavTree(NAV_TREE, ctx({ role: 'billing_officer' }))
-    expect(domainLabels(tree)).toEqual(['Front Office', 'Inventory & Purchase', 'Billing & Finance'])
+    expect(domainLabels(tree)).toEqual(['Front Office', 'Inventory & Purchase', 'Billing & Finance', 'Reports'])
   })
 
   it('hides Pharmacy Dashboard without the required P34 permission', () => {
