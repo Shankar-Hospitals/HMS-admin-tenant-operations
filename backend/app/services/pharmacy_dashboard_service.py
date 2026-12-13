@@ -31,7 +31,7 @@ REPORT_NAMES = (
     "sales-payments", "dispensing", "purchase-grn", "patient-returns",
     "supplier-returns", "outside-purchases", "current-stock", "inventory-valuation",
     "reorder", "expiry", "stock-ledger", "stock-adjustments", "stock-count-variance",
-    "inventory-movement", "alerts", "audit",
+    "inventory-movement", "alerts", "audit", "scheduled-drugs",
 )
 
 
@@ -442,6 +442,7 @@ async def report_rows(
     supplier_id: UUID | None = None,
     status: str | None = None,
     alert_type: str | None = None,
+    schedule: str | None = None,
 ) -> dict[str, Any]:
     if report not in REPORT_NAMES:
         raise HTTPException(status_code=404, detail="Unknown Pharmacy report")
@@ -457,6 +458,23 @@ async def report_rows(
         "batch_number": batch_number, "supplier_id": supplier_id,
         "status": status, "alert_type": alert_type,
     }
+
+    if report == "scheduled-drugs":
+        # A-19: Schedule H/H1/X register, built from consumed dispense allocations and retail sales.
+        from app.services.schedule_register import register_rows
+
+        applied_filters["schedule"] = schedule
+        items = await register_rows(
+            session, tenant_id=tenant_id, facility_id=facility_id, start=start, end=end,
+            zone=ZoneInfo(resolved_timezone), pharmacy_location_id=pharmacy_location_id,
+            schedule=schedule, medicine_id=medicine_id, batch_number=batch_number,
+        )
+        return {
+            "report": report,
+            "metadata": {"business_date": datetime.now(_resolved_timezone(timezone_name)).date(), "timezone": resolved_timezone, "facility_id": facility_id, "pharmacy_location_id": pharmacy_location_id, "generated_at": datetime.now(timezone.utc), "currencies": ["INR"]},
+            "filters": applied_filters, "items": items[(page - 1) * page_size:page * page_size],
+            "total": len(items), "page": page, "page_size": page_size,
+        }
 
     if report == "inventory-movement":
         inventory_conditions = [InventoryBatch.tenant_id == tenant_id, InventoryBatch.facility_id == facility_id, InventoryBatch.status.in_(_ACTIVE_INVENTORY_STATUSES)]

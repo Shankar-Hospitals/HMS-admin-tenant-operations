@@ -272,6 +272,32 @@ Endpoints:
   summary, diagnosis, vitals, allergies, lab tests, referring doctor; no phone or Aadhaar). Stored write-once as
   document type `referral_letter`; a new version only when the content changed.
 
+## Schedule H/H1/X drug register (A-19)
+
+A new report in the existing Pharmacy reports framework (`/api/v1/pharmacy-dashboard`), so it uses the same
+permissions (`PHARMACY_REPORT_VIEW` to view, `PHARMACY_REPORT_EXPORT` to download), facility scope and
+366-day range limit. Pharmacists can see it.
+
+| Method | Path | Notes |
+| --- | --- | --- |
+| GET | `/pharmacy-dashboard/reports/scheduled-drugs` | Paged rows. Query: `start_date`, `end_date`, `pharmacy_location_id`, `medicine_id`, `batch_number`, `schedule` (`H`, `H1` or `X`; omitted means all three). |
+| GET | `/pharmacy-dashboard/reports/scheduled-drugs/export` | CSV, same filters (the generic export endpoint gains `schedule`). Audited. |
+| GET | `/pharmacy-dashboard/reports/scheduled-drugs/pdf` | Landscape A4 register PDF, same filters, max 10,000 rows. Audited as `PHARMACY_REPORT_EXPORTED` with `format: pdf`. |
+
+Each row is one batch issued: `dispensed_at` (in the tenant time zone), `schedule`, `source` (`OPD` or `RETAIL`),
+`reference` (dispense id, or the retail receipt number), `patient_name`, `patient_uhid` (or the retail customer
+reference), `prescriber_name`, `prescriber_registration_number` (retail only for now), `product_name`, `strength`,
+`batch_number`, `expiry_date`, `quantity`.
+
+Sources:
+- OPD: `pharmacy_dispense_allocations` with status `CONSUMED`, a stock transaction and a confirmed quantity above
+  zero, dated by the dispense's `completed_at`. Proposed or released allocations are not included.
+- Retail counter sales with status `FULLY_DISPENSED`, dated by `dispensed_at`, one row per sale allocation.
+
+A product is included when its `schedule_category` normalises to `H`, `H1` or `X`; `SCHEDULE_H1`, `Schedule H1`,
+`H-1` and `h1` all count as H1. OTC and blank categories are excluded. Patient returns are not netted off: the
+register records what was supplied.
+
 ## Public and field APIs (A-08)
 
 Three route groups, each accepting only its own kind of bearer token (the middleware answers `403` for the wrong

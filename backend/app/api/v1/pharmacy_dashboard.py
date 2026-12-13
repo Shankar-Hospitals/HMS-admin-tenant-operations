@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import asyncio
 import csv
 import hashlib
 import io
@@ -36,6 +37,7 @@ from app.schemas.pharmacy_dashboard import (
     PharmacyReportRead,
 )
 from app.services.audit_service import record_audit
+from app.services.schedule_register import build_register_pdf
 from app.services.pharmacy_dashboard_service import (
     REPORT_NAMES,
     dashboard_cards,
@@ -145,6 +147,7 @@ async def report(
     supplier_id: uuid.UUID | None = None,
     report_status: str | None = Query(None, alias="status", max_length=50),
     alert_type: str | None = Query(None, max_length=50),
+    schedule: str | None = Query(None, pattern="^(H|H1|X)$"),
     page: int = Query(default=1, ge=1),
     page_size: int = Query(default=50, ge=1, le=200),
     session: AsyncSession = Depends(get_session),
@@ -169,7 +172,7 @@ async def report(
         page=page,
         page_size=page_size,
         medicine_id=medicine_id, batch_number=batch_number, supplier_id=supplier_id,
-        status=report_status, alert_type=alert_type,
+        status=report_status, alert_type=alert_type, schedule=schedule,
     )
 
 
@@ -193,6 +196,7 @@ async def export_report(
     supplier_id: uuid.UUID | None = None,
     report_status: str | None = Query(None, alias="status", max_length=50),
     alert_type: str | None = Query(None, max_length=50),
+    schedule: str | None = Query(None, pattern="^(H|H1|X)$"),
     session: AsyncSession = Depends(get_session),
     current_user: dict = Depends(require_permission("PHARMACY_REPORT_EXPORT")),
     tenant_id: uuid.UUID = Depends(get_tenant_id_from_token),
@@ -204,7 +208,7 @@ async def export_report(
         pharmacy_location_id=pharmacy_location_id, timezone_name=current_user.get("timezone"),
         start_date=start_date or today - date.resolution * 30, end_date=end_date or today,
         page=1, page_size=10_001, medicine_id=medicine_id, batch_number=batch_number,
-        supplier_id=supplier_id, status=report_status, alert_type=alert_type,
+        supplier_id=supplier_id, status=report_status, alert_type=alert_type, schedule=schedule,
     )
     if result["total"] > 10_000:
         raise HTTPException(status_code=422, detail="Export exceeds 10,000 rows; narrow the report filters")
@@ -225,6 +229,46 @@ async def export_report(
     )
     await session.commit()
     return StreamingResponse(iter([output.getvalue()]), media_type="text/csv", headers={"Content-Disposition": f'attachment; filename="pharmacy-{report}.csv"'})
+
+
+@router.get("/reports/scheduled-drugs/pdf")
+async def schedule_register_pdf(
+    start_date: date | None = None,
+    end_date: date | None = None,
+    pharmacy_location_id: uuid.UUID | None = None,
+    medicine_id: uuid.UUID | None = None,
+    batch_number: str | None = Query(None, max_length=100),
+    schedule: str | None = Query(None, pattern="^(H|H1|X)$"),
+    session: AsyncSession = Depends(get_session),
+    current_user: dict = Depends(require_permission("PHARMACY_REPORT_EXPORT")),
+    tenant_id: uuid.UUID = Depends(get_tenant_id_from_token),
+    facility_id: uuid.UUID = Depends(get_facility_id),
+):
+    """A-19: printable Schedule H/H1/X register (landscape A4 PDF)."""
+    today = datetime.now(timezone.utc).date()
+    start_date = start_date or today - date.resolution * 30
+    end_date = end_date or today
+    result = await report_rows(
+        session, report="scheduled-drugs", tenant_id=tenant_id, facility_id=facility_id,
+        pharmacy_location_id=pharmacy_location_id, timezone_name=current_user.get("timezone"),
+        start_date=start_date, end_date=end_date, page=1, page_size=10_001,
+        medicine_id=medicine_id, batch_number=batch_number, schedule=schedule,
+    )
+    if result["total"] > 10_000:
+        raise HTTPException(status_code=422, detail="Export exceeds 10,000 rows; narrow the report filters")
+    scope = f"Schedule {schedule}" if schedule else "Schedules H, H1 and X"
+    subtitle = (
+        f"{scope} · {start_date:%d-%m-%Y} to {end_date:%d-%m-%Y} · {result['total']} entries · "
+        f"times in {result['metadata']['timezone']}"
+    )
+    pdf = await asyncio.to_thread(build_register_pdf, result["items"], title="Scheduled drugs register", subtitle=subtitle)
+    record_audit(
+        session, current_user=current_user, action="PHARMACY_REPORT_EXPORTED",
+        resource_type="pharmacy_report", resource_id="scheduled-drugs",
+        new_value={"report": "scheduled-drugs", "format": "pdf", "rows": result["total"], "filters": jsonable_encoder(result["filters"]), "facility_id": str(facility_id)},
+    )
+    await session.commit()
+    return StreamingResponse(iter([pdf]), media_type="application/pdf", headers={"Content-Disposition": 'attachment; filename="scheduled-drugs-register.pdf"'})
 
 
 @router.get("/alerts", response_model=PharmacyAlertList)
