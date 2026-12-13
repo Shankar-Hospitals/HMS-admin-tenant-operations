@@ -74,6 +74,7 @@ export interface PharmacyReportFilters {
   supplier_id?: string
   status?: string
   alert_type?: string
+  schedule?: 'H' | 'H1' | 'X'
   page?: number
   page_size?: number
 }
@@ -84,6 +85,7 @@ export const pharmacyDashboardService = {
   reportCatalogue: () => apiClient.get<string[]>('/pharmacy-dashboard/reports').then(response => response.data),
   report: (report: string, params: PharmacyReportFilters) => apiClient.get<PharmacyReport>(`/pharmacy-dashboard/reports/${report}`, { params }).then(response => response.data),
   exportReport: (report: string, params: PharmacyReportFilters) => apiClient.get<Blob>(`/pharmacy-dashboard/reports/${report}/export`, { params, responseType: 'blob' }).then(response => response.data),
+  scheduleRegisterPdf: (params: PharmacyReportFilters) => apiClient.get<Blob>('/pharmacy-dashboard/reports/scheduled-drugs/pdf', { params, responseType: 'blob' }).then(response => response.data),
   alerts: (params?: { status?: string; pharmacy_location_id?: string; page?: number; page_size?: number }) => apiClient.get<{ items: PharmacyAlert[]; total: number; page: number; page_size: number }>('/pharmacy-dashboard/alerts', { params }).then(response => response.data),
   acknowledge: (id: string, note: string, idempotencyKey: string) => apiClient.post<PharmacyAlert>(`/pharmacy-dashboard/alerts/${id}/acknowledge`, { note }, { headers: { 'Idempotency-Key': idempotencyKey } }).then(response => response.data),
   configuration: (pharmacy_location_id?: string) => apiClient.get('/pharmacy-dashboard/alert-configuration', { params: { pharmacy_location_id } }).then(response => response.data),

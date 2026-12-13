@@ -8,7 +8,7 @@ import PharmacyDashboardPage from './PharmacyDashboardPage'
 
 vi.mock('@/services/pharmacyDashboardService', async importOriginal => {
   const original = await importOriginal<typeof import('@/services/pharmacyDashboardService')>()
-  return { ...original, pharmacyDashboardService: { capabilities: vi.fn(), dashboard: vi.fn(), reportCatalogue: vi.fn(), report: vi.fn(), exportReport: vi.fn(), alerts: vi.fn(), acknowledge: vi.fn(), configuration: vi.fn(), updateConfiguration: vi.fn() } }
+  return { ...original, pharmacyDashboardService: { capabilities: vi.fn(), dashboard: vi.fn(), reportCatalogue: vi.fn(), report: vi.fn(), exportReport: vi.fn(), scheduleRegisterPdf: vi.fn(), alerts: vi.fn(), acknowledge: vi.fn(), configuration: vi.fn(), updateConfiguration: vi.fn() } }
 })
 const service = vi.mocked(pharmacyDashboardService)
 const dashboard = {
@@ -47,6 +47,24 @@ describe('PharmacyDashboardPage P34', () => {
     const reportSelect = await screen.findByRole('combobox', { name: 'Pharmacy report' })
     await waitFor(() => expect(reportSelect).toHaveValue('reorder'))
     await waitFor(() => expect(service.report).toHaveBeenCalledWith('reorder', expect.objectContaining({ page: 1 })))
+  })
+
+  it('filters the Schedule H/H1/X register by schedule and downloads its PDF', async () => {
+    service.capabilities.mockResolvedValue({ permissions: [P34_PERMISSIONS.dashboard, P34_PERMISSIONS.reports, P34_PERMISSIONS.export] })
+    service.reportCatalogue.mockResolvedValue(['current-stock', 'scheduled-drugs'])
+    service.scheduleRegisterPdf.mockResolvedValue(new Blob(['%PDF']))
+    Object.assign(URL, { createObjectURL: vi.fn(() => 'blob:x'), revokeObjectURL: vi.fn() })
+    renderPage()
+    fireEvent.click(await screen.findByRole('button', { name: 'Reports' }))
+    const reportSelect = await screen.findByRole('combobox', { name: 'Pharmacy report' })
+    await screen.findByRole('option', { name: 'scheduled-drugs' })
+    expect(screen.queryByRole('combobox', { name: 'Drug schedule' })).not.toBeInTheDocument()
+    fireEvent.change(reportSelect, { target: { value: 'scheduled-drugs' } })
+    fireEvent.change(await screen.findByRole('combobox', { name: 'Drug schedule' }), { target: { value: 'H1' } })
+    await waitFor(() => expect(service.report).toHaveBeenCalledWith('scheduled-drugs', expect.objectContaining({ schedule: 'H1', page: 1 })))
+    expect(screen.getByRole('button', { name: 'Print' })).toBeInTheDocument()
+    fireEvent.click(screen.getByRole('button', { name: 'Register PDF' }))
+    await waitFor(() => expect(service.scheduleRegisterPdf).toHaveBeenCalledWith(expect.objectContaining({ schedule: 'H1' })))
   })
 
   it('redirects denied users before requesting dashboard data', async () => {
