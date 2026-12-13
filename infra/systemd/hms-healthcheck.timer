@@ -1,0 +1,10 @@
+# Every 5 minutes. Install like hms-backup.timer.
+[Unit]
+Description=HMS health check every 5 minutes
+
+[Timer]
+OnBootSec=3min
+OnUnitActiveSec=5min
+
+[Install]
+WantedBy=timers.target

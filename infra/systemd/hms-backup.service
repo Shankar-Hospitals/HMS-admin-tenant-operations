@@ -1,0 +1,12 @@
+# Nightly HMS database backup (A-23). Configure /etc/hms/backup.env (see infra/backup/hms-backup.sh).
+[Unit]
+Description=HMS database backup (pg_dump, copied off-server)
+After=postgresql.service
+
+[Service]
+Type=oneshot
+User=devuser
+EnvironmentFile=-/etc/hms/backup.env
+ExecStart=/app/HMS/infra/backup/hms-backup.sh
+Nice=10
+IOSchedulingClass=idle

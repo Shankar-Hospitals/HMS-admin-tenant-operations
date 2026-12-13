@@ -10,9 +10,15 @@ Deployment model: standalone (systemd services behind nginx, native PostgreSQL a
 
 ## 1. Server and processes
 
-- [ ] **API service.** Run `uvicorn app.main:app` from `backend/` with the production `.env` as a systemd service
-      behind nginx. *There is no API unit file in `infra/systemd/` yet — only the worker's; add one (copy the
-      worker unit's user, working directory and `EnvironmentFile`).*
+- [ ] **Install, deploy and rollback** follow `docs/STANDALONE_DEPLOYMENT.md` (A-23).
+- [ ] **API service.** Install and enable `infra/systemd/hms-api.service` (uvicorn, 2 workers, `127.0.0.1:8100`)
+      and the HMS nginx site `infra/nginx/hms-site.conf.example` with HTTPS for the HMS domain.
+- [ ] **Backups.** `hms-backup.timer` enabled, `/etc/hms/backup.env` names the off-server target, one restore test
+      recorded in `docs/STANDALONE_DEPLOYMENT.md` section 4. The integration master key is backed up separately.
+- [ ] **Monitoring.** `hms-healthcheck.timer` enabled with `HMS_ALERT_WEBHOOK`; an external uptime check on
+      `https://<HMS domain>/health/ready`.
+- [ ] **Security settings.** `ENVIRONMENT=production`, `ALLOWED_ORIGINS` lists only the HMS domain; open items in
+      `docs/SECURITY_REVIEW_A23.md`.
 - [ ] **Worker service (required).** Install and enable `infra/systemd/hms-worker.service`
       (`systemctl enable --now hms-worker`). Without the worker **no patient message is sent** (appointment,
       OTP, prescription), patient routes never expire, no-shows are never marked and dead notifications are never
