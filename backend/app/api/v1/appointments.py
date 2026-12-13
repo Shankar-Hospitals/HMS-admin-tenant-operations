@@ -183,7 +183,8 @@ async def hold_appointment(
 
 
 async def _create_appointment(payload: AppointmentCreate, session: AsyncSession, current_user: dict, *,
-                              hold: bool) -> AppointmentRead:
+                              hold: bool, before_commit=None) -> AppointmentRead:
+    """``before_commit(appt)`` (A-18) lets a caller link its own row to the appointment in the same transaction."""
     patient = await session.get(Patient, payload.patient_id)
     if not patient:
         raise HTTPException(status_code=404, detail="Patient not found")
@@ -258,6 +259,8 @@ async def _create_appointment(payload: AppointmentCreate, session: AsyncSession,
             "booked_by_user_id": booked_by_user_id,
         })
         await _notify_patient(session, appt, TemplateKey.APPT_CONFIRMED, current_user)
+    if before_commit is not None:
+        await before_commit(appt)
     await session.commit()
     await session.refresh(appt)
 

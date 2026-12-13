@@ -207,3 +207,14 @@ committed before the provider call); the only retry is an SMS the provider rejec
 backoff). A timeout is never retried. Reports never move a status backwards. Outbox events:
 `notification.requested`, `notification.sms_fallback`, `notification.reply_received`.
 
+
+### Referral (A-18)
+
+```mermaid
+stateDiagram-v2
+    [*] --> BOOKED: internal referral (appointment booked in the same transaction)
+    [*] --> REFERRED: external referral (letter PDF)
+    BOOKED --> SEEN: receiving consultation completed
+    BOOKED --> CANCELLED: referring doctor / admin, with reason
+    REFERRED --> CANCELLED: referring doctor / admin, with reason
+```
