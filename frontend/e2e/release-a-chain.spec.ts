@@ -1,4 +1,5 @@
 import { expect, test, type APIRequestContext, type Page } from '@playwright/test'
+import { ensureCashShift } from './support/cashShift'
 import { execFileSync } from 'node:child_process'
 import { createHmac } from 'node:crypto'
 import path from 'node:path'
@@ -438,6 +439,7 @@ test.describe.serial('Release A deterministic OPD chain', () => {
   test('Billing receives the exact Lab charge and records payment', async ({ page, request }) => {
     expect(visitId).toBeTruthy()
     await login(page, billingOfficer)
+    await ensureCashShift(page)   // A-16: counter payments need an open shift
     await page.goto(`/billing?visitId=${visitId}&source=lab`)
     await expect(page.getByRole('heading', { name: 'Invoice Summary' })).toBeVisible()
     await expect(page.getByText('RA5-CBC: RA5 Complete Blood Count')).toBeVisible()
@@ -455,9 +457,12 @@ test.describe.serial('Release A deterministic OPD chain', () => {
     const headers = await authHeaders(request, billingOfficer)
     const invoicesResponse = await request.get('/api/v1/billing', { headers, params: { visit_id: visitId } })
     expect(invoicesResponse.ok(), await invoicesResponse.text()).toBeTruthy()
-    const invoices = await invoicesResponse.json() as Array<{ source?: string; status: string; total: number; paid_amount: number }>
-    const labInvoice = invoices.find(invoice => invoice.source === 'lab')
-    expect(labInvoice).toMatchObject({ status: 'paid', total: 250, paid_amount: 250 })
+    const invoices = await invoicesResponse.json() as Array<{
+      source?: string; status: string; total: number; paid_amount: number; line_items?: Array<{ source?: string }>
+    }>
+    // A-14: lab charges are lines on the visit's consolidated bill
+    const labInvoice = invoices.find(invoice => invoice.line_items?.some(line => line.source === 'lab'))
+    expect(labInvoice).toMatchObject({ source: 'visit', status: 'paid', total: 250, paid_amount: 250 })
   })
 
   test('Nurse dispatches and Pharmacy completes FEFO dispensing for the same visit', async ({ page, request }) => {

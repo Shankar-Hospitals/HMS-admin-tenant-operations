@@ -66,7 +66,10 @@ export default function BillingPage() {
 
   useEffect(() => {
     if (!invoiceSource || invoice) return
+    // A-14: lab/consultation charges are lines on the visit's consolidated bill (source 'visit')
     const existingInvoice = visitInvoices?.find(item => item.source === invoiceSource)
+      ?? visitInvoices?.find(item => item.source === 'visit' && !['cancelled', 'refunded'].includes(item.status)
+        && !!item.line_items?.some(line => line.source === invoiceSource))
     if (!existingInvoice) return
     setInvoice(existingInvoice)
     setStep(existingInvoice.status === 'paid' ? 'paid' : 'confirm')

@@ -1,4 +1,5 @@
 import { test, expect, type APIRequestContext, type Page } from '@playwright/test'
+import { ensureCashShiftApi } from './support/cashShift'
 import { execFileSync } from 'node:child_process'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -389,6 +390,7 @@ test.describe.serial('Task 7 controlled clinical data', () => {
     expect(invoice.status()).toBe(201)
     const invoiceBody = await invoice.json() as { id: string }
 
+    await ensureCashShiftApi(request, receptionistHeaders)   // A-16: counter payments need an open shift
     const paid = await request.post(`/api/v1/billing/${invoiceBody.id}/pay`, {
       headers: receptionistHeaders,
       data: { payment_method: 'cash' },

@@ -3,6 +3,7 @@ import { execFileSync } from 'node:child_process'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { createPageDiagnostics, type PageDiagnosticsCollector } from './support/pageDiagnostics'
+import { ensureCashShift } from './support/cashShift'
 
 const pharmacist = { username: 'e2e_pharmacist_task7', password: 'E2ePharmacist@123' }
 const facilityId = '016e30e1-d9b4-555f-b538-7ce7747376a3'
@@ -44,6 +45,7 @@ test.describe.serial('P28 pharmacy dispensing workflow', () => {
 
   test('completes FEFO reservation and confirmed dispensing', async ({ page }) => {
     await login(page)
+    await ensureCashShift(page)   // A-16: cash billing needs an open shift
     await page.goto('/pharmacy')
     await expect(page.getByText('P28 Patient', { exact: true })).toBeVisible()
     await expect(page.getByText('E2E Dolo', { exact: true })).toBeVisible()
