@@ -504,7 +504,7 @@ test.describe.serial('Release A deterministic OPD chain', () => {
     expect(snapshot.lab_order).toMatchObject({ status: 'verified', results: { 'RA5-CBC': '7.4' } })
     expect(snapshot.lab_order.verified_at).toBeTruthy()
     expect(snapshot.invoices).toEqual(expect.arrayContaining([
-      expect.objectContaining({ source: 'lab', status: 'paid', total: '250.00', paid_amount: '250.00', balance: '0.00' }),
+      expect.objectContaining({ source: 'visit', status: 'paid', total: '250.00', paid_amount: '250.00', balance: '0.00' }),
       expect.objectContaining({ source: 'pharmacy_dispense', status: 'paid' }),
     ]))
     expect(snapshot.pharmacy_queue_count).toBe(1)
