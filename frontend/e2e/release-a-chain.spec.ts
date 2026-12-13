@@ -484,6 +484,7 @@ test.describe.serial('Release A deterministic OPD chain', () => {
     expect(pharmacyPresentResponse.ok(), await pharmacyPresentResponse.text()).toBeTruthy()
 
     await login(page, pharmacist)
+    await ensureCashShift(page)   // A-16: the pharmacy invoice is paid at the counter
     await page.goto('/pharmacy')
     await expect(page.getByText('RA5 Chain Patient', { exact: true })).toBeVisible()
     await page.getByRole('button', { name: 'Dispense' }).click()
