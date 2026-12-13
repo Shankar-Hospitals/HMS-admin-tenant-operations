@@ -30,6 +30,8 @@ ALLOWED = {
     ("GET", "/api/v1/visits"), ("GET", "/api/v1/visits/{visit_id}"), ("GET", "/api/v1/visits/{visit_id}/tat"),
     ("GET", "/api/v1/visits/{visit_id}/routing"), ("GET", "/api/v1/routing/steps"),
     ("GET", "/api/v1/feedback"),
+    # A-20: operational MIS reports (no revenue or collections)
+    ("GET", "/api/v1/reports/mis/opd-census"), ("GET", "/api/v1/reports/mis/no-shows"),
     # reference data
     ("GET", "/api/v1/departments"), ("GET", "/api/v1/doctors"), ("GET", "/api/v1/doctors/{doctor_id}"),
     ("GET", "/api/v1/facilities"), ("GET", "/api/v1/users"), ("GET", "/api/v1/nurse-departments"),
