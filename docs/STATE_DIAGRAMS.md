@@ -218,3 +218,21 @@ stateDiagram-v2
     BOOKED --> CANCELLED: referring doctor / admin, with reason
     REFERRED --> CANCELLED: referring doctor / admin, with reason
 ```
+
+### Medical certificate (A-27)
+
+```mermaid
+stateDiagram-v2
+    [*] --> ISSUED: visit's doctor issues (MC-number)
+    ISSUED --> CANCELLED: issuing doctor / admin, with reason (kept; PDF marked CANCELLED)
+```
+
+### Procedure consent form (A-27)
+
+```mermaid
+stateDiagram-v2
+    [*] --> PENDING_SIGNATURE: visit's doctor creates (CF-number)
+    PENDING_SIGNATURE --> SIGNED: signature on screen or scanned paper form
+    PENDING_SIGNATURE --> CANCELLED: doctor / admin, with reason
+    SIGNED --> CANCELLED: consent withdrawn, with reason (kept; PDF marked CANCELLED)
+```

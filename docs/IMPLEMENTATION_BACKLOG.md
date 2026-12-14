@@ -642,7 +642,7 @@ hospital must send; tests for each.
 **Out of scope:** consent manager integration, data erasure and export (later task once DPDP timelines are
 confirmed), ABDM consent artefacts (A-35).
 
-### [ ] A-27 Medical certificates and consent forms — pilot
+### [x] A-27 Medical certificates and consent forms — pilot
 **Scope:** certificate types: sick leave (from/to dates, diagnosis optional), fitness, and a free "to whom it
 may concern" with hospital-controlled templates; procedure consent forms from templates with patient or
 guardian name and signature capture (image) or a printed-and-scanned upload. PDF with doctor name and

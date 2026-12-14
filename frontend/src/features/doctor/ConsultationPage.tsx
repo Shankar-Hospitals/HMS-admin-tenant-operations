@@ -20,6 +20,7 @@ import type { Visit, Vitals, PatientHistoryItem, Consultation } from '@/types/co
 import ClinicalAlertBanner from '@/components/shared/ClinicalAlertBanner'
 import BookFollowUpButton from '@/components/shared/BookFollowUpButton'
 import ReferralPanel from '@/components/shared/ReferralPanel'
+import CertificatesPanel from '@/features/certificates/CertificatesPanel'
 import { masterDataService, type ICD10Code } from '@/services/masterDataService'
 import CompleteConsultationDialog from '@/components/shared/CompleteConsultationDialog'
 import ConsultationVersionHistory from './ConsultationVersionHistory'
@@ -606,6 +607,7 @@ export default function ConsultationPage() {
           <>
             <ClinicalAlertBanner patientId={selectedVisit.patient_id} canEdit />
             <ReferralPanel visitId={selectedVisit.id} doctorId={selectedVisit.doctor_id} />
+            <CertificatesPanel visitId={selectedVisit.id} patientId={selectedVisit.patient_id} canIssue canSign canCancel />
             {isConsultationCompleted && (
               <div role="status" className="bg-emerald-50 border border-emerald-200 rounded-xl p-4 text-sm text-emerald-800 space-y-3">
                 <div className="flex items-start justify-between gap-3">
