@@ -167,6 +167,8 @@ async def onboard_doctor(
         consultation_fee=payload.consultation_fee,
         qualification=payload.qualification,
         experience_years=payload.experience_years,
+        registration_number=payload.registration_number,   # A-46
+        registration_council=payload.registration_council,
     )
     session.add(doctor)
     await session.flush()

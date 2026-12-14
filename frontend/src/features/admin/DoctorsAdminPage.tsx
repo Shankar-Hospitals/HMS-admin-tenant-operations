@@ -38,6 +38,8 @@ const doctorOnboardSchema = z.object({
   consultation_fee: z.coerce.number().min(0),
   qualification: z.string().optional(),
   experience_years: z.coerce.number().min(0).max(60).optional(),
+  registration_number: z.string().max(50, 'Max 50 characters').optional(),   // A-46
+  registration_council: z.string().max(100, 'Max 100 characters').optional(),
   send_via: z.enum(['sms', 'whatsapp']).default('sms'),
   schedule_later: z.boolean().default(true),
   schedule_weekday: z.coerce.number().min(0).max(6).default(0),
@@ -57,6 +59,8 @@ const doctorEditSchema = z.object({
   consultation_fee: z.coerce.number().min(0),
   qualification: z.string().optional(),
   experience_years: z.coerce.number().min(0).max(60).optional(),
+  registration_number: z.string().max(50, 'Max 50 characters').optional(),   // A-46
+  registration_council: z.string().max(100, 'Max 100 characters').optional(),
   free_follow_up_days: z.coerce.number().int().min(0).max(365),
   free_follow_up_visits: z.coerce.number().int().min(0).max(20),
 })
@@ -343,6 +347,8 @@ function DoctorsTab({ departments }: { departments: Department[] }) {
       consultation_fee: doc.consultation_fee,
       qualification: doc.qualification ?? '',
       experience_years: doc.experience_years ?? undefined,
+      registration_number: doc.registration_number ?? '',
+      registration_council: doc.registration_council ?? '',
       free_follow_up_days: doc.free_follow_up_days ?? 7,
       free_follow_up_visits: doc.free_follow_up_visits ?? 1,
     })
@@ -382,6 +388,14 @@ function DoctorsTab({ departments }: { departments: Department[] }) {
         </FormField>
         <FormField label="Experience (years)">
           <input {...form.register('experience_years')} type="number" min={0} max={60} className={inputCls} />
+        </FormField>
+      </div>
+      <div className="grid grid-cols-2 gap-4">
+        <FormField label="Registration No." error={form.formState.errors.registration_number?.message}>
+          <input {...form.register('registration_number')} className={inputCls} placeholder="e.g. KMC-12345" />
+        </FormField>
+        <FormField label="Registration Council" error={form.formState.errors.registration_council?.message}>
+          <input {...form.register('registration_council')} className={inputCls} placeholder="e.g. Karnataka Medical Council" />
         </FormField>
       </div>
     </>
@@ -483,6 +497,8 @@ function DoctorsTab({ departments }: { departments: Department[] }) {
                 department_id: data.department_id || undefined,
                 experience_years: data.experience_years || undefined,
                 qualification: data.qualification || undefined,
+                registration_number: data.registration_number || undefined,
+                registration_council: data.registration_council || undefined,
                 username: data.username || undefined,
                 send_via: data.send_via,
                 schedule_later: data.schedule_later,

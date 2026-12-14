@@ -124,6 +124,8 @@ export const doctorService = {
     consultation_fee?: number
     qualification?: string
     experience_years?: number
+    registration_number?: string   // A-46
+    registration_council?: string
   }) => apiClient.post<Doctor>('/doctors', data).then(r => r.data),
 
   /** Creates login account (role=doctor) + doctor profile in one step. */
@@ -137,6 +139,8 @@ export const doctorService = {
     consultation_fee?: number
     qualification?: string
     experience_years?: number
+    registration_number?: string   // A-46
+    registration_council?: string
     send_via?: string
     schedule_later?: boolean
     schedules?: Array<{
@@ -163,6 +167,8 @@ export const doctorService = {
     consultation_fee: number
     qualification: string
     experience_years: number
+    registration_number: string | null   // A-46; '' or null clears
+    registration_council: string | null
     is_active: boolean
     free_follow_up_days: number
     free_follow_up_visits: number

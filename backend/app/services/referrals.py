@@ -15,6 +15,7 @@ from typing import Any
 from sqlalchemy import select, text
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.core.prescription_pdf_service import registration_line
 from app.models.tenant.appointment import Appointment
 from app.models.tenant.department import Department
 from app.models.tenant.doctor import Doctor
@@ -85,7 +86,12 @@ async def letter_snapshot(session: AsyncSession, referral: Referral, hospital_na
                     "age": _age(patient.dob, created.date()) if patient else None},
         "from_doctor": {"name": from_doctor.full_name if from_doctor else None,
                         "specialization": from_doctor.specialization if from_doctor else None,
-                        "qualification": from_doctor.qualification if from_doctor else None},
+                        "qualification": from_doctor.qualification if from_doctor else None,
+                        # A-46: only when recorded, so letters for doctors without a number keep their content
+                        # (and their document version).
+                        **({"registration_number": from_doctor.registration_number,
+                            "registration_council": from_doctor.registration_council}
+                           if from_doctor and from_doctor.registration_number else {})},
         "to": {"doctor": to_doctor.full_name if to_doctor else referral.external_doctor_name,
                "department": department.name if department else None,
                "facility": referral.external_facility, "specialty": referral.external_specialty
@@ -144,5 +150,6 @@ def build_letter_pdf(snapshot: dict) -> bytes:
     story.append(Spacer(1, 18))
     para("Referred by", ", ".join(p for p in (frm.get("name") and f"Dr. {frm['name']}", frm.get("qualification"),
                                               frm.get("specialization")) if p))
+    para(None, registration_line(frm.get("registration_number"), frm.get("registration_council")) or "")  # A-46
     doc.build(story)
     return buf.getvalue()

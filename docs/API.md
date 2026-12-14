@@ -252,6 +252,15 @@ Endpoints:
   (PUT: hospital_admin, audited; default true). When false, the WhatsApp/SMS link sends a separate
   `prescription_patient` document without the diagnosis; the hospital's copy is unchanged.
 
+## Doctor registration number (A-46)
+
+- `registration_number` (max 50) and `registration_council` (max 100) on `POST /api/v1/doctors`,
+  `POST /api/v1/doctors/onboard`, `PATCH /api/v1/doctors/{id}` and every doctor read. Both optional; text is
+  trimmed and an empty string clears the value.
+- Printed as "Reg. No. KMC-12345 (Karnataka Medical Council)" under the doctor's name on the prescription PDF
+  (snapshots taken from A-46 on) and on the external referral letter. Fills `prescriber_registration_number`
+  for OPD rows of the Schedule H/H1/X register (blank when the doctor has none).
+
 ## Referrals (A-18)
 
 - `POST /api/v1/referrals` (the visit's doctor, hospital_admin) `{visit_id, kind: internal|external, reason,

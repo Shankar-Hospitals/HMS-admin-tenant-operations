@@ -6,6 +6,13 @@ import io
 from datetime import timezone
 
 
+def registration_line(number: str | None, council: str | None) -> str | None:
+    """A-46: "Reg. No. KMC-12345 (Karnataka Medical Council)", or None when no number is recorded."""
+    if not number:
+        return None
+    return f"Reg. No. {number} ({council})" if council else f"Reg. No. {number}"
+
+
 def canonical_prescription_snapshot(prescription: dict) -> dict:
     """Return a stable prescription snapshot suitable for checksum and versioning.
 
@@ -33,6 +40,11 @@ def canonical_prescription_snapshot(prescription: dict) -> dict:
             "name": prescription.get("doctor_name"),
         },
     }
+    # A-46: the doctor's registration. Only in snapshots taken from A-46 on, so earlier snapshots keep their
+    # checksum.
+    if "doctor_registration_number" in prescription or "doctor_registration_council" in prescription:
+        snapshot["doctor"]["registration_number"] = prescription.get("doctor_registration_number")
+        snapshot["doctor"]["registration_council"] = prescription.get("doctor_registration_council")
     # A-17: consultation content (diagnosis, history, vitals, allergies, lab tests, follow-up). Only present in
     # snapshots taken from A-17 on, so earlier snapshots keep their checksum.
     if prescription.get("clinical") is not None:
@@ -126,6 +138,9 @@ def build_prescription_pdf(snapshot: dict) -> bytes:
     story.append(Paragraph(f"UHID: {rx.get('uhid') or '-'}", styles["Normal"]))
     story.append(Paragraph(f"Patient: {patient.get('name') or '-'}", styles["Normal"]))
     story.append(Paragraph(f"Doctor: {doctor.get('name') or '-'}", styles["Normal"]))
+    registration = registration_line(doctor.get("registration_number"), doctor.get("registration_council"))
+    if registration:
+        story.append(Paragraph(registration, styles["Normal"]))
     story.append(Paragraph(f"Status: {rx.get('status')}", styles["Normal"]))
     story.append(Spacer(1, 10))
     clinical = snapshot.get("clinical") or {}

@@ -18,6 +18,9 @@ class Doctor(Base, TimestampMixin):
     consultation_fee: Mapped[float] = mapped_column(Numeric(10, 2), default=0.0, nullable=False)
     qualification: Mapped[Optional[str]] = mapped_column(String(500))
     experience_years: Mapped[Optional[int]] = mapped_column()
+    # A-46: medical council registration, printed on prescriptions and the Schedule H register
+    registration_number: Mapped[Optional[str]] = mapped_column(String(50))
+    registration_council: Mapped[Optional[str]] = mapped_column(String(100))
     is_active: Mapped[bool] = mapped_column(Boolean, default=True, nullable=False)
     # A-17: a revisit within ``free_follow_up_days`` of a paid consultation is free, up to
     # ``free_follow_up_visits`` times per paid visit. 0 days turns free follow-ups off for this doctor.
