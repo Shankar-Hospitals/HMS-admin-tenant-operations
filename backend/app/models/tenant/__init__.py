@@ -16,6 +16,7 @@ from app.models.tenant.referral import Referral
 from app.models.tenant.drug_interaction import DrugInteraction
 from app.models.tenant.clinical_template import ClinicalTemplate
 from app.models.tenant.privacy import PatientConsent, PrivacyNotice
+from app.models.tenant.certificate import CertificateTemplate, ConsentForm, MedicalCertificate
 from app.models.tenant.invoice import (
     BillingApprovalRequest,
     CreditNote,
@@ -71,6 +72,9 @@ from app.models.tenant.tariff import RatePlan, Service, ServicePrice
 from app.models.tenant.client_auth import FieldStaffDevice, PatientOtpChallenge, PatientSession
 
 __all__ = [
+    "CertificateTemplate",
+    "ConsentForm",
+    "MedicalCertificate",
     "Department",
     "Doctor",
     "Patient",

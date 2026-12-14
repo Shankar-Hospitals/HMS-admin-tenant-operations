@@ -28,6 +28,7 @@ vi.mock('@/services/patientClinicalService', () => ({
   patientClinicalService: { banner: vi.fn(), addAllergy: vi.fn(), bookFollowUp: vi.fn() },
 }))
 vi.mock('@/components/shared/ReferralPanel', () => ({ default: () => null }))
+vi.mock('@/features/certificates/CertificatesPanel', () => ({ default: () => null }))
 vi.mock('@/services/masterDataService', () => ({
   masterDataService: { searchIcd10: vi.fn() },
 }))

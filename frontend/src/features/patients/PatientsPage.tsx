@@ -6,9 +6,12 @@ import { RegisterPatientModal } from '@/components/shared/RegisterPatientModal'
 import { useViewOnly } from '@/hooks/useViewOnly'
 import { ViewOnlyBanner } from '@/components/shared/ViewOnlyBanner'
 import PatientConsentPanel from '@/features/privacy/PatientConsentPanel'
+import CertificatesPanel from '@/features/certificates/CertificatesPanel'
+import { useAuthStore } from '@/features/auth/authStore'
 
 export default function PatientsPage() {
   const viewOnly = useViewOnly()
+  const role = useAuthStore(state => state.user?.role)
   const qc = useQueryClient()
   const [search, setSearch] = useState('')
   const [showInactive, setShowInactive] = useState(false)
@@ -168,6 +171,9 @@ export default function PatientsPage() {
             <div className="px-6 pb-6">
               <h3 className="text-xs font-semibold text-gray-500 uppercase tracking-wide mb-2">Privacy consent</h3>
               <PatientConsentPanel patientId={selected.id} canEdit={!viewOnly} />
+              <CertificatesPanel patientId={selected.id}
+                canSign={!viewOnly && ['doctor', 'nurse', 'receptionist'].includes(role ?? '')}
+                canCancel={!viewOnly && ['doctor', 'hospital_admin'].includes(role ?? '')} />
             </div>
           </div>
         </div>

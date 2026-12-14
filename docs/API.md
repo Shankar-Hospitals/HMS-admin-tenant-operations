@@ -862,3 +862,33 @@ Staff API (`/api/v1`):
   are always sent. A patient with no messaging record yet (registered before A-48) is not blocked.
 
 Migration `0119_privacy_consent` (tenant schemas): `privacy_notices`, `patient_consents` (new tables only).
+
+## Medical certificates and procedure consent forms (A-27)
+
+Staff API (`/api/v1`). Nothing is deleted: cancelling keeps the record with its reason, it stays in the lists,
+and its PDF prints CANCELLED with the reason.
+
+| Method | Path | Who | Notes |
+| --- | --- | --- | --- |
+| GET | `/certificate-templates?kind=&include_inactive=` | doctor, hospital_admin | Active templates (admins may include retired ones). |
+| GET | `/certificate-templates/placeholders` | doctor, hospital_admin | Per kind: allowed `{placeholders}` and the built-in wording used when no template is picked. |
+| POST | `/certificate-templates` | hospital_admin | `{kind: sick_leave\|fitness\|general\|consent, name, body}`. Only the kind's placeholders, written `{name}`; `{{` `}}` print braces (422 otherwise). Audited. |
+| PATCH | `/certificate-templates/{id}` | hospital_admin | `{name?, body?, is_active?}`. Issued certificates keep the text they were issued with. Audited. |
+| POST | `/certificates` | doctor (the visit's own) | `{visit_id, kind, template_id?, from_date?, to_date?, diagnosis?, addressed_to?, remarks?}`. Sick leave needs `from_date` and `to_date` (to ≥ from, under a year); fitness needs `from_date` (fit from); only sick leave has `to_date`. Diagnosis is optional and printed only when given. Numbered `MC-000001` per hospital. 403 for another doctor's visit, 409 for a cancelled visit. Audited `ISSUE`. |
+| GET | `/certificates/visit/{visit_id}` | doctor, nurse, receptionist, hospital_admin | `{certificates, consent_forms}` for the visit, newest first, cancelled included. |
+| GET | `/certificates/patient/{patient_id}` | same | The same for the whole patient record. |
+| POST | `/certificates/{id}/cancel` | issuing doctor, hospital_admin | `{reason}`; 409 if already cancelled. Audited `CANCEL`. |
+| GET | `/certificates/{id}/pdf` | doctor, nurse, receptionist, hospital_admin | PDF with doctor name, qualification and registration number (A-46). Stored write-once; a new version only when the content changes (e.g. after cancelling). |
+| POST | `/consent-forms` | doctor (the visit's own) | `{visit_id, procedure_name, template_id?}` → `PENDING_SIGNATURE`, numbered `CF-000001` per hospital. Audited. |
+| POST | `/consent-forms/{id}/signature` | doctor, nurse, receptionist | `{signer_name, signer_relation ("self" or e.g. "mother"), witness_name?, signature_png}` (PNG data URL or base64, ≤ 500 KB) → `SIGNED`. 409 unless pending. Audited `SIGN`. |
+| POST | `/consent-forms/{id}/scan` | doctor, nurse, receptionist | Multipart `file` (PDF, JPEG or PNG by content, ≤ 5 MB), `signer_name`, `signer_relation`, `witness_name?`: the form printed, signed on paper and scanned. Same rules as above. |
+| POST | `/consent-forms/{id}/cancel` | the form's doctor, hospital_admin | `{reason}`: cancels an unsigned form or records that a signed consent was withdrawn. Audited `CANCEL`. |
+| GET | `/consent-forms/{id}/pdf` | doctor, nurse, receptionist, hospital_admin | Unsigned: blank signature lines to print. Signed on screen: the signature image. Scanned: a note that the paper copy is on file. |
+| GET | `/consent-forms/{id}/signed-file` | same | The stored signature image or scan, checked against its SHA-256 (503 if it does not match). |
+
+Placeholders: certificates `{patient_name} {age} {gender} {uhid} {date} {from_date} {to_date} {days}
+{doctor_name} {diagnosis}`; consent `{patient_name} {age} {gender} {uhid} {date} {procedure} {doctor_name}`.
+
+Migration `0120_certificates_consents` (tenant schemas): `certificate_templates`, `medical_certificates`,
+`consent_forms` and sequences `medical_certificate_number_seq`, `consent_form_number_seq` (new objects only).
+Signature images and scans are stored under `uploads/consents/` with the same write-once storage as documents.
