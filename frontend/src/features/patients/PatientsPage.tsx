@@ -139,6 +139,7 @@ export default function PatientsPage() {
                 ['Date of Birth', selected.dob || '—'],
                 ['Age', selected.age ? `${selected.age} yrs` : '—'],
                 ['Blood Group', selected.blood_group || '—'],
+                ['Prescription language', selected.preferred_language ? `English + ${selected.preferred_language.toUpperCase()}` : 'English'],
                 ['Address', selected.address || '—'],
                 ['Aadhaar', selected.aadhaar_masked || '—'],
                 ['Previous UHID', selected.legacy_uhid || '—'],

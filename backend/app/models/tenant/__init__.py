@@ -17,6 +17,7 @@ from app.models.tenant.drug_interaction import DrugInteraction
 from app.models.tenant.clinical_template import ClinicalTemplate
 from app.models.tenant.privacy import PatientConsent, PrivacyNotice
 from app.models.tenant.certificate import CertificateTemplate, ConsentForm, MedicalCertificate
+from app.models.tenant.translation import DisplayTranslation
 from app.models.tenant.invoice import (
     BillingApprovalRequest,
     CreditNote,
@@ -75,6 +76,7 @@ __all__ = [
     "CertificateTemplate",
     "ConsentForm",
     "MedicalCertificate",
+    "DisplayTranslation",
     "Department",
     "Doctor",
     "Patient",

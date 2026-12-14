@@ -82,7 +82,7 @@ async def refresh_document_snapshot(session: AsyncSession, consultation: Consult
     from app.models.tenant.patient import Patient
     from app.models.tenant.prescription import Prescription
     from app.models.tenant.visit import Visit
-    from app.services.consultation_completion import _document_snapshot
+    from app.services.consultation_completion import _document_snapshot, _translation
     from app.services.prescription_clinical import clinical_sections
 
     request = (await session.execute(select(PrescriptionDocumentRequest)
@@ -99,7 +99,8 @@ async def refresh_document_snapshot(session: AsyncSession, consultation: Consult
     patient = await session.get(Patient, visit.patient_id)
     doctor = await session.get(Doctor, prescription.doctor_id) if prescription.doctor_id else None
     request.snapshot_json = _document_snapshot(prescription, visit, patient, doctor,
-                                               await clinical_sections(session, visit))
+                                               await clinical_sections(session, visit),
+                                               await _translation(session, prescription, patient))
     request.status = "PENDING_GENERATION"
     request.document_version_id = None
     request.failure_reason = None

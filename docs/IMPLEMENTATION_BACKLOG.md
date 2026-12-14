@@ -672,7 +672,7 @@ refund creates a credit note that reconciles; one outbox event per payment; retu
 online payment without Razorpay → 409 and no invoice. Concurrency test on PostgreSQL for refund vs shift close.
 **Out of scope:** Tally export (A-33).
 
-### [ ] A-51 Prescription and advice in the patient's language — pilot
+### [x] A-51 Prescription and advice in the patient's language — pilot
 **Scope:** per-hospital second language (Kannada first); medicine master and frequency/timing/route labels get
 translated display strings maintained by the hospital (not machine translation); the prescription PDF prints
 medicine instructions in English plus the second language when the patient's preferred language is set

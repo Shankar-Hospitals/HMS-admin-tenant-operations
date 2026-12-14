@@ -8,6 +8,7 @@ import type { Patient } from '@/types/common'
 import { consentService } from '@/services/consentService'
 import PrivacyNoticeConsent from '@/features/privacy/PrivacyNoticeConsent'
 import { EMPTY_CONSENT, type ConsentDraft } from '@/features/privacy/consentDraft'
+import { translationService } from '@/services/translationService'
 
 // ── Helpers ───────────────────────────────────────────────────────────────────
 
@@ -50,6 +51,7 @@ const patientSchema = z.object({
   emergency_contact_name: z.string().optional(),
   emergency_contact_phone: z.string().optional(),
   emergency_contact_relation: z.string().optional(),
+  preferred_language: z.string().optional(),   // A-51
 })
 
 type FormValues = z.infer<typeof patientSchema>
@@ -88,6 +90,11 @@ export function RegisterPatientModal({
   const { data: notice, refetch: refetchNotice } = useQuery({
     queryKey: ['privacy-notice'], queryFn: consentService.currentNotice, staleTime: 300_000,
   })
+  // A-51: offer the hospital's second language for printed instructions
+  const { data: languages } = useQuery({
+    queryKey: ['language-settings'], queryFn: translationService.settings, staleTime: 300_000,
+  })
+  const secondLanguage = languages?.supported.find(l => l.code === languages.second_language)
   const [consentDraft, setConsentDraft] = useState<ConsentDraft>(EMPTY_CONSENT)
   const [consentError, setConsentError] = useState<string | null>(null)
 
@@ -137,6 +144,7 @@ export function RegisterPatientModal({
       dob: values.dob || undefined,
       aadhar_number: values.aadhar_number || undefined,
       legacy_uhid: values.legacy_uhid?.trim() || undefined,
+      preferred_language: values.preferred_language || undefined,
       age: calculatedAge ?? undefined,
       consent: notice ? { notice_version: notice.version, purposes: consentDraft.purposes } : undefined,
     }
@@ -253,6 +261,14 @@ export function RegisterPatientModal({
                 className={inputCls(false) + ' bg-gray-50 cursor-default text-gray-500'}
               />
             </Field>
+            {secondLanguage && (
+              <Field label="Prescription language">
+                <select aria-label="Prescription language" {...register('preferred_language')} className={inputCls(false)}>
+                  <option value="">English</option>
+                  <option value={secondLanguage.code}>English + {secondLanguage.native_name} ({secondLanguage.name})</option>
+                </select>
+              </Field>
+            )}
             <Field label="Blood Group" error={errors.blood_group?.message}>
               <select {...register('blood_group')} className={inputCls(false)}>
                 <option value="">Unknown</option>

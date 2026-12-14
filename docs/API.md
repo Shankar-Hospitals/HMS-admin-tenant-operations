@@ -247,6 +247,26 @@ Endpoints:
   returns **409** `"Payments not configured: …"` before any invoice is created (it used to create the invoice and
   then fail).
 
+## Prescription instructions in the patient's language (A-51)
+
+- **Patient language:** `patients.preferred_language` (migration 0122). `POST /api/v1/patients` and
+  `PATCH /api/v1/patients/{id}` accept `preferred_language` (`kn`; `null`, `""` or `en` = English; anything
+  else 422). `PatientRead` returns it.
+- **Hospital second language:** `GET /api/v1/translations/settings` (receptionist, nurse, doctor, pharmacist,
+  billing_officer, hospital_admin) → `{second_language, supported: [{code, name, native_name}]}`;
+  `PUT /api/v1/translations/settings` `{second_language}` (hospital_admin, audited). Supported now: `kn` (Kannada).
+- **Translations** (`display_translations`, maintained by the hospital, no machine translation):
+  `GET /api/v1/translations?language=` (doctor, pharmacist, hospital_admin; defaults to the second language, 409
+  when none is set) → the standard keys, the saved translations and `missing` standard keys per kind;
+  `PUT /api/v1/translations` `{language, kind, source_key, text}` upserts (hospital_admin, audited; the key is
+  trimmed and lower-cased); `DELETE /api/v1/translations/{id}` (hospital_admin, audited). Kinds: `frequency`
+  (OD, BD, TID, QID, SOS, QHS, Q4H, Q6H, Q8H and the M-A-E-N slots m, a, e, n), `timing` (before/after/with food),
+  `route`, `label` (day(s), week(s), month(s), heading) and `medicine` (the name as prescribed).
+- **PDF:** when consultation completion snapshots the prescription and the patient's language is the hospital's
+  second language, the snapshot gets a `translation` section; the PDF prints a line under each medicine in that
+  language (Noto Sans Kannada, shaped text) with whatever is translated. Missing translations print English only;
+  English patients' snapshots are unchanged. Requires `reportlab>=4.4` and `uharfbuzz`.
+
 ## Patient allergies, free follow-ups and the prescription PDF (A-17)
 
 - **Allergies** (`patient_allergies`): `GET /api/v1/patient-allergies/patient/{patient_id}?include_inactive=`

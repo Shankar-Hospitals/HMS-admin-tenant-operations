@@ -41,6 +41,8 @@ class Patient(Base, TimestampMixin):
     is_active: Mapped[bool] = mapped_column(Boolean, default=True, nullable=False)
     # A-13: tariff plan used to price this patient's services (NULL = the general/default plan).
     rate_plan_id: Mapped[Optional[uuid.UUID]] = mapped_column(ForeignKey("rate_plans.id"), index=True)
+    # A-51: language for printed instructions (ISO 639-1, e.g. "kn"); NULL = English.
+    preferred_language: Mapped[Optional[str]] = mapped_column(String(10))
 
     @property
     def aadhaar_masked(self) -> Optional[str]:

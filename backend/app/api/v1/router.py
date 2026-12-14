@@ -43,6 +43,7 @@ from app.api.v1.vitals import router as vitals_router
 from app.api.v1.master_data import router as master_data_router
 from app.api.v1.clinical_templates import router as clinical_templates_router
 from app.api.v1.privacy import consents_router, notices_router
+from app.api.v1.translations import router as translations_router
 from app.api.v1.certificates import certificates_router, consent_router, templates_router as certificate_templates_router
 from app.core.dependencies import require_tenant_user
 
@@ -92,6 +93,7 @@ api_router.include_router(referrals_router, prefix="/referrals", tags=["referral
 api_router.include_router(certificate_templates_router, prefix="/certificate-templates", tags=["certificates"], **_tenant_guard)  # A-27
 api_router.include_router(certificates_router, prefix="/certificates", tags=["certificates"], **_tenant_guard)  # A-27
 api_router.include_router(consent_router, prefix="/consent-forms", tags=["certificates"], **_tenant_guard)  # A-27
+api_router.include_router(translations_router, prefix="/translations", tags=["translations"], **_tenant_guard)  # A-51
 api_router.include_router(feedback_router, prefix="/feedback", tags=["feedback"], **_tenant_guard)
 api_router.include_router(nurse_departments_router, prefix="/nurse-departments", tags=["nurse-departments"], **_tenant_guard)
 api_router.include_router(nurse_roster_router, prefix="/nurse-roster", tags=["nurse-roster"], **_tenant_guard)

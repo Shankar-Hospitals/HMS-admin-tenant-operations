@@ -21,6 +21,8 @@ export interface PatientCreate {
   emergency_contact_name?: string
   emergency_contact_phone?: string
   emergency_contact_relation?: string
+  /** A-51: language for printed instructions, e.g. "kn"; empty/"en" = English. */
+  preferred_language?: string
   /** Set true to proceed after a duplicate warning has been shown to the user. */
   override_duplicate?: boolean
   consent?: ConsentAnswers   // A-48: answers to the privacy notice shown at registration
