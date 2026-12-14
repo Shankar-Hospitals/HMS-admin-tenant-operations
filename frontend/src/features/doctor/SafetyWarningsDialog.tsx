@@ -3,8 +3,6 @@
  *
  * Blocking warnings (drug allergy, major or contraindicated interaction) need a reason on the item
  * before the doctor can prescribe anyway; minor and moderate interactions only inform.
- * The backend sends drug-allergy warnings only for now; the interaction handling stays ready for when an
- * interaction data source is chosen.
  */
 import { useState } from 'react'
 import type { SafetyWarning } from '@/services/clinicalService'

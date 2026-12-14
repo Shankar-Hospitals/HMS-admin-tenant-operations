@@ -18,7 +18,7 @@ class PharmacyQueueRead(BaseModel):
     patient_name: Optional[str] = None
     medicines: Optional[list] = None      # from prescription
     dispense_id: Optional[uuid.UUID] = None
-    has_safety_overrides: bool = False    # A-26: the doctor prescribed past a drug allergy warning
+    has_safety_overrides: bool = False    # A-26: the doctor prescribed past an allergy/interaction warning
 
     model_config = {"from_attributes": True}
 

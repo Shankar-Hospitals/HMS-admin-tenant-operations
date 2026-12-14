@@ -16,6 +16,7 @@ from sqlalchemy.pool import StaticPool
 def _compile_jsonb_as_json(type_, compiler, **kw):
     return "JSON"
 
+from app.models.tenant.drug_interaction import DrugInteraction
 from app.models.tenant.patient_allergy import PatientAllergy
 from app.api.v1.prescriptions import create_prescription
 from app.db.base import Base
@@ -36,7 +37,7 @@ _TABLES = [
     Consultation.__table__, ConsultationVersion.__table__,
     Prescription.__table__,
     PrescriptionItem.__table__,
-    PatientAllergy.__table__,  # A-26 allergy checks read this
+    PatientAllergy.__table__, DrugInteraction.__table__,  # A-26 safety checks read these
     AuditLog.__table__,
 ]
 

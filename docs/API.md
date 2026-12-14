@@ -261,20 +261,25 @@ Endpoints:
   (snapshots taken from A-46 on) and on the external referral letter. Fills `prescriber_registration_number`
   for OPD rows of the Schedule H/H1/X register (blank when the doctor has none).
 
-## Prescribing safety: drug allergies (A-26)
+## Prescribing safety: allergies and interactions (A-26)
 
 - `POST /api/v1/prescriptions` and `PATCH /api/v1/prescriptions/{visit_id}` check every item against the patient's
-  active **drug** allergies (generic name, therapeutic class, medicine name). An allergy warning is blocking:
-  without a `safety_override_reason` on the item the save answers
+  active **drug** allergies (generic name, therapeutic class, medicine name) and against the hospital's interaction
+  table: each pair in the prescription, and each item against the patient's other prescriptions from the last
+  30 days. Allergy, `major` and `contraindicated` warnings are blocking: without a `safety_override_reason` on the
+  item (for a pair in the same prescription, on either item) the save answers
   `422 {"detail": {"code": "SAFETY_OVERRIDE_REQUIRED", "message", "warnings": [...]}}` and nothing is stored.
-  Each saved item carries `safety_warnings` and `safety_override_reason`; overrides are audited as
-  `PRESCRIPTION_SAFETY_OVERRIDE`.
-- Warning: `{type: "allergy", severity: "allergy", blocking: true, item_index, medicine, other, note}`. The shape
-  leaves room for interaction warnings (`other_index` for a pair) once the hospital chooses an interaction data
-  source; drug–drug interactions are not checked yet (decision 14 Dec 2026).
+  `minor`/`moderate` only warn. Each saved item carries `safety_warnings` and `safety_override_reason`; overrides
+  are audited as `PRESCRIPTION_SAFETY_OVERRIDE`.
+- Warning: `{type: allergy|interaction, severity: allergy|minor|moderate|major|contraindicated, blocking,
+  item_index, other_index?, medicine, other, source?: this_prescription|recent_prescription, note}`.
 - `POST /api/v1/prescriptions/safety-check` `{visit_id, items}` (doctor, hospital_admin) → `{warnings, blocking}`;
   stores nothing. The prescription screen calls it before saving.
 - Pharmacy queue items show `has_safety_overrides`; the item dicts in `medicines` carry the warnings and reason.
+- Interaction table: `GET /api/v1/drug-interactions[?include_inactive=true]` (doctor, pharmacist, hospital_admin);
+  `POST` `{subject_a, subject_b, severity, note?}` and `PATCH /{id}` `{severity?, note?, is_active?}` (pharmacist,
+  hospital_admin; audited). Subjects are generic names or therapeutic classes, stored lower case and ordered;
+  a duplicate active pair → `409`; the same subject twice → `422`.
 
 ## Referrals (A-18)
 

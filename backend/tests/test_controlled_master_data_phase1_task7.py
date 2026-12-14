@@ -10,6 +10,7 @@ from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_asyn
 from sqlalchemy.ext.compiler import compiles
 from sqlalchemy.pool import StaticPool
 
+from app.models.tenant.drug_interaction import DrugInteraction
 from app.models.tenant.patient_allergy import PatientAllergy
 from app.api.v1.master_data import search_icd10, search_medicines
 from app.api.v1.consultations import _validate_diagnoses
@@ -37,7 +38,7 @@ ADMIN = {"sub": str(uuid.uuid4()), "role": "hospital_admin", "tenant_schema": "t
 _TABLES = [
     Patient.__table__, Visit.__table__, Consultation.__table__, ConsultationVersion.__table__,
     Prescription.__table__, PrescriptionItem.__table__,
-    PatientAllergy.__table__, AuditLog.__table__,  # A-26: allergy checks read the first
+    PatientAllergy.__table__, DrugInteraction.__table__, AuditLog.__table__,  # A-26: safety checks read the first two
     ICD10Code.__table__, MedicineMaster.__table__,
 ]
 

@@ -216,7 +216,7 @@ SAFETY_OVERRIDE_REQUIRED = "SAFETY_OVERRIDE_REQUIRED"
 
 async def _apply_safety_checks(session: AsyncSession, visit: Visit, item_source, medicines_data: list[dict],
                                current_user: dict) -> None:
-    """A-26: warn on drug allergies; block them without an override reason.
+    """A-26: warn on drug allergies and interactions; block major ones without an override reason.
 
     Writes each item's warnings and reason into its normalised data, and audits every override.
     """
@@ -227,7 +227,7 @@ async def _apply_safety_checks(session: AsyncSession, visit: Visit, item_source,
     if blocked:
         raise HTTPException(status_code=422, detail={
             "code": SAFETY_OVERRIDE_REQUIRED,
-            "message": "Drug allergy warning: give a reason to prescribe anyway.",
+            "message": "Allergy or major interaction warning: give a reason to prescribe anyway.",
             "warnings": blocked,
         })
     for index, data in enumerate(medicines_data):
@@ -255,7 +255,7 @@ async def check_prescription_safety(
     current_user: dict = Depends(require_role("doctor", "hospital_admin")),
     facility_id: uuid.UUID = Depends(get_facility_id),
 ):
-    """A-26: drug-allergy warnings for items before they are saved. Nothing is stored."""
+    """A-26: allergy and interaction warnings for items before they are saved. Nothing is stored."""
     visit = await authorized_clinical_visit(
         session, visit_id=payload.visit_id, current_user=current_user,
         facility_id=facility_id if isinstance(facility_id, uuid.UUID) else None,

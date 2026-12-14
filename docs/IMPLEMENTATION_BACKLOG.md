@@ -591,9 +591,9 @@ a doctor without a number still prints and the register shows it as blank, not "
 **Out of scope:** verifying numbers against the NMC register.
 
 ### [ ] A-26 Drug–allergy and drug–drug interaction warnings — before G4 — high-risk: prescribing safety
-**Decision (14 Dec 2026): allergy checks only for now.** Part (1) ships; part (2), drug–drug interactions, waits
-until the hospital chooses a data source (hospital-curated table or a licensed database such as CIMS or
-Medi-Span) and becomes its own task then.
+**Decision needed before start:** source of interaction data. Recommended: start with a hospital-maintained
+interaction table (pharmacist curated, seeded with a short list of severe pairs), with an adapter so a licensed
+database (e.g. CIMS, Medi-Span or an Indian formulary service) can replace it later.
 **Scope:** (1) drug–allergy: when a prescription item is added or the prescription is finalised, match the
 item's generic name and drug class (medicine master) against the patient's active drug allergies (A-17);
 (2) drug–drug: check each pair of items in the prescription, and against the patient's other active
