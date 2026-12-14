@@ -5,6 +5,14 @@ from pydantic import BaseModel, EmailStr, Field, field_validator
 from app.schemas.doctor_schedule import DoctorScheduleCreate
 
 
+def _clean_registration(v: object) -> object:
+    """A-46: trim registration text; blank means "not recorded"."""
+    if isinstance(v, str):
+        v = v.strip()
+        return v or None
+    return v
+
+
 class DoctorCreate(BaseModel):
     user_id: uuid.UUID
     full_name: str = Field(..., min_length=1, max_length=255)
@@ -13,6 +21,13 @@ class DoctorCreate(BaseModel):
     consultation_fee: float = Field(default=0.0, ge=0)
     qualification: Optional[str] = Field(None, max_length=500)
     experience_years: Optional[int] = Field(None, ge=0, le=60)
+    registration_number: Optional[str] = Field(None, max_length=50)    # A-46
+    registration_council: Optional[str] = Field(None, max_length=100)
+
+    @field_validator("registration_number", "registration_council", mode="before")
+    @classmethod
+    def _blank_registration_to_none(cls, v: object) -> object:
+        return _clean_registration(v)
 
 
 class DoctorUpdate(BaseModel):
@@ -22,6 +37,13 @@ class DoctorUpdate(BaseModel):
     consultation_fee: Optional[float] = Field(None, ge=0)
     qualification: Optional[str] = Field(None, max_length=500)
     experience_years: Optional[int] = Field(None, ge=0, le=60)
+    registration_number: Optional[str] = Field(None, max_length=50)    # A-46
+    registration_council: Optional[str] = Field(None, max_length=100)
+
+    @field_validator("registration_number", "registration_council", mode="before")
+    @classmethod
+    def _blank_registration_to_none(cls, v: object) -> object:
+        return _clean_registration(v)
     is_active: Optional[bool] = None
     # A-17: free follow-up window (days; 0 = none) and free revisits per paid visit
     free_follow_up_days: Optional[int] = Field(None, ge=0, le=365)
@@ -40,6 +62,8 @@ class DoctorRead(BaseModel):
     consultation_fee: float
     qualification: Optional[str] = None
     experience_years: Optional[int] = None
+    registration_number: Optional[str] = None   # A-46
+    registration_council: Optional[str] = None
     is_active: bool
     free_follow_up_days: Optional[int] = 7
     free_follow_up_visits: Optional[int] = 1
@@ -76,6 +100,13 @@ class DoctorOnboard(BaseModel):
     consultation_fee: float = Field(default=0.0, ge=0)
     qualification: Optional[str] = Field(None, max_length=500)
     experience_years: Optional[int] = Field(None, ge=0, le=60)
+    registration_number: Optional[str] = Field(None, max_length=50)    # A-46
+    registration_council: Optional[str] = Field(None, max_length=100)
+
+    @field_validator("registration_number", "registration_council", mode="before")
+    @classmethod
+    def _blank_registration_to_none(cls, v: object) -> object:
+        return _clean_registration(v)
     send_via: str = Field("whatsapp", pattern=r"^(sms|whatsapp)$")
     schedules: list[DoctorScheduleCreate] = Field(default_factory=list)
     schedule_later: bool = False

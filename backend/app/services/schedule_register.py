@@ -78,7 +78,7 @@ async def register_rows(
     opd = (
         select(
             PharmacyDispense.completed_at, code, PharmacyDispense.id,
-            Patient.first_name, Patient.last_name, Patient.uhid, Doctor.full_name,
+            Patient.first_name, Patient.last_name, Patient.uhid, Doctor.full_name, Doctor.registration_number,
             MedicineProduct.brand_name, MedicineProduct.code, MedicineProduct.strength,
             PharmacyDispenseItem.prescribed_name_snapshot,
             InventoryBatch.batch_number, InventoryBatch.expiry_date,
@@ -141,12 +141,12 @@ async def register_rows(
         retail = retail.where(InventoryBatch.batch_number == batch_number)
 
     rows: list[dict[str, Any]] = []
-    for (at, sched, dispense_id, first, last, uhid, doctor, brand, code_, strength, snapshot,
+    for (at, sched, dispense_id, first, last, uhid, doctor, doctor_reg, brand, code_, strength, snapshot,
          batch, expiry, qty) in (await session.execute(opd)).all():
         rows.append({
             "dispensed_at": at.astimezone(zone), "schedule": sched, "source": "OPD",
             "reference": str(dispense_id), "patient_name": _name(first, last), "patient_uhid": uhid,
-            "prescriber_name": doctor or "", "prescriber_registration_number": "",
+            "prescriber_name": doctor or "", "prescriber_registration_number": doctor_reg or "",  # A-46
             "product_name": brand or snapshot or code_, "strength": strength or "",
             "batch_number": batch, "expiry_date": expiry, "quantity": Decimal(qty),
         })

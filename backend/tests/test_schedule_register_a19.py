@@ -91,7 +91,8 @@ async def ctx():
     b_h, b_h_2, b_h1, b_x, b_otc, b_other = (batch(p_h, "H-001"), batch(p_h, "H-002"), batch(p_h1, "H1-001"),
                                               batch(p_x, "X-001"), batch(p_otc, "OTC-001"),
                                               batch(p_h, "H-OTHER", other_loc, other_facility))
-    doctor = Doctor(id=uuid.uuid4(), user_id=uuid.uuid4(), full_name="Dr Test Prescriber", specialization="General")
+    doctor = Doctor(id=uuid.uuid4(), user_id=uuid.uuid4(), full_name="Dr Test Prescriber", specialization="General",
+                    registration_number="KMC-24680")  # A-46
     patient = Patient(id=uuid.uuid4(), uhid="A19-00001", first_name="Test", last_name="Patient", gender="other", phone="9000000000")
     session.add_all([b_h, b_h_2, b_h1, b_x, b_otc, b_other, doctor, patient])
     await session.flush()
@@ -206,6 +207,7 @@ async def test_register_has_only_issued_scheduled_drugs_and_matches_dispense_rec
     assert opd["reference"] == str(ctx["d1"].id)
     assert opd["patient_uhid"] == "A19-00001"
     assert opd["prescriber_name"] == "Dr Test Prescriber"
+    assert opd["prescriber_registration_number"] == "KMC-24680"   # A-46
     walk_in = next(r for r in rows if r["source"] == "RETAIL")
     assert (walk_in["reference"], walk_in["patient_name"], walk_in["prescriber_registration_number"]) == (
         "RCPT-1", "Walk In Customer", "KMC-12345")

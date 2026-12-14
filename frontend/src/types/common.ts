@@ -93,6 +93,8 @@ export interface Doctor {
   consultation_fee: number
   qualification?: string
   experience_years?: number
+  registration_number?: string | null   // A-46
+  registration_council?: string | null
   is_active: boolean
   free_follow_up_days?: number   // A-17
   free_follow_up_visits?: number

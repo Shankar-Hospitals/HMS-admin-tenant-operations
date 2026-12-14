@@ -53,6 +53,9 @@ def _document_snapshot(prescription: Prescription, visit: Visit, patient: Patien
         "patient_name": f"{patient.first_name} {patient.last_name}" if patient else None,
         "doctor_id": doctor.id if doctor else prescription.doctor_id,
         "doctor_name": doctor.full_name if doctor else None,
+        # A-46: printed under the doctor's name
+        "doctor_registration_number": getattr(doctor, "registration_number", None) if doctor else None,
+        "doctor_registration_council": getattr(doctor, "registration_council", None) if doctor else None,
         "version": prescription.version,
         "clinical": clinical,   # A-17: consultation content for the PDF
     })
