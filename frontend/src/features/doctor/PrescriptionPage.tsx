@@ -12,7 +12,8 @@ import { useForm, useFieldArray, Controller } from 'react-hook-form'
 import { zodResolver } from '@hookform/resolvers/zod'
 import { z } from 'zod'
 import { visitService, consultationService } from '@/services/visitService'
-import { prescriptionService } from '@/services/clinicalService'
+import { prescriptionService, SAFETY_OVERRIDE_REQUIRED, type MedicineItemCreate, type SafetyWarning } from '@/services/clinicalService'
+import SafetyWarningsDialog from './SafetyWarningsDialog'
 import { masterDataService, type FormularyMedicineSearchResult, type LabTestMaster } from '@/services/masterDataService'
 import CompleteConsultationDialog from '@/components/shared/CompleteConsultationDialog'
 
@@ -265,10 +266,11 @@ export default function PrescriptionPage() {
     })
   }, [existingPrescription, reset])
 
-  const { mutate: savePrescription, isPending } = useMutation({
-    mutationFn: (data: RxForm) => prescriptionService.create({
-      visit_id: visitId!,
-      medicines: data.medicines.map(item => ({
+  // A-26: allergy / interaction warnings shown before saving; reasons are per item index.
+  const [safety, setSafety] = useState<{ warnings: SafetyWarning[]; data: RxForm } | null>(null)
+
+  const medicinesPayload = (data: RxForm, reasons: Record<number, string> = {}): MedicineItemCreate[] =>
+    data.medicines.map((item, index) => ({
         medicine: item.name,
         medicine_master_id: item.medicine_master_id?.trim() || undefined,
         medicine_product_id: item.medicine_product_id?.trim() || undefined,
@@ -284,15 +286,43 @@ export default function PrescriptionPage() {
         quantity_override_reason: item.quantity_override_reason?.trim() || undefined,
         instructions: item.notes?.trim() || undefined,
         timing_relative_to_food: item.food_instruction,
-      })),
+        safety_override_reason: reasons[index]?.trim() || undefined,
+      }))
+
+  const { mutate: savePrescription, isPending } = useMutation({
+    mutationFn: ({ data, reasons }: { data: RxForm; reasons?: Record<number, string> }) => prescriptionService.create({
+      visit_id: visitId!,
+      medicines: medicinesPayload(data, reasons),
       instructions: data.instructions,
       lab_tests: data.lab_tests?.length ? data.lab_tests.map(t => ({ test_id: t.test_id, notes: t.notes?.trim() || undefined })) : undefined,
     }),
     onSuccess: () => {
+      setSafety(null)
       qc.invalidateQueries({ queryKey: ['visits'] })
       navigate('/doctor/consultation')
     },
+    onError: (error, variables) => {
+      // The server re-checks on save; show its blocking warnings if anything changed since the pre-check.
+      const detail = (error as { response?: { data?: { detail?: { code?: string; warnings?: SafetyWarning[] } } } })
+        ?.response?.data?.detail
+      if (detail && typeof detail === 'object' && detail.code === SAFETY_OVERRIDE_REQUIRED) {
+        setSafety({ warnings: detail.warnings ?? [], data: variables.data })
+      }
+    },
   })
+
+  const submitPrescription = async (data: RxForm) => {
+    try {
+      const check = await prescriptionService.safetyCheck({ visit_id: visitId!, items: medicinesPayload(data) })
+      if (check.warnings.length) {
+        setSafety({ warnings: check.warnings, data })
+        return
+      }
+    } catch {
+      // The pre-check is advisory; the save itself enforces the rules.
+    }
+    savePrescription({ data })
+  }
 
   // Path A: after medicines/Lab orders are finalized, the doctor explicitly completes
   // the consultation. This is the only action that closes the Visit and creates routing.
@@ -356,7 +386,7 @@ export default function PrescriptionPage() {
         </button>
       </div>
 
-      <form onSubmit={handleSubmit(d => savePrescription(d))} className="space-y-5">
+      <form onSubmit={handleSubmit(d => submitPrescription(d))} className="space-y-5">
         {(errors as any)._form && (
           <p className="text-sm text-red-600 font-medium">{(errors as any)._form.message}</p>
         )}
@@ -573,6 +603,15 @@ export default function PrescriptionPage() {
         onCancel={() => { if (!isCompleting) setShowCompleteDialog(false) }}
         onConfirm={() => completeConsultation()}
       />
+      {safety && (
+        <SafetyWarningsDialog
+          key={safety.warnings.map(w => `${w.item_index}:${w.other}`).join('|')}
+          warnings={safety.warnings}
+          isSaving={isPending}
+          onCancel={() => setSafety(null)}
+          onConfirm={reasons => savePrescription({ data: safety.data, reasons })}
+        />
+      )}
     </div>
     )
   )

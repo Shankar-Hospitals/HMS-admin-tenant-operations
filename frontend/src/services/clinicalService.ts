@@ -16,6 +16,7 @@ export interface MedicineItemCreate {
   route: string
   quantity?: string
   quantity_override_reason?: string
+  safety_override_reason?: string   // A-26
   timing_relative_to_food?: string
   notes?: string
 }
@@ -34,7 +35,25 @@ export interface InvoiceCreate {
   discount?: number
 }
 
+/** A-26: an allergy or interaction warning for one prescription item. */
+export interface SafetyWarning {
+  type: 'allergy' | 'interaction'
+  severity: 'allergy' | 'minor' | 'moderate' | 'major' | 'contraindicated'
+  blocking: boolean
+  item_index: number
+  other_index?: number
+  medicine: string
+  other: string
+  source?: 'this_prescription' | 'recent_prescription'
+  note?: string
+}
+
+export const SAFETY_OVERRIDE_REQUIRED = 'SAFETY_OVERRIDE_REQUIRED'
+
 export const prescriptionService = {
+  safetyCheck: (data: { visit_id: string; items: MedicineItemCreate[] }) =>
+    apiClient.post<{ warnings: SafetyWarning[]; blocking: boolean }>('/prescriptions/safety-check', data).then(r => r.data),
+
   create: (data: PrescriptionCreate) =>
     apiClient.post<Prescription>('/prescriptions', data).then(r => r.data),
 

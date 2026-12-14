@@ -25,7 +25,14 @@ from app.models.tenant.medicine_master import MedicineMaster
 from app.models.tenant.medicine_product import MedicineProduct
 from app.models.tenant.route import Route
 from app.schemas.document import DocumentVersionRead
-from app.schemas.prescription import PrescriptionCreate, PrescriptionRead, PrescriptionUpdate
+from app.schemas.prescription import (
+    PrescriptionCreate,
+    PrescriptionRead,
+    PrescriptionSafetyCheck,
+    PrescriptionSafetyCheckRead,
+    PrescriptionUpdate,
+)
+from app.services import prescription_safety
 from app.services.document_service import (
     DocumentIntegrityError,
     get_version as get_document_version,
@@ -199,7 +206,64 @@ def _prescription_item_from_data(item, data: dict) -> PrescriptionItem:
         strength_snapshot=data.get("strength_snapshot"),
         dosage_form_snapshot=data.get("dosage_form_snapshot"),
         route_snapshot=data.get("route_snapshot"),
+        safety_warnings=data.get("safety_warnings"),            # A-26
+        safety_override_reason=data.get("safety_override_reason"),
     )
+
+
+SAFETY_OVERRIDE_REQUIRED = "SAFETY_OVERRIDE_REQUIRED"
+
+
+async def _apply_safety_checks(session: AsyncSession, visit: Visit, item_source, medicines_data: list[dict],
+                               current_user: dict) -> None:
+    """A-26: warn on drug allergies and interactions; block major ones without an override reason.
+
+    Writes each item's warnings and reason into its normalised data, and audits every override.
+    """
+    reasons = [((item.safety_override_reason or "").strip() or None) for item in item_source]
+    warnings = await prescription_safety.evaluate(session, patient_id=visit.patient_id, visit_id=visit.id,
+                                                  items=medicines_data)
+    blocked = prescription_safety.unresolved(warnings, reasons)
+    if blocked:
+        raise HTTPException(status_code=422, detail={
+            "code": SAFETY_OVERRIDE_REQUIRED,
+            "message": "Allergy or major interaction warning: give a reason to prescribe anyway.",
+            "warnings": blocked,
+        })
+    for index, data in enumerate(medicines_data):
+        item_warnings = prescription_safety.warnings_for_item(warnings, index)
+        data["safety_warnings"] = item_warnings or None
+        data["safety_override_reason"] = reasons[index] if item_warnings else None
+        if item_warnings and reasons[index] and any(w["blocking"] for w in item_warnings):
+            record_audit(
+                session,
+                current_user=current_user,
+                action="PRESCRIPTION_SAFETY_OVERRIDE",
+                resource_type="prescription_item",
+                patient_id=visit.patient_id,
+                visit_id=visit.id,
+                new_value={"medicine": data.get("medicine"),
+                           "warnings": [w for w in item_warnings if w["blocking"]]},
+                reason=reasons[index],
+            )
+
+
+@router.post("/safety-check", response_model=PrescriptionSafetyCheckRead)
+async def check_prescription_safety(
+    payload: PrescriptionSafetyCheck,
+    session: AsyncSession = Depends(get_session),
+    current_user: dict = Depends(require_role("doctor", "hospital_admin")),
+    facility_id: uuid.UUID = Depends(get_facility_id),
+):
+    """A-26: allergy and interaction warnings for items before they are saved. Nothing is stored."""
+    visit = await authorized_clinical_visit(
+        session, visit_id=payload.visit_id, current_user=current_user,
+        facility_id=facility_id if isinstance(facility_id, uuid.UUID) else None,
+    )
+    medicines_data = [await _normalize_medicine_item(session, item) for item in payload.items]
+    warnings = await prescription_safety.evaluate(session, patient_id=visit.patient_id, visit_id=visit.id,
+                                                  items=medicines_data)
+    return PrescriptionSafetyCheckRead(warnings=warnings, blocking=any(w["blocking"] for w in warnings))
 
 
 @router.post("", response_model=PrescriptionRead, status_code=status.HTTP_201_CREATED)
@@ -224,6 +288,7 @@ async def create_prescription(
     for item in item_source or []:
         data = await _normalize_medicine_item(session, item)
         medicines_data.append(data)
+    await _apply_safety_checks(session, visit, item_source or [], medicines_data, current_user)  # A-26
 
     # Upsert — each visit has at most one prescription
     existing_rx = (await session.execute(
@@ -338,6 +403,9 @@ async def update_prescription(
         normalized_items = []
         for item in item_source:
             normalized_items.append(await _normalize_medicine_item(session, item))
+        visit = await session.get(Visit, rx.visit_id)
+        if visit:
+            await _apply_safety_checks(session, visit, item_source, normalized_items, _)  # A-26
         rx.medicines = normalized_items
         rx.items = [_prescription_item_from_data(item, normalized_items[i]) for i, item in enumerate(item_source)]
     if payload.consultation_id is not None:

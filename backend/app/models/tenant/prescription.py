@@ -37,6 +37,10 @@ class PrescriptionItem(Base):
     dosage_form: Mapped[Optional[str]] = mapped_column(String(100))
     timing_relative_to_food: Mapped[Optional[str]] = mapped_column(String(50))
     instructions: Mapped[Optional[str]] = mapped_column(Text)
+    # A-26: allergy and interaction warnings found when the item was prescribed, and the doctor's reason
+    # for prescribing anyway (required for blocking warnings).
+    safety_warnings: Mapped[Optional[list]] = mapped_column(JSONB)
+    safety_override_reason: Mapped[Optional[str]] = mapped_column(Text)
 
     prescription: Mapped["Prescription"] = relationship(back_populates="items")
 

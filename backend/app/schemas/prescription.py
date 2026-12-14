@@ -21,6 +21,8 @@ class MedicineItem(BaseModel):
     dosage_form: Optional[str] = None
     timing_relative_to_food: Optional[str] = None
     instructions: Optional[str] = None
+    # A-26: reason for prescribing despite an allergy or major/contraindicated interaction warning
+    safety_override_reason: Optional[str] = Field(None, max_length=1000)
 
 
 class LabTestItem(BaseModel):
@@ -55,6 +57,45 @@ class PrescriptionItemRead(BaseModel):
     instructions: Optional[str] = None
     dosage_form: Optional[str] = None
     timing_relative_to_food: Optional[str] = None
+    safety_warnings: Optional[List[Dict[str, Any]]] = None   # A-26
+    safety_override_reason: Optional[str] = None
+
+    model_config = {"from_attributes": True}
+
+
+class PrescriptionSafetyCheck(BaseModel):
+    """A-26: check items before saving; same item shape as a prescription."""
+    visit_id: uuid.UUID
+    items: List[MedicineItem]
+
+
+class PrescriptionSafetyCheckRead(BaseModel):
+    warnings: List[Dict[str, Any]]
+    blocking: bool
+
+
+class DrugInteractionCreate(BaseModel):
+    subject_a: str = Field(..., min_length=2, max_length=200)
+    subject_b: str = Field(..., min_length=2, max_length=200)
+    severity: str = Field(..., pattern=r"^(minor|moderate|major|contraindicated)$")
+    note: Optional[str] = Field(None, max_length=2000)
+
+
+class DrugInteractionUpdate(BaseModel):
+    severity: Optional[str] = Field(None, pattern=r"^(minor|moderate|major|contraindicated)$")
+    note: Optional[str] = Field(None, max_length=2000)
+    is_active: Optional[bool] = None
+
+
+class DrugInteractionRead(BaseModel):
+    id: uuid.UUID
+    subject_a: str
+    subject_b: str
+    severity: str
+    note: Optional[str] = None
+    is_active: bool
+    created_at: datetime
+    updated_at: datetime
 
     model_config = {"from_attributes": True}
 
