@@ -11,6 +11,7 @@ import type { Doctor, Patient, QueueToken, Invoice } from '@/types/common'
 import { issueErrorFrom, type IssueError } from './issueError'
 import { useViewOnly } from '@/hooks/useViewOnly'
 import { ViewOnlyBanner } from '@/components/shared/ViewOnlyBanner'
+import PatientConsentPanel from '@/features/privacy/PatientConsentPanel'
 
 const PRIORITY_BADGE: Record<string, string> = {
   emergency: 'bg-red-100 text-red-700',
@@ -543,6 +544,8 @@ export default function QueuePage() {
                   <button onClick={() => setSelectedPatient(null)} className="text-blue-400 hover:text-blue-700 text-xs">✕</button>
                 </div>
               )}
+              {/* A-48: ask for consent again when the notice changed or was never answered */}
+              {selectedPatient && <PatientConsentPanel patientId={selectedPatient.id} canEdit={!viewOnly} />}
 
               <div>
                 <label className="block text-xs font-medium text-gray-700 mb-1">Priority</label>

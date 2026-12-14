@@ -5,6 +5,7 @@ import type { Patient } from '@/types/common'
 import { RegisterPatientModal } from '@/components/shared/RegisterPatientModal'
 import { useViewOnly } from '@/hooks/useViewOnly'
 import { ViewOnlyBanner } from '@/components/shared/ViewOnlyBanner'
+import PatientConsentPanel from '@/features/privacy/PatientConsentPanel'
 
 export default function PatientsPage() {
   const viewOnly = useViewOnly()
@@ -164,6 +165,10 @@ export default function PatientsPage() {
                 </button>
               </div>}
             </dl>
+            <div className="px-6 pb-6">
+              <h3 className="text-xs font-semibold text-gray-500 uppercase tracking-wide mb-2">Privacy consent</h3>
+              <PatientConsentPanel patientId={selected.id} canEdit={!viewOnly} />
+            </div>
           </div>
         </div>
       )}

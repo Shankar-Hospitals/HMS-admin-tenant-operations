@@ -14,7 +14,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.dependencies import get_current_user, require_role
 from app.db.engine import get_session, tenant_schema_var
-from app.services import patient_identity, tariff
+from app.services import consent, patient_identity, tariff
 from app.services.notifications import TemplateKey, hospital_context, send_notification
 from app.services.audit_service import record_audit
 from app.models.tenant.consultation import Consultation
@@ -122,7 +122,7 @@ async def register_patient(
             },
         )
 
-    data = payload.model_dump(exclude={"override_duplicate", "aadhar_number"})
+    data = payload.model_dump(exclude={"override_duplicate", "aadhar_number", "consent"})
     await tariff.require_assignable_plan(session, payload.rate_plan_id)  # A-13
 
     try:
@@ -132,6 +132,11 @@ async def register_patient(
     patient = Patient(id=uuid.uuid4(), uhid=uhid, **data)
     patient_identity.set_aadhaar(patient, payload.aadhar_number)
     session.add(patient)
+    if payload.consent is not None:   # A-48: consent to the current privacy notice, saved with the patient
+        await session.flush()
+        await consent.record_consent(session, patient_id=patient.id, notice_version=payload.consent.notice_version,
+                                     purposes=payload.consent.purposes.model_dump(), channel="reception",
+                                     current_user=current_user)
     try:
         await session.commit()
     except IntegrityError as exc:

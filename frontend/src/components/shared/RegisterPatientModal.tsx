@@ -1,10 +1,13 @@
 import { useState } from 'react'
-import { useQueryClient, useMutation } from '@tanstack/react-query'
+import { useQueryClient, useMutation, useQuery } from '@tanstack/react-query'
 import { useForm } from 'react-hook-form'
 import { zodResolver } from '@hookform/resolvers/zod'
 import { z } from 'zod'
 import { patientService, type PatientCreate, type PatientDuplicateCandidate } from '@/services/patientService'
 import type { Patient } from '@/types/common'
+import { consentService } from '@/services/consentService'
+import PrivacyNoticeConsent from '@/features/privacy/PrivacyNoticeConsent'
+import { EMPTY_CONSENT, type ConsentDraft } from '@/features/privacy/consentDraft'
 
 // ── Helpers ───────────────────────────────────────────────────────────────────
 
@@ -81,6 +84,12 @@ export function RegisterPatientModal({
   const qc = useQueryClient()
   const [duplicates, setDuplicates] = useState<PatientDuplicateCandidate[] | null>(null)
   const [pendingValues, setPendingValues] = useState<PatientCreate | null>(null)
+  // A-48: the current privacy notice is shown at registration and the answers are saved with the patient
+  const { data: notice, refetch: refetchNotice } = useQuery({
+    queryKey: ['privacy-notice'], queryFn: consentService.currentNotice, staleTime: 300_000,
+  })
+  const [consentDraft, setConsentDraft] = useState<ConsentDraft>(EMPTY_CONSENT)
+  const [consentError, setConsentError] = useState<string | null>(null)
 
   const { mutate, isPending, error: createError } = useMutation({
     mutationFn: (data: PatientCreate) => patientService.create(data),
@@ -92,6 +101,11 @@ export function RegisterPatientModal({
       const detail = (err as { response?: { status?: number; data?: { detail?: { duplicates?: PatientDuplicateCandidate[] } } } })?.response
       if (detail?.status === 409 && detail.data?.detail?.duplicates) {
         setDuplicates(detail.data.detail.duplicates)
+      }
+      if ((detail?.data?.detail as { code?: string } | undefined)?.code === 'PRIVACY_NOTICE_OUTDATED') {
+        setConsentDraft(EMPTY_CONSENT)
+        setConsentError('The privacy notice has just changed. Show the new notice and ask the patient again.')
+        refetchNotice()
       }
     },
   })
@@ -112,6 +126,11 @@ export function RegisterPatientModal({
   const todayStr = new Date().toISOString().split('T')[0]
 
   const onSubmit = (values: FormValues) => {
+    if (notice && !consentDraft.shown) {
+      setConsentError('Show the privacy notice to the patient and record their answers.')
+      return
+    }
+    setConsentError(null)
     const data: PatientCreate = {
       ...values,
       email: values.email || undefined,
@@ -119,6 +138,7 @@ export function RegisterPatientModal({
       aadhar_number: values.aadhar_number || undefined,
       legacy_uhid: values.legacy_uhid?.trim() || undefined,
       age: calculatedAge ?? undefined,
+      consent: notice ? { notice_version: notice.version, purposes: consentDraft.purposes } : undefined,
     }
     setPendingValues(data)
     setDuplicates(null)
@@ -150,7 +170,7 @@ export function RegisterPatientModal({
         </div>
 
         <form onSubmit={handleSubmit(onSubmit)} className="p-6 space-y-4">
-          {createError && !duplicates && (
+          {createError && !duplicates && !consentError && (
             <div className="bg-red-50 border border-red-200 rounded-lg px-4 py-3 text-sm text-red-700">
               Registration failed. Please try again.
             </div>
@@ -294,6 +314,9 @@ export function RegisterPatientModal({
               </Field>
             </div>
           </div>
+
+          {notice && <PrivacyNoticeConsent notice={notice} value={consentDraft} onChange={setConsentDraft} />}
+          {consentError && <p role="alert" className="text-sm text-red-700">{consentError}</p>}
 
           <div className="flex gap-3 pt-2">
             <button

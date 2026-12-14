@@ -836,3 +836,29 @@ Base path `/api/v1/consultations`.
 
 Migration `0118_consultation_versions` (tenant schemas): adds the two columns and `consultation_versions`, and
 stores version 1 (author unknown) for every consultation already completed or amended.
+
+## Privacy notice and patient consent (A-48, DPDP)
+
+Staff API (`/api/v1`):
+
+| Method | Path | Who | Notes |
+| --- | --- | --- | --- |
+| GET | `/privacy-notices/current` | receptionist, nurse, doctor, hospital_admin | Current notice (highest version); 404 when none is published. |
+| GET | `/privacy-notices` | hospital_admin | All versions, newest first. |
+| POST | `/privacy-notices` | hospital_admin | `{text_en, local_language?, text_local?}` publishes the next version (earlier versions never change). Language code and local text go together (422 otherwise). Audited `PUBLISH`. |
+| GET | `/patients/{id}/consents` | receptionist, nurse, doctor, hospital_admin | `{current_notice_version, needs_consent, purposes: {treatment, messaging, research}}`; each purpose is the latest answer `{granted, active, notice_version, channel, given_at, withdrawn_at, withdraw_reason}` or null. `needs_consent` is true while nothing is recorded for the current version (new patient or new notice). |
+| POST | `/patients/{id}/consents` | receptionist, hospital_admin | `{notice_version, purposes: {treatment, messaging, research}}` (all three required). `notice_version` must be the current one: otherwise `422 {code: "PRIVACY_NOTICE_OUTDATED", current_notice_version}`; 409 when no notice is published. Audited `CONSENT_RECORDED`. |
+| POST | `/patients/{id}/consents/{purpose}/withdraw` | receptionist, hospital_admin | `{reason?}`. 409 when there is no active consent for the purpose; 404 for an unknown purpose. Audited `CONSENT_WITHDRAWN`. |
+
+- `POST /patients` accepts an optional `consent: {notice_version, purposes}`; it is recorded with the patient in
+  the same transaction (an outdated version → 422 and the patient is not saved).
+- Public API (`/api/public/v1/{tenant_slug}`, rate limited): `GET /privacy-notice`; with a patient token,
+  `GET /me/consents?patient_id=` and `POST /me/consents {patient_id, notice_version, purposes}` for a patient
+  record on the token only (404 otherwise). Channel `public`, no staff `captured_by`.
+- Messaging gate: `appt_reminder` and `patient_welcome` are not sent when the patient's latest messaging answer
+  is declined or withdrawn; the notification is marked `failed` with error
+  `not sent: patient has not consented to non-essential messages`. The check runs at send time, so a withdrawal
+  after queueing still stops it. Booking confirmations and changes, doctor delays, prescription links and OTPs
+  are always sent. A patient with no messaging record yet (registered before A-48) is not blocked.
+
+Migration `0119_privacy_consent` (tenant schemas): `privacy_notices`, `patient_consents` (new tables only).
