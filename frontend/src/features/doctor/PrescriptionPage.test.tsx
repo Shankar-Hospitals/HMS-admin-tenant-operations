@@ -5,6 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import PrescriptionPage from './PrescriptionPage'
 import { visitService, consultationService } from '@/services/visitService'
 import { prescriptionService } from '@/services/clinicalService'
+import { templateService } from '@/services/templateService'
 
 const navigateMock = vi.fn()
 
@@ -19,6 +20,9 @@ vi.mock('@/services/visitService', () => ({
 vi.mock('@/services/clinicalService', () => ({
   prescriptionService: { create: vi.fn(), get: vi.fn(), safetyCheck: vi.fn() },
   SAFETY_OVERRIDE_REQUIRED: 'SAFETY_OVERRIDE_REQUIRED',
+}))
+vi.mock('@/services/templateService', () => ({
+  templateService: { list: vi.fn(), create: vi.fn(), apply: vi.fn() },
 }))
 vi.mock('@/services/masterDataService', () => ({
   masterDataService: { searchFormularyMedicines: vi.fn().mockResolvedValue([]), searchLabTests: vi.fn().mockResolvedValue([]) },
@@ -48,6 +52,7 @@ beforeEach(() => {
   mockedVisitService.get.mockResolvedValue(visit as never)
   mockedPrescriptionService.get.mockResolvedValue(null as never)
   mockedPrescriptionService.safetyCheck.mockResolvedValue({ warnings: [], blocking: false })
+  vi.mocked(templateService.list).mockResolvedValue([])
 })
 afterEach(cleanup)
 
@@ -138,5 +143,27 @@ describe('PrescriptionPage — A-26 allergy and interaction warnings', () => {
     await waitFor(() => expect(mockedPrescriptionService.create).toHaveBeenCalledTimes(1))
     expect(screen.queryByRole('dialog', { name: /prescription safety warnings/i })).toBeNull()
     expect(mockedPrescriptionService.create.mock.calls[0][0].medicines?.[0].safety_override_reason).toBeUndefined()
+  })
+})
+
+describe('PrescriptionPage — A-28 Rx sets', () => {
+  it('inserts an Rx set as medicine rows and reports skipped items and follow-up', async () => {
+    vi.mocked(templateService.list).mockResolvedValue([
+      { id: 't1', kind: 'rx_set', name: 'Viral fever', scope: 'own', content: {}, is_active: true },
+    ])
+    vi.mocked(templateService.apply).mockResolvedValue({
+      items: [{ medicine: 'Dolo 650', medicine_product_id: 'p1', dose: '1 tab', frequency: '1-0-1-0', duration: '3 days', route: 'oral' }],
+      skipped: [{ medicine: 'Old syrup', reason: 'inactive' }],
+      follow_up_days: 5,
+    })
+    renderPage()
+    await screen.findByRole('option', { name: /Viral fever/ })
+    fireEvent.change(screen.getByLabelText('Rx sets & order sets'), { target: { value: 't1' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Insert' }))
+    const status = await screen.findByRole('status')
+    expect(status.textContent).toContain('Left out (no longer active): Old syrup.')
+    expect(status.textContent).toContain('Suggested follow-up: 5 days.')
+    expect(templateService.apply).toHaveBeenCalledWith('t1')
+    expect(screen.getByDisplayValue('Dolo 650')).toBeTruthy()
   })
 })

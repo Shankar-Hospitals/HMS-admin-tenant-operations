@@ -14,6 +14,8 @@ import { z } from 'zod'
 import { visitService, consultationService } from '@/services/visitService'
 import { prescriptionService, SAFETY_OVERRIDE_REQUIRED, type MedicineItemCreate, type SafetyWarning } from '@/services/clinicalService'
 import SafetyWarningsDialog from './SafetyWarningsDialog'
+import TemplateBar from './TemplateBar'
+import { templateService, type ClinicalTemplate } from '@/services/templateService'
 import { masterDataService, type FormularyMedicineSearchResult, type LabTestMaster } from '@/services/masterDataService'
 import CompleteConsultationDialog from '@/components/shared/CompleteConsultationDialog'
 
@@ -221,6 +223,7 @@ export default function PrescriptionPage() {
     reset,
     setValue,
     watch,
+    getValues,
     formState: { errors },
   } = useForm<RxForm>({
     resolver: zodResolver(rxSchema),
@@ -311,6 +314,53 @@ export default function PrescriptionPage() {
     },
   })
 
+  // A-28: insert an Rx set or order set; inactive medicines/tests are left out and reported.
+  const insertTemplate = async (template: ClinicalTemplate): Promise<string> => {
+    const result = await templateService.apply(template.id)
+    if (template.kind === 'rx_set') {
+      result.items.forEach(raw => {
+        const item = raw as Record<string, string | boolean | undefined>
+        append({
+          name: String(item.medicine ?? ''),
+          medicine_master_id: String(item.medicine_master_id ?? ''),
+          medicine_product_id: String(item.medicine_product_id ?? ''),
+          is_free_text: Boolean(item.is_free_text),
+          free_text_reason: String(item.free_text_reason ?? ''),
+          strength: String(item.strength ?? ''),
+          dosage_form: String(item.dosage_form ?? ''),
+          dose: String(item.dose ?? ''),
+          frequency: String(item.frequency ?? '1-0-1-0'),
+          food_instruction: (item.timing_relative_to_food ?? 'N/A') as typeof FOOD_INSTRUCTIONS[number],
+          duration: String(item.duration ?? ''),
+          route: String(item.route ?? 'oral'),
+          quantity: '',
+          quantity_override_reason: '',
+          notes: String(item.instructions ?? ''),
+        })
+      })
+    } else {
+      const existing = new Set(getValues('lab_tests').map(t => t.test_id))
+      result.items.forEach(raw => {
+        const test = raw as { test_id: string; test_name?: string; test_code?: string }
+        if (!existing.has(test.test_id)) appendLab({ test_id: test.test_id, test_name: test.test_name ?? '', test_code: test.test_code ?? '', notes: '' })
+      })
+    }
+    const parts = [`Inserted “${template.name}”.`]
+    if (result.skipped.length) parts.push(`Left out (no longer active): ${result.skipped.map(x => x.medicine ?? x.test_name ?? 'item').join(', ')}.`)
+    if (result.follow_up_days) parts.push(`Suggested follow-up: ${result.follow_up_days} days.`)
+    return parts.join(' ')
+  }
+
+  const currentRxSet = (): Record<string, unknown> | string => {
+    const medicines = getValues('medicines')
+    if (!medicines.length) return 'Add at least one medicine before saving an Rx set.'
+    return {
+      items: medicinesPayload({ ...getValues(), medicines }).map(item => ({
+        ...item, quantity: undefined, quantity_override_reason: undefined, safety_override_reason: undefined,
+      })),
+    }
+  }
+
   const submitPrescription = async (data: RxForm) => {
     try {
       const check = await prescriptionService.safetyCheck({ visit_id: visitId!, items: medicinesPayload(data) })
@@ -387,6 +437,8 @@ export default function PrescriptionPage() {
       </div>
 
       <form onSubmit={handleSubmit(d => submitPrescription(d))} className="space-y-5">
+        <TemplateBar kinds={['rx_set', 'order_set']} label="Rx sets & order sets" onInsert={insertTemplate}
+          saveKind="rx_set" saveLabel="Save medicines as Rx set" buildContent={currentRxSet} />
         {(errors as any)._form && (
           <p className="text-sm text-red-600 font-medium">{(errors as any)._form.message}</p>
         )}

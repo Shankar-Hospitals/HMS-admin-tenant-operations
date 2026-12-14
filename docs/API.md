@@ -798,3 +798,23 @@ The API must not require positive stock to return a clinically prescribable form
 Future P26-P34 resources under the Pharmacy namespace include suppliers, purchase orders, GRNs, inventory batches, stock ledger, dispensing, returns, transfers, counts and reports.
 
 All tenant identity continues to come from authenticated server-trusted context.
+
+## Doctor templates, favourites and order sets (A-28)
+
+Base path `/api/v1/clinical-templates`. Roles: doctor and hospital_admin.
+
+| Method | Path | Who | Notes |
+| --- | --- | --- | --- |
+| GET | `/clinical-templates?kind=` | doctor, admin | Doctor sees own, own department's and hospital-wide templates (active only). Admin sees shared ones. Each row has `scope`: `own`, `department` or `hospital`. |
+| POST | `/clinical-templates` | doctor, admin | Body `{kind, name, content, scope?, department_id?}`. A doctor always creates an `own` template; only an admin can create `department` or `hospital` scope (403 otherwise, 422 for an unknown department). |
+| PATCH | `/clinical-templates/{id}` | owner doctor / admin | `name`, `content`, `is_active`. A doctor edits only their own; an admin edits only shared templates (403 otherwise). Audited. |
+| GET | `/clinical-templates/{id}/apply` | doctor, admin | For `rx_set` and `order_set` only (422 for other kinds). Returns `{items, skipped, follow_up_days}`; medicines or tests that are no longer active are listed in `skipped` and left out of `items`. Nothing is written: the doctor reviews the inserted rows and saves the prescription as usual, so A-26 safety checks still run. |
+
+`content` by kind:
+
+- `consultation`: `chief_complaint`, `history`, `examination`, `notes` (all optional text).
+- `diagnosis`: `code` (ICD-10, upper-cased) and `description`.
+- `rx_set`: `items` (1 to 30 prescription items, same shape as prescription items).
+- `order_set`: `lab_test_ids` (up to 30) and optional `follow_up_days` (1 to 365).
+
+Migration: `0117_clinical_templates` (tenant schemas).

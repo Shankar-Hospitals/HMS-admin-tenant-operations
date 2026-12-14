@@ -14,6 +14,7 @@ from app.models.tenant.cashier_shift import CashierShift
 from app.models.tenant.patient_allergy import HospitalSetting, PatientAllergy
 from app.models.tenant.referral import Referral
 from app.models.tenant.drug_interaction import DrugInteraction
+from app.models.tenant.clinical_template import ClinicalTemplate
 from app.models.tenant.invoice import (
     BillingApprovalRequest,
     CreditNote,
@@ -100,6 +101,7 @@ __all__ = [
     "CashierShift",
     "PatientAllergy",
     "DrugInteraction",
+    "ClinicalTemplate",
     "HospitalSetting",
     "Referral",
     "BillingApprovalRequest",
