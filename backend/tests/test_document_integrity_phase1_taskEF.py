@@ -64,7 +64,7 @@ async def _provision_schema(engine, schema: str):
     from app.models.tenant.appointment import Appointment
     from app.models.tenant.facility import Facility
     from app.models.tenant.audit_log import AuditLog
-    from app.models.tenant.consultation import Consultation
+    from app.models.tenant.consultation import Consultation, ConsultationVersion
     from app.models.tenant.department import Department
     from app.models.tenant.doctor import Doctor
     from app.models.tenant.document import DocumentVersion, DocumentVersionCounter
@@ -89,7 +89,7 @@ async def _provision_schema(engine, schema: str):
         Facility.__table__,  # A-06: schedules/appointments reference facilities
         Department.__table__, Doctor.__table__, DoctorScheduleException.__table__, ScheduleDisruption.__table__,  # A-12: appointments.disruption_id
         Appointment.__table__,
-        RatePlan.__table__, LabTestMaster.__table__, Service.__table__, Patient.__table__, Visit.__table__, Consultation.__table__, MedicineMaster.__table__,
+        RatePlan.__table__, LabTestMaster.__table__, Service.__table__, Patient.__table__, Visit.__table__, Consultation.__table__, ConsultationVersion.__table__, MedicineMaster.__table__,
         GenericMedicine.__table__, DosageForm.__table__, Route.__table__, Manufacturer.__table__, MedicineProduct.__table__, LabOrder.__table__, Invoice.__table__, InvoiceLine.__table__,
         Prescription.__table__, PrescriptionItem.__table__,
         PharmacyLocation.__table__, PharmacyQueue.__table__, PharmacyDispense.__table__,

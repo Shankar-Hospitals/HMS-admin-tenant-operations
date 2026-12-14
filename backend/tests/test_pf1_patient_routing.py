@@ -24,7 +24,7 @@ from app.models.tenant.patient_allergy import PatientAllergy
 from app.models.tenant.clinical_alert import ClinicalAlert
 from app.models.tenant.outbox_event import OutboxEvent
 from app.models.tenant.audit_log import AuditLog
-from app.models.tenant.consultation import Consultation
+from app.models.tenant.consultation import Consultation, ConsultationVersion
 from app.models.tenant.doctor import Doctor
 from app.models.tenant.document import DocumentVersion, DocumentVersionCounter
 from app.models.tenant.document_request import PrescriptionDocumentRequest
@@ -43,7 +43,7 @@ _TABLES = [
     OutboxEvent.__table__,  # A-03: emit_event() writes here in the same transaction
     Vitals.__table__, PatientAllergy.__table__, ClinicalAlert.__table__,  # A-17: PDF snapshot reads them
     Referral.__table__,  # A-18: completion marks a referral seen
-    Patient.__table__, Doctor.__table__, Visit.__table__, Consultation.__table__,
+    Patient.__table__, Doctor.__table__, Visit.__table__, Consultation.__table__, ConsultationVersion.__table__,
     Prescription.__table__, PrescriptionItem.__table__, LabOrder.__table__, Invoice.__table__, InvoiceLine.__table__,
     QueueToken.__table__, PharmacyQueue.__table__, AuditLog.__table__,
     PatientRouteConfiguration.__table__, PatientRoute.__table__, PatientRouteStep.__table__,

@@ -22,6 +22,7 @@ import BookFollowUpButton from '@/components/shared/BookFollowUpButton'
 import ReferralPanel from '@/components/shared/ReferralPanel'
 import { masterDataService, type ICD10Code } from '@/services/masterDataService'
 import CompleteConsultationDialog from '@/components/shared/CompleteConsultationDialog'
+import ConsultationVersionHistory from './ConsultationVersionHistory'
 
 function PriorityBadge({ priority }: { priority?: string }) {
   if (!priority || priority === 'normal') return null
@@ -41,29 +42,60 @@ const COMPLETED_STATUSES = [
   'closed',
 ] as const
 
+const diagnosisList = z.array(z.object({
+  code: z.string(),
+  description: z.string(),
+  master_id: z.string().optional(),
+  free_text: z.boolean().optional(),
+})).optional()
+
 const consultSchema = z.object({
   chief_complaint: z.string().min(1, 'Required'),
   history: z.string().optional(),
   examination: z.string().optional(),
   notes: z.string().optional(),
   follow_up_date: z.string().optional(),
-  diagnoses: z.array(z.object({
-    code: z.string(),
-    description: z.string(),
-    master_id: z.string().optional(),
-    free_text: z.boolean().optional(),
-  })).optional(),
+  diagnoses: diagnosisList,
+  provisional_diagnoses: diagnosisList,   // A-47
+  advice: z.string().optional(),   // A-47: printed on the prescription
   free_text_diagnosis_reason: z.string().optional(),
 }).superRefine((data, ctx) => {
-  if (data.diagnoses?.some(d => !d.free_text && (!d.code.trim() || !d.master_id))) {
-    ctx.addIssue({ code: z.ZodIssueCode.custom, path: ['diagnoses'], message: 'Select an ICD-10 diagnosis from the results' })
+  for (const key of ['diagnoses', 'provisional_diagnoses'] as const) {
+    if (data[key]?.some(d => !d.free_text && (!d.code.trim() || !d.master_id))) {
+      ctx.addIssue({ code: z.ZodIssueCode.custom, path: [key], message: 'Select an ICD-10 diagnosis from the results' })
+    }
   }
-  if (data.diagnoses?.some(d => d.free_text) && !data.free_text_diagnosis_reason?.trim()) {
+  if ([...(data.diagnoses ?? []), ...(data.provisional_diagnoses ?? [])].some(d => d.free_text) && !data.free_text_diagnosis_reason?.trim()) {
     ctx.addIssue({ code: z.ZodIssueCode.custom, path: ['free_text_diagnosis_reason'], message: 'Reason is required for free-text diagnosis' })
   }
 })
 
 type ConsultForm = z.infer<typeof consultSchema>
+type DiagnosisList = 'diagnoses' | 'provisional_diagnoses'
+
+function cleanDiagnoses(list: ConsultForm['diagnoses']) {
+  const cleaned = (list ?? [])
+    .filter(d => d.code?.trim() || d.description.trim())
+    .map(d => d.free_text
+      ? { description: d.description.trim(), free_text: true }
+      : { code: d.code?.trim() ?? '', description: d.description.trim(), master_id: d.master_id, free_text: false })
+  return cleaned.length > 0 ? cleaned : undefined
+}
+
+/** The consultation fields sent on save, completion and amendment. */
+function consultationPayload(data: ConsultForm) {
+  return {
+    chief_complaint: data.chief_complaint,
+    history: data.history,
+    examination: data.examination,
+    notes: data.notes,
+    advice: data.advice?.trim() || undefined,
+    follow_up_date: data.follow_up_date || undefined,
+    diagnosis_icd10: cleanDiagnoses(data.diagnoses),
+    provisional_diagnosis_icd10: cleanDiagnoses(data.provisional_diagnoses),
+    free_text_diagnosis_reason: data.free_text_diagnosis_reason,
+  }
+}
 
 function consultationErrorMessage(error: unknown): string {
   const response = (error as { response?: { status?: number; data?: { detail?: unknown }; headers?: Record<string, string> } })?.response
@@ -92,7 +124,7 @@ function isAlreadyCompletedReplay(error: unknown): boolean {
   return typeof detail === 'string' && /cannot be silently overwritten|already completed/i.test(detail)
 }
 
-function DiagnosisSelector({ index, value, setValue }: { index: number; value: string; setValue: (name: `diagnoses.${number}.${'code' | 'description' | 'master_id' | 'free_text'}`, value: string | boolean) => void }) {
+function DiagnosisSelector({ list = 'diagnoses', index, value, setValue }: { list?: DiagnosisList; index: number; value: string; setValue: (name: `${DiagnosisList}.${number}.${'code' | 'description' | 'master_id' | 'free_text'}`, value: string | boolean) => void }) {
   const [query, setQuery] = useState(value ?? '')
   const [freeText, setFreeText] = useState(false)
   const { data = [] } = useQuery({
@@ -105,17 +137,17 @@ function DiagnosisSelector({ index, value, setValue }: { index: number; value: s
     <div className="flex-1 relative">
       <input
         value={query}
-        onChange={e => { setQuery(e.target.value); setValue(`diagnoses.${index}.description`, e.target.value); setValue(`diagnoses.${index}.code`, ''); setValue(`diagnoses.${index}.master_id`, ''); setValue(`diagnoses.${index}.free_text`, freeText) }}
+        onChange={e => { setQuery(e.target.value); setValue(`${list}.${index}.description`, e.target.value); setValue(`${list}.${index}.code`, ''); setValue(`${list}.${index}.master_id`, ''); setValue(`${list}.${index}.free_text`, freeText) }}
         placeholder={freeText ? 'Free-text diagnosis' : 'Search ICD-10 code or description'}
         className="w-full border border-gray-300 rounded-lg px-3 py-2 text-sm"
       />
       <div className="flex gap-2 mt-1">
-        <button type="button" className="text-xs text-primary hover:underline" onClick={() => { setFreeText(false); setValue(`diagnoses.${index}.free_text`, false) }}>Controlled ICD-10</button>
-        <button type="button" className="text-xs text-amber-700 hover:underline" onClick={() => { setFreeText(true); setQuery(''); setValue(`diagnoses.${index}.code`, 'FREE_TEXT'); setValue(`diagnoses.${index}.description`, ''); setValue(`diagnoses.${index}.free_text`, true) }}>Free-text diagnosis</button>
+        <button type="button" className="text-xs text-primary hover:underline" onClick={() => { setFreeText(false); setValue(`${list}.${index}.free_text`, false) }}>Controlled ICD-10</button>
+        <button type="button" className="text-xs text-amber-700 hover:underline" onClick={() => { setFreeText(true); setQuery(''); setValue(`${list}.${index}.code`, 'FREE_TEXT'); setValue(`${list}.${index}.description`, ''); setValue(`${list}.${index}.free_text`, true) }}>Free-text diagnosis</button>
       </div>
       {!freeText && data.length > 0 && (
         <div className="absolute z-10 left-0 right-0 mt-1 bg-white border border-gray-200 rounded-lg shadow-lg max-h-48 overflow-auto">
-          {data.map((item: ICD10Code) => <button type="button" key={item.id} className="block w-full text-left px-3 py-2 hover:bg-blue-50 text-sm" onClick={() => { setQuery(`${item.code} — ${item.description}`); setValue(`diagnoses.${index}.code`, item.code); setValue(`diagnoses.${index}.description`, item.description); setValue(`diagnoses.${index}.master_id`, item.id); setValue(`diagnoses.${index}.free_text`, false) }}><strong>{item.code}</strong> — {item.description}</button>)}
+          {data.map((item: ICD10Code) => <button type="button" key={item.id} className="block w-full text-left px-3 py-2 hover:bg-blue-50 text-sm" onClick={() => { setQuery(`${item.code} — ${item.description}`); setValue(`${list}.${index}.code`, item.code); setValue(`${list}.${index}.description`, item.description); setValue(`${list}.${index}.master_id`, item.id); setValue(`${list}.${index}.free_text`, false) }}><strong>{item.code}</strong> — {item.description}</button>)}
         </div>
       )}
     </div>
@@ -222,6 +254,13 @@ export default function ConsultationPage() {
     control,
     name: 'diagnoses',
   })
+  const { fields: provisionalFields, append: appendProvisional, remove: removeProvisional } = useFieldArray({
+    control,
+    name: 'provisional_diagnoses',
+  })
+  // A-47: a completed consultation opens read-only; "Amend" unlocks it and a reason is required to save.
+  const [amending, setAmending] = useState(false)
+  const [amendReason, setAmendReason] = useState('')
 
   // A-28: consultation templates fill empty sections and add to filled ones; favourite diagnoses are appended.
   const SECTIONS = ['chief_complaint', 'history', 'examination', 'notes'] as const
@@ -246,6 +285,7 @@ export default function ConsultationPage() {
   const selectVisit = async (v: Visit) => {
     setSelectedVisit(v)
     setExistingConsultation(null)
+    setAmending(false)
     setActiveTab('consultation')
     reset()
     try {
@@ -260,6 +300,8 @@ export default function ConsultationPage() {
   const resumeVisit = async (v: Visit) => {
     setSelectedVisit(v)
     setActiveTab('consultation')
+    setAmending(false)
+    setAmendReason('')
     try {
       const [vData, consult] = await Promise.all([
         vitalsService.get(v.id).catch(() => null),
@@ -267,20 +309,28 @@ export default function ConsultationPage() {
       ])
       setVitals(vData)
       setExistingConsultation(consult)
-      reset({
-        chief_complaint: consult?.chief_complaint ?? '',
-        history: consult?.history ?? '',
-        examination: consult?.examination ?? '',
-        notes: consult?.notes ?? '',
-        follow_up_date: consult?.follow_up_date ?? '',
-        diagnoses: (consult?.diagnosis_icd10 as { code: string; description: string }[]) ?? [],
-        free_text_diagnosis_reason: '',
-      })
+      resetFrom(consult)
     } catch {
       setVitals(null)
       setExistingConsultation(null)
       reset()
     }
+  }
+
+  function resetFrom(consult: Consultation | null) {
+    const asForm = (list?: Consultation['diagnosis_icd10']) =>
+      (list ?? []).map(d => ({ code: d.code ?? '', description: d.description, master_id: d.master_id ?? '', free_text: !!d.free_text }))
+    reset({
+      chief_complaint: consult?.chief_complaint ?? '',
+      history: consult?.history ?? '',
+      examination: consult?.examination ?? '',
+      notes: consult?.notes ?? '',
+      advice: consult?.advice ?? '',
+      follow_up_date: consult?.follow_up_date ?? '',
+      diagnoses: asForm(consult?.diagnosis_icd10),
+      provisional_diagnoses: asForm(consult?.provisional_diagnosis_icd10),
+      free_text_diagnosis_reason: '',
+    })
   }
 
   // Auto-resume when navigated back from PrescriptionPage
@@ -310,22 +360,7 @@ export default function ConsultationPage() {
 
   const { mutate: saveConsultation, isPending, error: saveError } = useMutation({
     mutationFn: (data: ConsultForm) => {
-      // If diagnoses is present but all entries are empty, treat as null
-      const cleanedDiagnoses = (data.diagnoses ?? [])
-        .filter(d => d.code?.trim() || d.description.trim())
-        .map(d => d.free_text
-          ? { description: d.description.trim(), free_text: true }
-          : { code: d.code?.trim() ?? '', description: d.description.trim(), master_id: d.master_id, free_text: false })
-      const payload = {
-        visit_id: selectedVisit!.id,
-        chief_complaint: data.chief_complaint,
-        history: data.history,
-        examination: data.examination,
-        notes: data.notes,
-        follow_up_date: data.follow_up_date || undefined,
-        diagnosis_icd10: cleanedDiagnoses.length > 0 ? cleanedDiagnoses : undefined,
-        free_text_diagnosis_reason: data.free_text_diagnosis_reason,
-      }
+      const payload = { visit_id: selectedVisit!.id, ...consultationPayload(data) }
       // Use PATCH if consultation already exists (editing), POST if new
       return existingConsultation
         ? consultationService.update(selectedVisit!.id, payload)
@@ -340,22 +375,7 @@ export default function ConsultationPage() {
   // Path B: complete the consultation directly from this page (no prescription/Lab order required).
   const { mutate: completeConsultation, isPending: isCompleting, error: completeError, reset: resetCompleteError } = useMutation({
     mutationFn: (data: ConsultForm) => {
-      const cleanedDiagnoses = (data.diagnoses ?? [])
-        .filter(d => d.code?.trim() || d.description.trim())
-        .map(d => d.free_text
-          ? { description: d.description.trim(), free_text: true }
-          : { code: d.code?.trim() ?? '', description: d.description.trim(), master_id: d.master_id, free_text: false })
-      const payload = {
-        visit_id: selectedVisit!.id,
-        chief_complaint: data.chief_complaint,
-        history: data.history,
-        examination: data.examination,
-        notes: data.notes,
-        follow_up_date: data.follow_up_date || undefined,
-        diagnosis_icd10: cleanedDiagnoses.length > 0 ? cleanedDiagnoses : undefined,
-        free_text_diagnosis_reason: data.free_text_diagnosis_reason,
-        status: 'completed' as const,
-      }
+      const payload = { visit_id: selectedVisit!.id, ...consultationPayload(data), status: 'completed' as const }
       return existingConsultation
         ? consultationService.update(selectedVisit!.id, payload)
         : consultationService.create(payload)
@@ -382,7 +402,21 @@ export default function ConsultationPage() {
     },
   })
 
-  const isConsultationCompleted = existingConsultation?.status === 'completed'
+  const { mutate: saveAmendment, isPending: isAmending, error: amendError, reset: resetAmendError } = useMutation({
+    mutationFn: (data: ConsultForm) => consultationService.update(selectedVisit!.id, {
+      ...consultationPayload(data), status: 'amended', amendment_reason: amendReason.trim(),
+    }),
+    onSuccess: (consult) => {
+      setExistingConsultation(consult)
+      resetFrom(consult)
+      setAmending(false)
+      setAmendReason('')
+      qc.invalidateQueries({ queryKey: ['consultation-versions', selectedVisit!.id] })
+    },
+  })
+
+  const isConsultationCompleted = existingConsultation?.status === 'completed' || existingConsultation?.status === 'amended'
+  const isAmended = existingConsultation?.status === 'amended'
 
   return (
     <div className="p-6 space-y-6 flex gap-6">
@@ -500,7 +534,8 @@ export default function ConsultationPage() {
               {completedVisits.length === 0 ? (
                 <div className="p-4 text-center text-gray-400 text-xs">No completed consultations yet today</div>
               ) : completedVisits.map(v => (
-                <div key={v.id} className="px-4 py-3">
+                <button type="button" key={v.id} onClick={() => resumeVisit(v)}
+                  className={`block w-full text-left px-4 py-3 hover:bg-gray-50 ${selectedVisit?.id === v.id ? 'bg-blue-50' : ''}`}>
                   <p className="font-medium text-gray-900 text-sm">{v.patient_name}</p>
                   <div className="flex items-center justify-between mt-0.5">
                     <p className="text-xs text-gray-400">{new Date(v.created_at).toLocaleTimeString()}</p>
@@ -508,7 +543,7 @@ export default function ConsultationPage() {
                       {completedLabel(v.status)}
                     </span>
                   </div>
-                </div>
+                </button>
               ))}
             </div>
           )}
@@ -567,10 +602,24 @@ export default function ConsultationPage() {
             <ClinicalAlertBanner patientId={selectedVisit.patient_id} canEdit />
             <ReferralPanel visitId={selectedVisit.id} doctorId={selectedVisit.doctor_id} />
             {isConsultationCompleted && (
-              <div role="status" className="bg-emerald-50 border border-emerald-200 rounded-xl p-4 text-sm text-emerald-800">
-                This consultation is completed and the Visit is closed. Further clinical changes require the controlled amendment workflow.
+              <div role="status" className="bg-emerald-50 border border-emerald-200 rounded-xl p-4 text-sm text-emerald-800 space-y-3">
+                <div className="flex items-start justify-between gap-3">
+                  <p>
+                    {isAmended && (
+                      <span className="mr-2 text-xs bg-amber-100 text-amber-800 px-2 py-0.5 rounded-full font-semibold border border-amber-200">Amended</span>
+                    )}
+                    This consultation is completed and the Visit is closed. Changes are saved as an amendment with a reason, and earlier versions are kept.
+                  </p>
+                  {!amending && (
+                    <button type="button" onClick={() => { resetAmendError(); setAmending(true) }}
+                      className="shrink-0 border border-emerald-700 text-emerald-800 px-3 py-1 rounded-lg text-xs font-medium hover:bg-emerald-100">
+                      Amend
+                    </button>
+                  )}
+                </div>
               </div>
             )}
+            {isConsultationCompleted && <ConsultationVersionHistory visitId={selectedVisit.id} />}
             {/* Vitals summary */}
             {vitals && (
               <div className="bg-gradient-to-r from-blue-50 to-indigo-50 border border-blue-100 rounded-xl p-4">
@@ -596,7 +645,7 @@ export default function ConsultationPage() {
 
             {/* SOAP form */}
             <form onSubmit={handleSubmit(d => saveConsultation(d))} className="space-y-5 bg-white rounded-xl border border-gray-200 p-6">
-              <fieldset disabled={isConsultationCompleted} className="space-y-5">
+              <fieldset disabled={isConsultationCompleted && !amending} className="space-y-5">
               {saveError && <p className="text-sm text-red-700 bg-red-50 border border-red-200 rounded-lg px-3 py-2">{consultationErrorMessage(saveError)}</p>}
               <TemplateBar kinds={['consultation', 'diagnosis']} label="Templates & favourites" onInsert={insertTemplate}
                 saveKind="consultation" saveLabel="Save as my template" buildContent={currentConsultation} />
@@ -618,35 +667,47 @@ export default function ConsultationPage() {
                   placeholder="Physical examination observations…" />
               </SoapField>
 
-              {/* ICD-10 Diagnoses */}
-              <div>
-                <div className="flex items-center justify-between mb-2">
-                  <label className="text-sm font-medium text-gray-700">ICD-10 Diagnosis</label>
-                  <button type="button" onClick={() => appendDiag({ code: '', description: '' })}
-                    className="text-xs text-primary hover:underline font-medium">
-                    + Add Diagnosis
-                  </button>
+              {/* A-47: provisional (working) and final ICD-10 diagnoses */}
+              {([
+                { list: 'provisional_diagnoses', label: 'Provisional Diagnosis (ICD-10)', fields: provisionalFields, append: appendProvisional, remove: removeProvisional },
+                { list: 'diagnoses', label: 'Final Diagnosis (ICD-10)', fields: diagFields, append: appendDiag, remove: removeDiag },
+              ] as const).map(({ list, label, fields, append, remove }) => (
+                <div key={list}>
+                  <div className="flex items-center justify-between mb-2">
+                    <label className="text-sm font-medium text-gray-700">{label}</label>
+                    <button type="button" onClick={() => append({ code: '', description: '' })}
+                      aria-label={list === 'diagnoses' ? 'Add final diagnosis' : 'Add provisional diagnosis'}
+                      className="text-xs text-primary hover:underline font-medium">
+                      + Add Diagnosis
+                    </button>
+                  </div>
+                  <div className="space-y-2">
+                    {fields.map((field, i) => (
+                      <div key={field.id} className="flex gap-2 items-start">
+                        <input type="hidden" {...register(`${list}.${i}.code`)} />
+                        <input type="hidden" {...register(`${list}.${i}.master_id`)} />
+                        <input type="hidden" {...register(`${list}.${i}.free_text`)} />
+                        <DiagnosisSelector list={list} index={i} value={[watch(`${list}.${i}.code`), watch(`${list}.${i}.description`)].filter(Boolean).join(' — ')} setValue={setValue} />
+                        <button type="button" onClick={() => remove(i)} aria-label="Remove diagnosis"
+                          className="text-gray-400 hover:text-red-500 mt-2">
+                          <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                            <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M6 18L18 6M6 6l12 12" />
+                          </svg>
+                        </button>
+                      </div>
+                    ))}
+                  </div>
                 </div>
-                <div className="space-y-2">
-                  {diagFields.map((field, i) => (
-                    <div key={field.id} className="flex gap-2 items-start">
-                      <input type="hidden" {...register(`diagnoses.${i}.code`)} />
-                      <input type="hidden" {...register(`diagnoses.${i}.master_id`)} />
-                      <input type="hidden" {...register(`diagnoses.${i}.free_text`)} />
-                      <DiagnosisSelector index={i} value={[watch(`diagnoses.${i}.code`), watch(`diagnoses.${i}.description`)].filter(Boolean).join(' — ')} setValue={setValue} />
-                      <button type="button" onClick={() => removeDiag(i)}
-                        className="text-gray-400 hover:text-red-500 mt-2">
-                        <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                          <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M6 18L18 6M6 6l12 12" />
-                        </svg>
-                      </button>
-                    </div>
-                  ))}
-                </div>
-                {diagFields.some((_, i) => watch(`diagnoses.${i}.free_text`)) && (
-                  <textarea {...register('free_text_diagnosis_reason')} rows={2} placeholder="Reason for using free-text diagnosis (required)" className="mt-2 w-full border border-amber-300 rounded-lg px-3 py-2 text-sm bg-amber-50" />
-                )}
-              </div>
+              ))}
+              {[...diagFields.map((_, i) => watch(`diagnoses.${i}.free_text`)), ...provisionalFields.map((_, i) => watch(`provisional_diagnoses.${i}.free_text`))].some(Boolean) && (
+                <textarea {...register('free_text_diagnosis_reason')} rows={2} placeholder="Reason for using free-text diagnosis (required)" className="w-full border border-amber-300 rounded-lg px-3 py-2 text-sm bg-amber-50" />
+              )}
+
+              <SoapField label="Advice">
+                <textarea {...register('advice')} rows={2}
+                  className={txtCls(false)}
+                  placeholder="Diet, rest, warning signs: printed on the prescription" />
+              </SoapField>
 
               <SoapField label="Clinical Notes / Instructions">
                 <textarea {...register('notes')} rows={2}
@@ -665,24 +726,45 @@ export default function ConsultationPage() {
                 <p className="mt-1 text-xs text-gray-500">Save the consultation first; the follow-up is booked on the saved date.</p>
               </SoapField>
 
+              {amending ? (
+                <div className="space-y-2 pt-2 border-t border-gray-100">
+                  {amendError && <p role="alert" className="text-sm text-red-700 bg-red-50 border border-red-200 rounded-lg px-3 py-2">{consultationErrorMessage(amendError)}</p>}
+                  <label className="block text-sm font-medium text-gray-700" htmlFor="amendment-reason">Reason for amendment *</label>
+                  <textarea id="amendment-reason" value={amendReason} onChange={e => setAmendReason(e.target.value)} rows={2} maxLength={1000}
+                    className={txtCls(false)} placeholder="For example: lab report received, diagnosis revised" />
+                  <div className="flex gap-3">
+                    <button type="button" disabled={isAmending}
+                      onClick={() => { setAmending(false); setAmendReason(''); resetFrom(existingConsultation) }}
+                      className="border border-gray-300 text-gray-700 px-5 py-2.5 rounded-lg text-sm font-medium hover:bg-gray-50">
+                      Cancel amendment
+                    </button>
+                    <button type="button" disabled={isAmending || !amendReason.trim()}
+                      onClick={handleSubmit(d => saveAmendment(d))}
+                      className="bg-amber-700 text-white px-6 py-2.5 rounded-lg text-sm font-medium hover:bg-amber-800 disabled:opacity-60">
+                      {isAmending ? 'Saving…' : 'Save amendment'}
+                    </button>
+                  </div>
+                </div>
+              ) : !isConsultationCompleted && (
               <div className="flex gap-3 pt-2 border-t border-gray-100">
-                <button type="button" onClick={() => setSelectedVisit(null)}
-                  className="border border-gray-300 text-gray-700 px-5 py-2.5 rounded-lg text-sm font-medium hover:bg-gray-50">
-                  Cancel
-                </button>
-                <button type="submit" disabled={isPending || isCompleting}
-                  className="bg-primary text-white px-6 py-2.5 rounded-lg text-sm font-medium hover:bg-primary/90 disabled:opacity-60">
-                  {isPending ? 'Saving…' : 'Save & Write Prescription →'}
-                </button>
-                <button
-                  type="button"
-                  disabled={isPending || isCompleting}
-                  onClick={handleSubmit(() => { resetCompleteError(); setShowCompleteDialog(true) })}
-                  className="bg-emerald-700 text-white px-6 py-2.5 rounded-lg text-sm font-medium hover:bg-emerald-800 disabled:opacity-60"
-                >
-                  Complete Consultation
-                </button>
-              </div>
+                  <button type="button" onClick={() => setSelectedVisit(null)}
+                    className="border border-gray-300 text-gray-700 px-5 py-2.5 rounded-lg text-sm font-medium hover:bg-gray-50">
+                    Cancel
+                  </button>
+                  <button type="submit" disabled={isPending || isCompleting}
+                    className="bg-primary text-white px-6 py-2.5 rounded-lg text-sm font-medium hover:bg-primary/90 disabled:opacity-60">
+                    {isPending ? 'Saving…' : 'Save & Write Prescription →'}
+                  </button>
+                  <button
+                    type="button"
+                    disabled={isPending || isCompleting}
+                    onClick={handleSubmit(() => { resetCompleteError(); setShowCompleteDialog(true) })}
+                    className="bg-emerald-700 text-white px-6 py-2.5 rounded-lg text-sm font-medium hover:bg-emerald-800 disabled:opacity-60"
+                  >
+                    Complete Consultation
+                  </button>
+                </div>
+              )}
               </fieldset>
             </form>
             <CompleteConsultationDialog

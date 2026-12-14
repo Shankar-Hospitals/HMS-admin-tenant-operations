@@ -35,14 +35,41 @@ export interface ConsultationCreate {
   chief_complaint?: string
   history?: string
   examination?: string
-  diagnosis_icd10?: Array<{
-    code?: string
-    description: string
-    master_id?: string
-    free_text?: boolean
-  }>
+  diagnosis_icd10?: DiagnosisPayload[]   // final diagnosis (A-47)
+  provisional_diagnosis_icd10?: DiagnosisPayload[]   // A-47
+  advice?: string   // A-47: printed on the prescription
   notes?: string
   follow_up_date?: string
+  free_text_diagnosis_reason?: string
+  amendment_reason?: string   // A-47: required with status 'amended'
+}
+
+export interface DiagnosisPayload {
+  code?: string
+  description: string
+  master_id?: string
+  free_text?: boolean
+}
+
+/** A-47: one stored version of a consultation (1 at completion, then one per amendment). */
+export interface ConsultationVersion {
+  version: number
+  snapshot: {
+    status?: string
+    chief_complaint?: string | null
+    history?: string | null
+    examination?: string | null
+    provisional_diagnosis_icd10?: DiagnosisPayload[] | null
+    diagnosis_icd10?: DiagnosisPayload[] | null
+    advice?: string | null
+    notes?: string | null
+    follow_up_date?: string | null
+  }
+  reason?: string | null
+  created_by?: string | null
+  created_by_name?: string | null
+  created_by_role?: string | null
+  created_at: string
 }
 
 export const visitService = {
@@ -79,4 +106,7 @@ export const consultationService = {
 
   get: (visitId: string) =>
     apiClient.get<Consultation>(`/consultations/${visitId}`).then(r => r.data),
+
+  versions: (visitId: string) =>
+    apiClient.get<ConsultationVersion[]>(`/consultations/${visitId}/versions`).then(r => r.data),
 }

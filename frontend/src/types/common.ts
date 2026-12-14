@@ -231,9 +231,13 @@ export interface Consultation {
   chief_complaint?: string
   history?: string
   examination?: string
-  diagnosis_icd10?: { code: string; description: string }[]
+  diagnosis_icd10?: { code: string; description: string; master_id?: string; free_text?: boolean }[]
+  provisional_diagnosis_icd10?: { code: string; description: string; master_id?: string; free_text?: boolean }[]
+  advice?: string
   notes?: string
   follow_up_date?: string
+  completed_at?: string
+  amended_at?: string
   created_at: string
 }
 

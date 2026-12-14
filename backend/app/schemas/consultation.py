@@ -34,10 +34,12 @@ class ConsultationCreate(BaseModel):
     history: Optional[str] = None
     examination: Optional[str] = None
     # e.g. [{"code": "J06.9", "description": "Acute upper respiratory infection"}]
-    diagnosis_icd10: Optional[List[DiagnosisInput]] = None
+    diagnosis_icd10: Optional[List[DiagnosisInput]] = None   # final diagnosis (A-47)
+    provisional_diagnosis_icd10: Optional[List[DiagnosisInput]] = None   # A-47
+    advice: Optional[str] = Field(None, max_length=4000)   # A-47
     free_text_diagnosis_reason: Optional[str] = None
 
-    @validator("diagnosis_icd10", pre=True)
+    @validator("diagnosis_icd10", "provisional_diagnosis_icd10", pre=True)
     def empty_icd_to_none(cls, v):
         if v in (None, "", "null"): return None
         if v == []: return None
@@ -60,20 +62,25 @@ class ConsultationCreate(BaseModel):
 
     @model_validator(mode="after")
     def require_free_text_reason(self):
-        if any(item.free_text or (item.code or "").upper() == "FREE_TEXT" for item in (self.diagnosis_icd10 or [])) and not (self.free_text_diagnosis_reason or "").strip():
+        diagnoses = [*(self.diagnosis_icd10 or []), *(self.provisional_diagnosis_icd10 or [])]
+        if any(item.free_text or (item.code or "").upper() == "FREE_TEXT" for item in diagnoses) and not (self.free_text_diagnosis_reason or "").strip():
             raise ValueError("Free-text diagnosis requires a clinical reason")
         return self
 
 
 class ConsultationUpdate(BaseModel):
     status: Optional[Literal["draft", "in_progress", "completed", "amended"]] = None
+    # A-47: required when changing a completed or amended consultation (status="amended")
+    amendment_reason: Optional[str] = Field(None, max_length=1000)
     chief_complaint: Optional[str] = None
     history: Optional[str] = None
     examination: Optional[str] = None
-    diagnosis_icd10: Optional[List[DiagnosisInput]] = None
+    diagnosis_icd10: Optional[List[DiagnosisInput]] = None   # final diagnosis (A-47)
+    provisional_diagnosis_icd10: Optional[List[DiagnosisInput]] = None   # A-47
+    advice: Optional[str] = Field(None, max_length=4000)   # A-47
     free_text_diagnosis_reason: Optional[str] = None
 
-    @validator("diagnosis_icd10", pre=True)
+    @validator("diagnosis_icd10", "provisional_diagnosis_icd10", pre=True)
     def empty_icd_to_none(cls, v):
         if v in (None, "", "null"): return None
         if v == []: return None
@@ -96,7 +103,8 @@ class ConsultationUpdate(BaseModel):
 
     @model_validator(mode="after")
     def require_free_text_reason(self):
-        if any(item.free_text or (item.code or "").upper() == "FREE_TEXT" for item in (self.diagnosis_icd10 or [])) and not (self.free_text_diagnosis_reason or "").strip():
+        diagnoses = [*(self.diagnosis_icd10 or []), *(self.provisional_diagnosis_icd10 or [])]
+        if any(item.free_text or (item.code or "").upper() == "FREE_TEXT" for item in diagnoses) and not (self.free_text_diagnosis_reason or "").strip():
             raise ValueError("Free-text diagnosis requires a clinical reason")
         return self
 
@@ -109,6 +117,8 @@ class ConsultationRead(BaseModel):
     history: Optional[str] = None
     examination: Optional[str] = None
     diagnosis_icd10: Optional[List[DiagnosisInput]] = None
+    provisional_diagnosis_icd10: Optional[List[DiagnosisInput]] = None
+    advice: Optional[str] = None
     free_text_diagnosis_reason: Optional[str] = None
     notes: Optional[str] = None
     follow_up_date: Optional[date] = None
@@ -119,7 +129,7 @@ class ConsultationRead(BaseModel):
 
     model_config = {"from_attributes": True}
 
-    @validator("diagnosis_icd10", pre=True)
+    @validator("diagnosis_icd10", "provisional_diagnosis_icd10", pre=True)
     def normalize_empty_icd(cls, v):
         """Convert empty arrays and string arrays to None for response."""
         if v in (None, "", "null"): 
@@ -146,3 +156,16 @@ class ConsultationRead(BaseModel):
                 for item in v
             ]
         return v
+
+
+class ConsultationVersionRead(BaseModel):
+    """A-47: one stored version of a consultation."""
+    version: int
+    snapshot: Dict[str, Any]
+    reason: Optional[str] = None
+    created_by: Optional[uuid.UUID] = None
+    created_by_name: Optional[str] = None
+    created_by_role: Optional[str] = None
+    created_at: datetime
+
+    model_config = {"from_attributes": True}

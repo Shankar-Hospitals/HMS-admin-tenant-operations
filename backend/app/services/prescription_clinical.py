@@ -1,7 +1,7 @@
 """Consultation content captured in the prescription PDF snapshot (A-17).
 
-The snapshot is taken once, when the consultation is completed, so the PDF never changes when the chart is edited
-later. A hospital can hide the diagnosis on the copy sent to the patient (``show_diagnosis_on_patient_copy``).
+The snapshot is taken when the consultation is completed and again after each controlled amendment (A-47), so the
+PDF never changes when the chart is edited outside an amendment. A hospital can hide the diagnosis on the copy sent to the patient (``show_diagnosis_on_patient_copy``).
 """
 from __future__ import annotations
 
@@ -39,7 +39,7 @@ async def clinical_sections(session: AsyncSession, visit: Visit) -> dict[str, An
         if order.status == "cancelled":
             continue
         lab_tests.extend(_lab_test_name(t) for t in (order.tests or []))
-    return {
+    sections = {
         "chief_complaint": (consultation.chief_complaint if consultation else None)
         or (vitals.chief_complaint if vitals else None),
         "history": consultation.history if consultation else None,
@@ -55,6 +55,13 @@ async def clinical_sections(session: AsyncSession, visit: Visit) -> dict[str, An
         and vitals.known_no_allergies is not None else None,
         "vitals": {f: getattr(vitals, f) for f in VITAL_FIELDS if getattr(vitals, f) is not None} if vitals else {},
     }
+    # A-47: added only when present, so snapshots (and checksums) of consultations without them are unchanged
+    if consultation and consultation.advice:
+        sections["advice"] = consultation.advice
+    if consultation and consultation.provisional_diagnosis_icd10:
+        sections["provisional_diagnosis"] = [{"code": d.get("code"), "description": d.get("description")}
+                                             for d in consultation.provisional_diagnosis_icd10 if isinstance(d, dict)]
+    return sections
 
 
 def patient_copy(snapshot: dict) -> dict:
@@ -64,5 +71,6 @@ def patient_copy(snapshot: dict) -> dict:
     clinical = out.get("clinical")
     if isinstance(clinical, dict):
         clinical["diagnosis"] = []
+        clinical.pop("provisional_diagnosis", None)
         clinical["diagnosis_hidden"] = True
     return out
