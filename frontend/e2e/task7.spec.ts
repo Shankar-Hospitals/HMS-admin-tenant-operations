@@ -206,7 +206,9 @@ test.describe.serial('Task 7 controlled clinical data', () => {
     await expect(page.getByText(/E2E Paracetamol.*500.*Tablet/)).toBeVisible()
     await page.getByRole('button', { name: /E2E Paracetamol.*500.*Tablet/i }).click()
     await page.getByPlaceholder(/e\.g\. 500mg/i).first().fill('1')
-    await page.locator('select').nth(0).selectOption({ label: '5 days' })
+    // A-28 added the "Rx sets & order sets" picker above the medicine rows; skip it so row selects keep their order.
+    const rowSelects = page.locator('select:not([aria-label="Rx sets & order sets"])')
+    await rowSelects.nth(0).selectOption({ label: '5 days' })
     await page.getByPlaceholder(/e\.g\. 10/i).first().fill('10')
     await page.getByRole('button', { name: /add medicine/i }).click()
     const secondSearch = page.getByPlaceholder(/search formulary generic, brand or composition/i).nth(1)
@@ -214,7 +216,7 @@ test.describe.serial('Task 7 controlled clinical data', () => {
     await expect(page.getByText(/650.*Tablet/)).toBeVisible()
     await page.getByRole('button', { name: /E2E Paracetamol.*650.*Tablet/i }).click()
     await page.getByPlaceholder(/e\.g\. 500mg/i).nth(1).fill('1')
-    await page.locator('select').nth(2).selectOption({ label: '3 days' })
+    await rowSelects.nth(2).selectOption({ label: '3 days' })
     await page.getByPlaceholder(/e\.g\. 10/i).nth(1).fill('6')
     const prescriptionSaveResponse = page.waitForResponse(response =>
       response.url().endsWith('/api/v1/prescriptions') && response.request().method() === 'POST',

@@ -260,6 +260,8 @@ export default function ConsultationPage() {
   })
   // A-47: a completed consultation opens read-only; "Amend" unlocks it and a reason is required to save.
   const [amending, setAmending] = useState(false)
+  // True while a saved consultation is loading into the form, so nothing is edited or saved over a half-loaded form.
+  const [loadingSaved, setLoadingSaved] = useState(false)
   const [amendReason, setAmendReason] = useState('')
 
   // A-28: consultation templates fill empty sections and add to filled ones; favourite diagnoses are appended.
@@ -302,6 +304,7 @@ export default function ConsultationPage() {
     setActiveTab('consultation')
     setAmending(false)
     setAmendReason('')
+    setLoadingSaved(true)
     try {
       const [vData, consult] = await Promise.all([
         vitalsService.get(v.id).catch(() => null),
@@ -314,6 +317,8 @@ export default function ConsultationPage() {
       setVitals(null)
       setExistingConsultation(null)
       reset()
+    } finally {
+      setLoadingSaved(false)
     }
   }
 
@@ -645,7 +650,7 @@ export default function ConsultationPage() {
 
             {/* SOAP form */}
             <form onSubmit={handleSubmit(d => saveConsultation(d))} className="space-y-5 bg-white rounded-xl border border-gray-200 p-6">
-              <fieldset disabled={isConsultationCompleted && !amending} className="space-y-5">
+              <fieldset disabled={loadingSaved || (isConsultationCompleted && !amending)} aria-busy={loadingSaved} className="space-y-5">
               {saveError && <p className="text-sm text-red-700 bg-red-50 border border-red-200 rounded-lg px-3 py-2">{consultationErrorMessage(saveError)}</p>}
               <TemplateBar kinds={['consultation', 'diagnosis']} label="Templates & favourites" onInsert={insertTemplate}
                 saveKind="consultation" saveLabel="Save as my template" buildContent={currentConsultation} />
@@ -676,7 +681,7 @@ export default function ConsultationPage() {
                   <div className="flex items-center justify-between mb-2">
                     <label className="text-sm font-medium text-gray-700">{label}</label>
                     <button type="button" onClick={() => append({ code: '', description: '' })}
-                      aria-label={list === 'diagnoses' ? 'Add final diagnosis' : 'Add provisional diagnosis'}
+                      aria-label={list === 'diagnoses' ? 'Add diagnosis' : 'Add provisional diagnosis'}
                       className="text-xs text-primary hover:underline font-medium">
                       + Add Diagnosis
                     </button>

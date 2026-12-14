@@ -59,7 +59,7 @@ test.describe.serial('P25 pharmacy prescription integration', () => {
     await search.fill('E2E Dolo')
     await page.getByRole('button', { name: /E2E Paracetamol.*500.*Tablet/i }).click()
     await page.getByPlaceholder(/e\.g\. 500mg/i).first().fill('1')
-    const saveResponse = page.waitForResponse(response => response.url().includes('/api/v1/prescriptions') && response.request().method() === 'POST')
+    const saveResponse = page.waitForResponse(response => response.url().endsWith('/api/v1/prescriptions') && response.request().method() === 'POST')
     await page.getByRole('button', { name: /save prescription/i }).click()
     const response = await saveResponse
     expect(response.ok(), await response.text()).toBeTruthy()
@@ -76,7 +76,7 @@ test.describe.serial('P25 pharmacy prescription integration', () => {
     await page.getByPlaceholder(/e\.g\. 500mg/i).first().fill('1')
     await page.getByPlaceholder(/e\.g\. 10/i).first().fill('12')
     await page.getByPlaceholder(/reason if overriding calculated quantity/i).first().fill('Patient supplied pack size')
-    const saveResponse = page.waitForResponse(response => response.url().includes('/api/v1/prescriptions') && response.request().method() === 'POST')
+    const saveResponse = page.waitForResponse(response => response.url().endsWith('/api/v1/prescriptions') && response.request().method() === 'POST')
     await page.getByRole('button', { name: /save prescription/i }).click()
     const response = await saveResponse
     expect(response.ok(), await response.text()).toBeTruthy()
@@ -94,7 +94,7 @@ test.describe.serial('P25 pharmacy prescription integration', () => {
     await page.getByPlaceholder(/search formulary generic, brand or composition/i).first().fill('External medicine')
     await page.getByPlaceholder(/e\.g\. 500mg/i).first().fill('1')
     await page.getByPlaceholder(/e\.g\. 10/i).first().fill('1')
-    const saveResponse = page.waitForResponse(response => response.url().includes('/api/v1/prescriptions') && response.request().method() === 'POST')
+    const saveResponse = page.waitForResponse(response => response.url().endsWith('/api/v1/prescriptions') && response.request().method() === 'POST')
     await page.getByRole('button', { name: /save prescription/i }).click()
     const response = await saveResponse
     expect(response.ok(), await response.text()).toBeTruthy()
