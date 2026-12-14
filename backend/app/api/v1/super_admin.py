@@ -16,6 +16,7 @@ from pydantic import BaseModel, Field, field_validator
 from sqlalchemy import delete as sa_delete, select, text
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.core import login_lockout
 from app.core.dependencies import get_current_user, require_role
 from app.core.features import ALL_FEATURES, PLAN_FEATURES
 from app.core.redis_client import (
@@ -375,6 +376,43 @@ async def reset_tenant_admin_password(
         temporary_password=temporary_password,
         must_change_password=True,
     )
+
+
+@router.post("/tenants/{tenant_id}/users/{user_id}/unlock", response_model=dict)
+async def unlock_tenant_user(
+    tenant_id: uuid.UUID,
+    user_id: uuid.UUID,
+    body: TenantAdminPasswordResetRequest,
+    request: Request,
+    session: AsyncSession = Depends(get_session),
+    current_user: dict = Depends(require_role("super_admin")),
+) -> dict:
+    """A-45: lift a sign-in lockout for a user of one hospital (e.g. its locked-out administrator)."""
+    user = (await session.execute(
+        select(User).where(User.id == user_id, User.tenant_id == tenant_id)
+    )).scalar_one_or_none()
+    if not user:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="User not found")
+    try:
+        was_locked = await login_lockout.unlock(user.id)
+    except Exception:
+        raise HTTPException(status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+                            detail="Unlock is unavailable right now. Try again shortly.")
+
+    from app.services.audit_service import get_audit_request_context
+    request_id, source_ip = get_audit_request_context()
+    session.add(PlatformAuditLog(
+        actor_user_id=uuid.UUID(current_user["sub"]),
+        actor_role="super_admin",
+        tenant_id=tenant_id,
+        target_user_id=user.id,
+        action="STAFF_LOGIN_UNLOCKED",
+        reason=body.reason,
+        request_id=request_id,
+        source_ip=source_ip or (request.client.host if request.client else None),
+    ))
+    await session.commit()
+    return {"detail": "Account unlocked." if was_locked else "Account was not locked.", "was_locked": was_locked}
 
 
 @router.patch("/hospitals/{tenant_id}", response_model=TenantDetail)

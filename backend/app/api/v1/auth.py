@@ -1,3 +1,4 @@
+import logging
 from datetime import datetime, timezone
 
 from fastapi import APIRouter, Depends, HTTPException, status
@@ -5,15 +6,19 @@ from pydantic import BaseModel, Field
 from sqlalchemy import or_, select, text
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.core.config import settings
 from app.db.engine import get_session
+from app.core import login_lockout
 from app.core.dependencies import get_current_user
 from app.core.security import verify_password, hash_password, create_access_token, create_refresh_token, decode_token
 from app.core.redis_client import block_token, is_token_blocked, set_cached_features, get_tenant_forced_logout_time
+from app.models.public.platform_audit_log import PlatformAuditLog
 from app.models.public.user import User, Tenant
 from app.models.public.tenant_feature import TenantFeature
 from app.schemas.auth import LoginRequest, TokenResponse, RefreshRequest, ChangePasswordRequest
 
 router = APIRouter()
+logger = logging.getLogger(__name__)
 
 # Roles that never receive staff tokens (A-08); see app.api.field.v1.
 CLIENT_ONLY_ROLES = frozenset({"field_staff", "patient"})
@@ -69,6 +74,33 @@ async def _load_login_facility(tenant: Tenant, session: AsyncSession) -> str | N
     return str(default) if default else None
 
 
+ACCOUNT_LOCKED_DETAIL = "Account temporarily locked after repeated failed sign-ins. Try again later or ask an administrator."
+
+
+async def _audit_lockout(session: AsyncSession, user: User) -> None:
+    """Record a lockout. Only ids are stored: never the typed login id or a password."""
+    logger.warning("staff account locked after failed sign-ins user_id=%s", user.id)
+    if not user.tenant_id:
+        return  # platform accounts have no tenant; the WARNING log above is the record
+    from app.services.audit_service import get_audit_request_context
+    request_id, source_ip = get_audit_request_context()
+    session.add(PlatformAuditLog(
+        actor_user_id=user.id,
+        actor_role="system",
+        tenant_id=user.tenant_id,
+        target_user_id=user.id,
+        action="STAFF_LOGIN_LOCKED",
+        reason=f"{settings.LOGIN_MAX_FAILED_ATTEMPTS} failed sign-ins",
+        request_id=request_id,
+        source_ip=source_ip,
+    ))
+    try:
+        await session.commit()
+    except Exception:
+        await session.rollback()
+        logger.error("could not record staff lockout audit event user_id=%s", user.id)
+
+
 @router.post("/login", response_model=TokenResponse)
 async def login(payload: LoginRequest, session: AsyncSession = Depends(get_session)):
     # Login accepts either email or username
@@ -80,11 +112,20 @@ async def login(payload: LoginRequest, session: AsyncSession = Depends(get_sessi
     )
     user = result.scalar_one_or_none()
 
-    if not user or not verify_password(payload.password, user.hashed_password):
-        raise HTTPException(
-            status_code=status.HTTP_401_UNAUTHORIZED,
-            detail="Invalid email/username or password",
-        )
+    invalid_credentials = HTTPException(
+        status_code=status.HTTP_401_UNAUTHORIZED,
+        detail="Invalid email/username or password",
+    )
+    if not user:
+        raise invalid_credentials
+    # A-45 (S-1): a locked account is refused even with the right password.
+    if await login_lockout.is_locked(user.id):
+        raise HTTPException(status_code=status.HTTP_423_LOCKED, detail=ACCOUNT_LOCKED_DETAIL)
+    if not verify_password(payload.password, user.hashed_password):
+        if await login_lockout.register_failure(user.id):
+            await _audit_lockout(session, user)
+        raise invalid_credentials
+    await login_lockout.clear(user.id)
     if user.role in CLIENT_ONLY_ROLES:
         # A-08: field staff sign in on the field app (/api/field/v1) and never get a staff token.
         raise HTTPException(status_code=status.HTTP_403_FORBIDDEN,

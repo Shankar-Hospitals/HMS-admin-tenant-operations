@@ -289,10 +289,12 @@ async def test_admin_password_reset_invalidates_earlier_tokens(app_client):
     # Reset the DB password back to a known value via a direct hash update so
     # later tests can still authenticate (the reset endpoint only delivers the
     # new password via SMS by design and never echoes it in the response).
+    # The reset also sets must_change_password, which the backend now enforces (A-45),
+    # so clear it as if the user had changed their password.
     engine = create_async_engine(PG_URL, pool_pre_ping=True)
     async with engine.begin() as conn:
         await conn.execute(
-            text("UPDATE public.users SET hashed_password = :h WHERE id = :id"),
+            text("UPDATE public.users SET hashed_password = :h, must_change_password = false WHERE id = :id"),
             {"h": hash_password("Passw0rd!"), "id": app_client["staff_id"]},
         )
     await engine.dispose()
