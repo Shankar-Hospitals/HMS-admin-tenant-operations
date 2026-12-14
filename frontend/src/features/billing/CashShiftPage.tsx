@@ -1,6 +1,7 @@
 /**
  * Cash shift (A-16): open a shift before taking money at a counter, see what the system has recorded,
- * and close it with the counted amount per payment mode. Admins also see the day-end report.
+ * and close it with the counted amount per payment mode. Refunds handed back during the shift are taken off the
+ * expected amount (A-50). Admins also see the day-end report.
  */
 import { useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
@@ -52,12 +53,13 @@ export default function CashShiftPage() {
         <div className="rounded-xl border border-gray-200 bg-white p-5 space-y-3">
           <p className="text-sm text-gray-600">Open since {new Date(shift.opened_at).toLocaleString()} · float ₹{shift.opening_float}</p>
           <table className="w-full text-sm">
-            <thead><tr className="text-left text-gray-500"><th>Mode</th><th>Recorded</th><th>Counted</th></tr></thead>
+            <thead><tr className="text-left text-gray-500"><th>Mode</th><th>Recorded</th><th>Refunded</th><th>Counted</th></tr></thead>
             <tbody>
               {MODES.map(mode => (
                 <tr key={mode}>
                   <td className="py-1 capitalize">{mode}</td>
                   <td>₹{shift.collections[mode] ?? '0.00'}{mode === 'cash' ? ' + float' : ''}</td>
+                  <td>{shift.refunds?.[mode] ? `− ₹${shift.refunds[mode]}` : '—'}</td>
                   <td><input aria-label={`Counted ${mode}`} type="number" min="0" value={counted[mode] ?? ''}
                     onChange={e => setCounted(c => ({ ...c, [mode]: e.target.value }))}
                     className="w-32 rounded-lg border border-gray-300 px-2 py-1" /></td>
@@ -75,7 +77,8 @@ export default function CashShiftPage() {
         <div className="rounded-xl border border-gray-200 bg-white p-5 space-y-2">
           <h2 className="font-semibold text-gray-900">Day-end report — {report.data.date}</h2>
           <p className="text-sm text-gray-600">{report.data.shifts.length} shifts ({report.data.open_shifts} still open) ·
-            collected ₹{report.data.collections_total} · variance ₹{report.data.total_variance} ·
+            collected ₹{report.data.collections_total} · refunded ₹{report.data.refunds_total ?? '0.00'} ·
+            net ₹{report.data.net_total ?? report.data.collections_total} · variance ₹{report.data.total_variance} ·
             online/not in a shift ₹{report.data.not_in_shift_total}</p>
           <ul className="text-sm text-gray-700">
             {Object.entries(report.data.collections_by_mode).map(([m, v]) => <li key={m} className="capitalize">{m}: ₹{v}</li>)}

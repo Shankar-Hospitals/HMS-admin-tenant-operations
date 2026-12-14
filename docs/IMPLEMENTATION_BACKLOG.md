@@ -662,7 +662,7 @@ real-time event to the doctor queue and an outbox event. Flags are advisory and 
 rejected; queue API exposes the flag; frontend test for the marker.
 **Out of scope:** early-warning scores (NEWS2) and triage — ER task.
 
-### [ ] A-50 Billing and register carry-overs from A-14..A-21 — pilot — high-risk: billing totals
+### [x] A-50 Billing and register carry-overs from A-14..A-21 — pilot — high-risk: billing totals
 **Scope:** the follow-ups listed in `docs/SECURITY_REVIEW_A23.md`: refunds netted from cashier shift totals;
 pharmacy refunds issued through credit notes; `invoice.paid` emitted once per payment; scheduled-drug returns
 shown in the Schedule H/H1/X register; and the open gap where a pharmacy online-payment bill at a hospital

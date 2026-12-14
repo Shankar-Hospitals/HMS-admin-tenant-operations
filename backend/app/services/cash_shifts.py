@@ -5,8 +5,10 @@
   Gateway payments (Razorpay webhook, sync, verify) are not counter collections and carry no shift.
 * Concurrency: a payment takes a shared lock on the shift row and closing takes an exclusive one, so every payment
   is either in the shift's totals or refused because the shift is closed.
-* Closing: the cashier counts per payment mode; the system total per mode is the sum of the shift's payments, plus
-  the opening float for cash. Variance = counted − system. A remark is required when any variance is not zero.
+* Refunds (A-50): money handed back at a counter is a refund stamped with the refunder's open shift (shared lock,
+  like a payment). Gateway refunds carry no shift.
+* Closing: the cashier counts per payment mode; the system total per mode is the shift's payments minus the
+  shift's refunds, plus the opening float for cash. Variance = counted − system. A remark is required when any variance is not zero.
 * Reopening a closed shift needs a hospital admin and a reason; the earlier close is kept in ``close_history``.
 * Day-end report per facility and day (tenant timezone): every shift opened that day with its totals, totals by
   user and by mode, and payments that day at the facility that were not in a shift (online / older payments).
@@ -23,7 +25,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.db.engine import tenant_schema_var
 from app.models.tenant.cashier_shift import CashierShift
-from app.models.tenant.invoice import Invoice, Payment
+from app.models.tenant.invoice import Invoice, Payment, Refund
 from app.models.tenant.visit import Visit
 from app.services.doctor_availability_service import tenant_timezone
 from app.services.invoice_lines import ZERO, d, q
@@ -94,6 +96,23 @@ async def system_totals(session: AsyncSession, shift_id: uuid.UUID) -> dict[str,
     return {method: d(total) for method, total in rows}
 
 
+async def refund_totals(session: AsyncSession, shift_id: uuid.UUID) -> dict[str, Decimal]:
+    """A-50: money handed back during the shift, per mode."""
+    rows = (await session.execute(select(Refund.payment_method, func.sum(Refund.amount)).where(
+        Refund.shift_id == shift_id).group_by(Refund.payment_method))).all()
+    return {method or "cash": d(total) for method, total in rows}
+
+
+def expected_totals(collected: dict[str, Decimal], refunded: dict[str, Decimal],
+                    opening_float: Decimal) -> dict[str, Decimal]:
+    """Expected in the drawer per mode: collections − refunds, plus the opening float for cash."""
+    expected = dict(collected)
+    for mode, amount in refunded.items():
+        expected[mode] = expected.get(mode, ZERO) - amount
+    expected["cash"] = expected.get("cash", ZERO) + d(opening_float)
+    return expected
+
+
 async def close_shift(session: AsyncSession, shift_id: uuid.UUID, current_user: dict, *,
                       counted: dict[str, Any], remarks: str | None) -> CashierShift:
     shift = await session.scalar(select(CashierShift).where(CashierShift.id == shift_id).with_for_update())
@@ -104,8 +123,8 @@ async def close_shift(session: AsyncSession, shift_id: uuid.UUID, current_user: 
     if shift.user_id != _uid(current_user) and current_user.get("role") not in REOPEN_ROLES:
         raise ShiftForbidden("Only the cashier or a hospital admin can close this shift")
     collected = await system_totals(session, shift.id)
-    expected = dict(collected)
-    expected["cash"] = expected.get("cash", ZERO) + d(shift.opening_float)
+    refunded = await refund_totals(session, shift.id)
+    expected = expected_totals(collected, refunded, d(shift.opening_float))
     counted_d = {str(k): q(d(v)) for k, v in (counted or {}).items()}
     if any(v < 0 for v in counted_d.values()):
         raise ShiftError("Counted amounts cannot be negative")
@@ -168,6 +187,7 @@ async def day_end_report(session: AsyncSession, facility_id: uuid.UUID | None, d
         stmt = stmt.where(CashierShift.facility_id == facility_id)
     shifts = list((await session.execute(stmt.order_by(CashierShift.opened_at))).scalars().all())
     by_mode: dict[str, Decimal] = {}
+    refunds_by_mode: dict[str, Decimal] = {}
     by_user: dict[str, dict[str, Decimal]] = {}
     shift_rows = []
     for shift in shifts:
@@ -176,10 +196,14 @@ async def day_end_report(session: AsyncSession, facility_id: uuid.UUID | None, d
             by_mode[mode] = by_mode.get(mode, ZERO) + amount
             user = by_user.setdefault(str(shift.user_id), {})
             user[mode] = user.get(mode, ZERO) + amount
+        refunded = await refund_totals(session, shift.id)
+        for mode, amount in refunded.items():
+            refunds_by_mode[mode] = refunds_by_mode.get(mode, ZERO) + amount
         shift_rows.append({
             "id": shift.id, "user_id": shift.user_id, "user_role": shift.user_role, "status": shift.status,
             "opened_at": shift.opened_at, "closed_at": shift.closed_at, "opening_float": d(shift.opening_float),
             "collections": money_map(collected), "collected_total": sum(collected.values(), ZERO),
+            "refunds": money_map(refunded), "refunded_total": sum(refunded.values(), ZERO),
             "counted": shift.counted, "system_totals": shift.system_totals, "variance": shift.variance,
             "total_variance": shift.total_variance, "remarks": shift.remarks,
         })
@@ -195,6 +219,9 @@ async def day_end_report(session: AsyncSession, facility_id: uuid.UUID | None, d
         "collections_by_mode": money_map(by_mode),
         "collections_by_user": {u: money_map(m) for u, m in by_user.items()},
         "collections_total": sum(by_mode.values(), ZERO),
+        "refunds_by_mode": money_map(refunds_by_mode),
+        "refunds_total": sum(refunds_by_mode.values(), ZERO),
+        "net_total": sum(by_mode.values(), ZERO) - sum(refunds_by_mode.values(), ZERO),
         "total_variance": sum((d(s.total_variance) for s in shifts if s.total_variance is not None), ZERO),
         "not_in_shift_by_mode": money_map(not_in_shift),
         "not_in_shift_total": sum(not_in_shift.values(), ZERO),
@@ -202,4 +229,4 @@ async def day_end_report(session: AsyncSession, facility_id: uuid.UUID | None, d
 
 
 __all__ = ["ShiftError", "ShiftForbidden", "close_shift", "current_shift", "day_end_report", "open_shift",
-           "reopen_shift", "require_open_shift", "system_totals"]
+           "expected_totals", "refund_totals", "reopen_shift", "require_open_shift", "system_totals"]

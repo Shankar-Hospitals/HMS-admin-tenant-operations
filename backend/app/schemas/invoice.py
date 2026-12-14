@@ -1,6 +1,6 @@
 import uuid
 from datetime import datetime
-from typing import Any, Dict, List, Optional
+from typing import Any, Dict, List, Literal, Optional
 
 from decimal import Decimal
 
@@ -78,9 +78,14 @@ class PaymentRead(BaseModel):
     model_config = {"from_attributes": True}
 
 
+# A-50: how the money goes back. Omitted = the way the bill's latest payment came in.
+RefundMethod = Literal["cash", "upi", "card", "razorpay"]
+
+
 class RefundCreate(BaseModel):
     amount: Optional[float] = None
     reason: str
+    refund_method: Optional[RefundMethod] = None
 
 
 class InvoiceRead(BaseModel):
@@ -226,6 +231,7 @@ class CreditNoteLineCreate(BaseModel):
 class CreditNoteCreate(BaseModel):
     reason: str = Field(min_length=3, max_length=1000)
     lines: Optional[List[CreditNoteLineCreate]] = None  # omitted = everything still refundable
+    refund_method: Optional[RefundMethod] = None  # A-50
 
 
 class CreditNoteLineRead(BaseModel):

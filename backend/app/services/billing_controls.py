@@ -20,6 +20,13 @@ Credit notes
     original line's GST in proportion, so ``taxable + CGST + SGST + IGST = total`` per line and in total; the credit
     note is paired with one refund of the same amount. When everything collected has been refunded the bill
     becomes ``refunded``.
+
+Refund channel (A-50)
+    A refund goes back the way the money came in (the latest payment on the bill decides) unless the refunder names
+    the mode (``refund_method``). Money collected through
+    the gateway is refunded through the gateway (method ``razorpay``, no cash shift). Money collected at a counter
+    is handed back at a counter: the refunder needs an open cash shift, and the refund is stamped with that shift so
+    shift close nets it from the expected total.
 """
 from __future__ import annotations
 
@@ -39,10 +46,13 @@ from app.models.tenant.invoice import (
     DiscountLimit,
     Invoice,
     InvoiceLine,
+    Payment,
     Refund,
 )
 from app.services.invoice_lines import LineInput, ZERO, _apply_totals, allocate_discount, compute_line, d, invoice_lines, q
 
+GATEWAY_REFUND_METHOD = "razorpay"
+ONLINE_INVOICE_METHODS = ("online", "razorpay")
 UNLIMITED_ROLES = ("hospital_admin",)
 CANCEL_APPROVER_ROLES = ("hospital_admin",)
 
@@ -263,9 +273,37 @@ async def _next_number(session: AsyncSession) -> str:
     return f"CN-{int(value):06d}"
 
 
+@dataclass(frozen=True)
+class RefundChannel:
+    payment_method: str
+    at_counter: bool
+
+
+async def refund_channel(session: AsyncSession, invoice: Invoice, method: str | None = None) -> RefundChannel:
+    """A-50: how money on ``invoice`` goes back — ``method`` when given, else the way the latest payment came in."""
+    if method:
+        return RefundChannel(method, method != GATEWAY_REFUND_METHOD)
+    latest = (await session.execute(select(Payment.payment_method, Payment.gateway, Payment.shift_id).where(
+        Payment.invoice_id == invoice.id).order_by(Payment.paid_at.desc(), Payment.id.desc()).limit(1))).first()
+    if latest is not None:
+        method, gateway, shift_id = latest
+        if gateway and shift_id is None:
+            return RefundChannel(GATEWAY_REFUND_METHOD, False)
+        return RefundChannel(method or "cash", True)
+    method = (invoice.payment_method or "cash").lower()  # bills settled before payments were recorded (A-14)
+    if method in ONLINE_INVOICE_METHODS:
+        return RefundChannel(GATEWAY_REFUND_METHOD, False)
+    return RefundChannel(method, True)
+
+
 async def issue_credit_note(session: AsyncSession, invoice: Invoice, current_user: dict, *, reason: str,
-                            lines: list[tuple[uuid.UUID, Decimal]] | None = None) -> CreditNote:
-    """Credit (and refund) the given line amounts, or — with ``lines=None`` — everything still refundable."""
+                            lines: list[tuple[uuid.UUID, Decimal]] | None = None,
+                            payment_method: str | None = None, shift=None) -> CreditNote:
+    """Credit (and refund) the given line amounts, or — with ``lines=None`` — everything still refundable.
+
+    ``payment_method`` is how the money goes back (see ``refund_channel``); ``shift`` is the refunder's open cash
+    shift, share-locked by the caller, for money handed back at a counter (A-50).
+    """
     if not (reason or "").strip():
         raise BillingControlError("A reason is required")
     if invoice.status != "paid":
@@ -316,7 +354,9 @@ async def issue_credit_note(session: AsyncSession, invoice: Invoice, current_use
             sums[key] += value
     note.taxable_value, note.cgst, note.sgst, note.igst = sums["taxable_value"], sums["cgst"], sums["sgst"], sums["igst"]
     session.add(Refund(id=uuid.uuid4(), invoice_id=invoice.id, amount=total, reason=note.reason,
-                       credit_note_id=note.id, refunded_at=datetime.now(timezone.utc)))
+                       credit_note_id=note.id, refunded_at=datetime.now(timezone.utc),
+                       payment_method=payment_method or invoice.payment_method,
+                       shift_id=shift.id if shift is not None else None, refunded_by=_uid(current_user)))
     invoice.refunded_amount = d(invoice.refunded_amount) + total
     if invoice.refunded_amount >= d(invoice.paid_amount):
         invoice.status = "refunded"
@@ -326,6 +366,6 @@ async def issue_credit_note(session: AsyncSession, invoice: Invoice, current_use
 
 __all__ = [
     "ApprovalRequired", "BillingControlError", "Conflict", "Limit", "apply_discount", "check_inline_discount",
-    "credited_by_line", "decide", "discount_limit", "issue_credit_note", "mark_cancelled", "request_cancellation",
+    "RefundChannel", "credited_by_line", "decide", "discount_limit", "issue_credit_note", "refund_channel", "mark_cancelled", "request_cancellation",
     "request_discount", "resolve_amount",
 ]

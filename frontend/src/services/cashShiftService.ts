@@ -15,6 +15,8 @@ export interface CashierShift {
   remarks?: string | null
   collections: Record<string, string>
   collected_total: string
+  refunds?: Record<string, string>   // A-50: refunds handed back during the shift
+  refunded_total?: string
 }
 
 export interface DayEndReport {
@@ -24,6 +26,8 @@ export interface DayEndReport {
   collections_by_mode: Record<string, string>
   collections_by_user: Record<string, Record<string, string>>
   collections_total: string
+  refunds_total?: string
+  net_total?: string
   total_variance: string
   not_in_shift_by_mode: Record<string, string>
   not_in_shift_total: string

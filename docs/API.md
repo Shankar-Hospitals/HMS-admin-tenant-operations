@@ -222,6 +222,31 @@ Endpoints:
   by mode and by user, and the count of shifts still open.
 - Open, close and reopen are audited (`OPEN`, `CLOSE`, `REOPEN` on resource `cashier_shift`).
 
+## Refunds in cash shifts, pharmacy refunds, one payment at a time (A-50)
+
+- **Refund mode.** `POST /api/v1/billing/{id}/refund` and `POST /api/v1/billing/{id}/credit-notes` accept an
+  optional `refund_method` (`cash`, `upi`, `card`, `razorpay`). Omitted, the money goes back the way the bill's latest
+  payment came in: a gateway payment (Razorpay webhook or sync, no shift) is refunded as `razorpay`; a counter
+  payment in its own mode. Each `refunds` row now records `payment_method`, `shift_id` and `refunded_by`
+  (migration 0121; older rows get the bill's payment method and no shift).
+- **Counter refunds need an open cash shift.** A refund in any mode except `razorpay` returns **409**
+  `"Open a cash shift before refunding at the counter"` when the caller has no open shift. The refund is stamped
+  with that shift, which is share-locked like a payment, so a refund racing the shift close is either in the
+  closed totals or refused.
+- **Shift close nets refunds:** expected per mode = collections − refunds (+ the opening float for cash).
+  `GET /api/v1/cash-shifts/current` and the shift list add `refunds` per mode and `refunded_total`; the day-end
+  report adds `refunds` and `refunded_total` per shift, plus `refunds_by_mode`, `refunds_total` and `net_total`.
+- **Pharmacy cancel** `POST /api/v1/pharmacy/dispenses/{id}/cancel` on a paid, not yet dispensed bill now refunds
+  through a credit note (GST reversed per line, `CN-…` number) instead of zeroing `paid_amount`. The bill keeps its
+  `paid_amount`, gets `refunded_amount = total` and status `refunded`. A counter-paid bill needs the caller's open
+  shift (409 otherwise, nothing changes).
+- **One payment at a time.** `pay`, `payments`, `sync-payment`, `admit-patient` and the pharmacy
+  `verify-payment` lock the invoice row first, so two requests for the same balance record one payment and one
+  `invoice.paid` event; the second gets 400/409 (or the already-paid bill for admit-patient).
+- **Online pharmacy bill without Razorpay:** `POST /api/v1/pharmacy/{pq_id}/bill` with `payment_method: online`
+  returns **409** `"Payments not configured: …"` before any invoice is created (it used to create the invoice and
+  then fail).
+
 ## Patient allergies, free follow-ups and the prescription PDF (A-17)
 
 - **Allergies** (`patient_allergies`): `GET /api/v1/patient-allergies/patient/{patient_id}?include_inactive=`
@@ -317,6 +342,10 @@ Sources:
 - OPD: `pharmacy_dispense_allocations` with status `CONSUMED`, a stock transaction and a confirmed quantity above
   zero, dated by the dispense's `completed_at`. Proposed or released allocations are not included.
 - Retail counter sales with status `FULLY_DISPENSED`, dated by `dispensed_at`, one row per sale allocation.
+- A-50 returns, with a **negative** `quantity`, dated the day they came back: `OPD_RETURN` (patient returns once
+  accepted, statuses `ACCEPTED`, `REFUND_PENDING`, `REFUNDED`, `RESTOCKED`; only items accepted as restockable;
+  `reference` is the return reference, prescriber from the original prescription) and `RETAIL_RETURN` (counter-sale
+  returns, `reference` is the return number).
 
 A product is included when its `schedule_category` normalises to `H`, `H1` or `X`; `SCHEDULE_H1`, `Schedule H1`,
 `H-1` and `h1` all count as H1. OTC and blank categories are excluded. Patient returns are not netted off: the

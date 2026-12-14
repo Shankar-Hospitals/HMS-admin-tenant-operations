@@ -135,6 +135,10 @@ class Refund(Base):
     status: Mapped[str] = mapped_column(String(20), nullable=False, default="completed")
     credit_note_id: Mapped[Optional[uuid.UUID]] = mapped_column(ForeignKey("credit_notes.id"), nullable=True)
     refunded_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+    # A-50: how the money went back; money handed back at a counter belongs to the refunder's open cash shift
+    payment_method: Mapped[Optional[str]] = mapped_column(String(20), nullable=True)
+    shift_id: Mapped[Optional[uuid.UUID]] = mapped_column(ForeignKey("cashier_shifts.id"), nullable=True, index=True)
+    refunded_by: Mapped[Optional[uuid.UUID]] = mapped_column(nullable=True)
 
 
 class DiscountLimit(Base, TimestampMixin):

@@ -413,7 +413,7 @@ async def pay_invoice(
     session: AsyncSession = Depends(get_session),
     current_user: dict = Depends(require_role("receptionist", "billing_officer", "hospital_admin")),
 ):
-    invoice = await session.get(Invoice, invoice_id)
+    invoice = await session.scalar(select(Invoice).where(Invoice.id == invoice_id).with_for_update())  # A-50: one payment at a time
     if not invoice:
         raise HTTPException(status_code=404, detail="Invoice not found")
     if invoice.source == "pharmacy_dispense":
@@ -447,7 +447,7 @@ async def record_invoice_payment(
     session: AsyncSession = Depends(get_session),
     _: dict = Depends(require_role("receptionist", "billing_officer", "hospital_admin")),
 ):
-    invoice = await session.get(Invoice, invoice_id)
+    invoice = await session.scalar(select(Invoice).where(Invoice.id == invoice_id).with_for_update())  # A-50: one payment at a time
     if not invoice:
         raise HTTPException(status_code=404, detail="Invoice not found")
     if invoice.source == "pharmacy_dispense":
@@ -595,7 +595,9 @@ async def refund_invoice(
     refundable = Decimal(str(invoice.paid_amount)) - Decimal(str(invoice.refunded_amount or 0))
     if payload.amount is not None and Decimal(str(payload.amount)) != refundable:
         raise HTTPException(status_code=400, detail="Only full invoice refunds are supported here; use a credit note for part of a bill")
-    note = await _controls(billing_controls.issue_credit_note(session, invoice, _, reason=payload.reason))
+    channel, shift = await _refund_channel(session, invoice, _, payload.refund_method)
+    note = await _controls(billing_controls.issue_credit_note(session, invoice, _, reason=payload.reason,
+                                                              payment_method=channel.payment_method, shift=shift))
     record_audit(
         session,
         current_user=_,
@@ -695,7 +697,7 @@ async def sync_razorpay_payment(
     Calls the Razorpay API directly to check if the order was paid,
     and updates the invoice + visit if so.
     """
-    invoice = await session.get(Invoice, invoice_id)
+    invoice = await session.scalar(select(Invoice).where(Invoice.id == invoice_id).with_for_update())  # A-50: one payment at a time
     if not invoice:
         raise HTTPException(status_code=404, detail="Invoice not found")
     if invoice.source == "pharmacy_dispense":
@@ -809,7 +811,7 @@ async def admit_patient_manually(
     and advances the visit from pre_billing → registered so it appears
     in the nurse vitals queue.
     """
-    invoice = await session.get(Invoice, invoice_id)
+    invoice = await session.scalar(select(Invoice).where(Invoice.id == invoice_id).with_for_update())  # A-50: one payment at a time
     if not invoice:
         raise HTTPException(status_code=404, detail="Invoice not found")
     if invoice.status == "paid":
@@ -859,6 +861,18 @@ async def razorpay_webhook(request: Request):
 
 
 # ── A-15: discounts, approvals, credit notes ──────────────────────────────────
+
+async def _refund_channel(session: AsyncSession, invoice: Invoice, current_user: dict, method: str | None = None):
+    """A-50: money handed back at a counter needs the refunder's open cash shift (share-locked until commit)."""
+    channel = await billing_controls.refund_channel(session, invoice, method)
+    shift = None
+    if channel.at_counter and invoice.status == "paid":
+        try:
+            shift = await require_open_shift(session, current_user)
+        except ShiftError as exc:
+            raise HTTPException(status_code=exc.status_code, detail="Open a cash shift before refunding at the counter") from exc
+    return channel, shift
+
 
 async def _locked_invoice(session: AsyncSession, invoice_id: uuid.UUID) -> Invoice:
     invoice = await session.scalar(select(Invoice).where(Invoice.id == invoice_id).with_for_update())
@@ -997,8 +1011,10 @@ async def create_credit_note(
     if invoice.source == "pharmacy_dispense":
         await _require_pharmacy_permission(session, current_user, "PHARMACY_BILLING_PAYMENT")
     lines = [(li.invoice_line_id, li.amount) for li in payload.lines] if payload.lines else None
+    channel, shift = await _refund_channel(session, invoice, current_user, payload.refund_method)
     note = await _controls(billing_controls.issue_credit_note(session, invoice, current_user, reason=payload.reason,
-                                                              lines=lines))
+                                                              lines=lines, payment_method=channel.payment_method,
+                                                              shift=shift))
     record_audit(session, current_user=current_user, action="CREDIT_NOTE", resource_type="invoice",
                  resource_id=invoice.id, visit_id=invoice.visit_id,
                  new_value={"credit_note": note.credit_note_number, "total": str(note.total),

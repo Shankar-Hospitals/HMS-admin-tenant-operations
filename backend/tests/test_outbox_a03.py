@@ -178,7 +178,12 @@ def _billing_session(invoice):
     shift = SimpleNamespace(id=uuid.uuid4(), user_id=uuid.uuid4())
 
     async def _scalar(stmt, *_a, **_k):
-        return shift if "cashier_shifts" in str(stmt) else None
+        sql = str(stmt)
+        if "cashier_shifts" in sql:
+            return shift
+        if "FROM invoices" in sql and "FOR UPDATE" in sql:  # A-50: the invoice is loaded locked
+            return invoice
+        return None
     session.scalar = _scalar
     session.commit = AsyncMock()
     session.refresh = AsyncMock()
