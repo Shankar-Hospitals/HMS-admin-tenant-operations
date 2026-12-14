@@ -4,6 +4,8 @@ from typing import Any, Dict, List, Optional
 
 from pydantic import BaseModel, EmailStr, Field, field_validator
 
+from app.schemas.consent import ConsentCapture
+
 
 def _aadhaar(value: Optional[str]) -> Optional[str]:
     """A-21: optional; spaces and hyphens allowed, must be 12 digits when given."""
@@ -37,6 +39,8 @@ class PatientCreate(BaseModel):
     rate_plan_id: Optional[uuid.UUID] = None  # A-13: tariff plan (None = general/default plan)
     # Set true to proceed after a duplicate warning has been shown to the user.
     override_duplicate: bool = False
+    # A-48: the patient's answers to the privacy notice shown at registration (recorded with the patient)
+    consent: Optional[ConsentCapture] = None
 
     @field_validator("aadhar_number")
     @classmethod

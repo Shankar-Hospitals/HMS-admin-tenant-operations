@@ -6,6 +6,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import ClinicalDocumentSettingsCard from './ClinicalDocumentSettingsCard'
+import PrivacyNoticeCard from './PrivacyNoticeCard'
 import UhidSettingsCard from './UhidSettingsCard'
 import { Check, Palette, UploadCloud } from 'lucide-react'
 import { tenantService } from '@/services/tenantService'
@@ -171,6 +172,7 @@ export default function BrandingPage() {
       </section>
 
       <ClinicalDocumentSettingsCard />
+      <PrivacyNoticeCard />
       <UhidSettingsCard />
 
       {toast && (

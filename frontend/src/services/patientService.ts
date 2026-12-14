@@ -1,3 +1,4 @@
+import type { ConsentAnswers } from './consentService'
 import apiClient from './apiClient'
 import type { Patient, PatientHistoryItem } from '@/types/common'
 
@@ -22,6 +23,7 @@ export interface PatientCreate {
   emergency_contact_relation?: string
   /** Set true to proceed after a duplicate warning has been shown to the user. */
   override_duplicate?: boolean
+  consent?: ConsentAnswers   // A-48: answers to the privacy notice shown at registration
 }
 
 export interface PatientDuplicateCandidate {
