@@ -1,0 +1,31 @@
+# HMS API (A-23): uvicorn workers on 127.0.0.1:8100 behind the HMS nginx site.
+# The worker is a separate unit (hms-worker.service); the API starts no background loops.
+#
+# Install:  sudo cp infra/systemd/hms-api.service /etc/systemd/system/
+#           sudo systemctl daemon-reload && sudo systemctl enable --now hms-api
+# Logs:     journalctl -u hms-api -f
+# Deploy:   see docs/STANDALONE_DEPLOYMENT.md (migrations run before the restart, never from this unit).
+# Adjust User/paths to the server layout. Configuration comes from /app/HMS/backend/.env.
+
+[Unit]
+Description=HMS API (uvicorn, 127.0.0.1:8100)
+After=network-online.target postgresql.service redis-server.service
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=devuser
+WorkingDirectory=/app/HMS/backend
+# Workers: about one per CPU core, at most 4 on this shared server (the insurance app runs here too).
+ExecStart=/app/HMS/backend/.venv/bin/uvicorn app.main:app --host 127.0.0.1 --port 8100 \
+    --workers 2 --proxy-headers --forwarded-allow-ips 127.0.0.1 --no-server-header
+Restart=always
+RestartSec=5
+KillSignal=SIGTERM
+TimeoutStopSec=30
+Environment=PYTHONUNBUFFERED=1
+NoNewPrivileges=true
+PrivateTmp=true
+
+[Install]
+WantedBy=multi-user.target
