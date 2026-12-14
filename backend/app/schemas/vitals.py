@@ -1,6 +1,6 @@
 import uuid
 from datetime import datetime
-from typing import Literal, Optional
+from typing import Any, Dict, List, Literal, Optional
 
 from pydantic import BaseModel, field_validator, model_validator
 
@@ -52,6 +52,13 @@ class VitalsCreate(BaseModel):
         if not (lo <= value <= hi):
             raise ValueError(f"{info.field_name} must be between {lo} and {hi}.")
         return value
+
+    @model_validator(mode="after")
+    def validate_blood_pressure_pair(self):
+        # A-49: a diastolic pressure at or above the systolic is not physiologically possible (entry error).
+        if self.bp_systolic is not None and self.bp_diastolic is not None and self.bp_diastolic >= self.bp_systolic:
+            raise ValueError("Diastolic BP must be lower than systolic BP.")
+        return self
 
     @model_validator(mode="after")
     def validate_known_no_allergies(self):
@@ -123,5 +130,16 @@ class VitalsRead(BaseModel):
     started_at: Optional[datetime] = None
     completed_at: Optional[datetime] = None
     recorded_at: datetime
+    # A-49: advisory abnormal-value flags, e.g. {"field": "spo2", "value": 88, "direction": "low", "limit": 92, ...}
+    flags: List[Dict[str, Any]] = []
 
     model_config = {"from_attributes": True}
+
+
+class VitalBounds(BaseModel):
+    low: Optional[float] = None    # flag when the value is below this
+    high: Optional[float] = None   # flag when the value is above this (the highest unflagged value)
+
+
+class VitalFlagRanges(BaseModel):
+    ranges: Dict[str, VitalBounds]

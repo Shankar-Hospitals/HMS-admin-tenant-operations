@@ -1,6 +1,6 @@
 import uuid
 from datetime import datetime
-from typing import Literal, Optional
+from typing import Any, Dict, List, Literal, Optional
 
 from pydantic import BaseModel, Field
 
@@ -43,6 +43,7 @@ class QueueTokenRead(BaseModel):
     department_name: Optional[str] = None
     doctor_name: Optional[str] = None
     visit_id: Optional[uuid.UUID] = None  # Set on issuance; used for upfront billing redirect
+    vital_flags: List[Dict[str, Any]] = []  # A-49: abnormal-vitals flags for the token's visit
 
     model_config = {"from_attributes": True}
 

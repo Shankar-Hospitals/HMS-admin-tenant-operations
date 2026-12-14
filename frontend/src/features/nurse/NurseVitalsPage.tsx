@@ -9,6 +9,7 @@
  */
 import { useState, useCallback, useEffect } from 'react'
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
+import VitalFlags from '@/components/shared/VitalFlags'
 import { useNavigate } from 'react-router-dom'
 import { useForm, useWatch } from 'react-hook-form'
 import { zodResolver } from '@hookform/resolvers/zod'
@@ -467,6 +468,7 @@ export default function NurseVitalsPage() {
                           )}
                           <p className="font-medium text-gray-900 text-sm">{v.patient_name || 'Patient'}</p>
                           <PriorityBadge priority={v.priority} />
+                          <VitalFlags flags={v.vital_flags} compact />
                         </div>
                         <p className="text-xs text-gray-400 mt-0.5">
                           {v.department_name || ''}{v.department_name ? ' · ' : ''}{v.doctor_name ? `Dr. ${v.doctor_name}` : 'Unassigned'} · {new Date(v.created_at).toLocaleTimeString()}

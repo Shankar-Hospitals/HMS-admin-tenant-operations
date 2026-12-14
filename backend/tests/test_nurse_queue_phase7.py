@@ -20,6 +20,8 @@ from app.api.v1.vitals import record_vitals
 from app.db.base import Base
 from app.models.tenant.audit_log import AuditLog
 from app.models.tenant.patient import Patient
+from app.models.tenant.patient_allergy import HospitalSetting
+from app.models.tenant.outbox_event import OutboxEvent
 from app.models.tenant.vitals import Vitals
 from app.models.tenant.visit import Visit, VisitStatus
 from app.schemas.vitals import VitalsCreate
@@ -27,6 +29,7 @@ from app.schemas.vitals import VitalsCreate
 CURRENT_USER = {"sub": str(uuid.uuid4()), "tenant_schema": "test_tenant", "role": "nurse"}
 
 _TABLES = [
+    HospitalSetting.__table__, OutboxEvent.__table__,  # A-49: vitals flag ranges and the critical-vitals event
     Patient.__table__,
     Visit.__table__,
     Vitals.__table__,

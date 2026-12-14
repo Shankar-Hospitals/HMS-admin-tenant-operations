@@ -32,7 +32,7 @@ from app.models.tenant.visit import Visit, VisitStatus
 from app.schemas.queue import CancelTokenRequest, QueueTokenCreate, QueueTokenRead, QueueTokenStatusUpdate, QueueTokenUpdate
 from app.schemas.queue_summary import QueueStageSummary, QueueSummaryRead
 from app.services.audit_service import record_audit
-from app.services import follow_up
+from app.services import follow_up, vital_flags
 from app.services.invoice_lines import registration_bill
 from app.services.queue_sla import queue_stage_summary
 from app.services.appointment_status import actor_id, can_transition, set_status
@@ -356,9 +356,12 @@ async def list_queue(
     )
 
     rows = (await session.execute(stmt)).all()
+    flags_by_visit = await vital_flags.flags_for_visits(
+        session, [token.visit_id for token, _ in rows if token.visit_id])   # A-49
     items = []
     for token, patient in rows:
         item = QueueTokenRead.model_validate(token)
+        item.vital_flags = flags_by_visit.get(token.visit_id, []) if token.visit_id else []
         item.patient_name = f"{patient.first_name} {patient.last_name}"
         item.patient_phone = patient.phone
         if token.department_id:
