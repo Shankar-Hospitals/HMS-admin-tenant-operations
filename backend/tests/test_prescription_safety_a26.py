@@ -5,7 +5,7 @@
 * the override is visible on the item, in the prescription read and in the pharmacy queue;
 * no warnings for a patient with "known no allergies";
 * the safety-check endpoint stores nothing;
-* migration 0116 downgrades and re-applies, and creates no interaction table.
+* migration 0116 downgrades and re-applies.
 """
 import uuid
 
@@ -202,10 +202,11 @@ def test_migration_is_reversible():
         _alembic(schema, "upgrade", "head")
         assert [r["column_name"] for r in _run(_fetch(schema, cols, s=schema))] == [
             "safety_override_reason", "safety_warnings"]
-        # drug-drug interactions wait for a data source (decision 14 Dec): no interaction table
-        assert _run(_fetch(schema, "SELECT to_regclass('drug_interactions') AS t")) == [{"t": None}]
+        # the drug_interactions table from 0116 stays in place, unused, until an interaction source is chosen
+        assert _run(_fetch(schema, "SELECT to_regclass('drug_interactions') IS NOT NULL AS t")) == [{"t": True}]
         _alembic(schema, "downgrade", "0115")
         assert _run(_fetch(schema, cols, s=schema)) == []
+        assert _run(_fetch(schema, "SELECT to_regclass('drug_interactions') AS t")) == [{"t": None}]
         _alembic(schema, "upgrade", "head")
     finally:
         _run(_drop(schema))
