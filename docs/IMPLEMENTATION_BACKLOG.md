@@ -527,6 +527,192 @@ Needs acceptance criteria written first. Direction: reuse kiosk device credentia
 a new grantable channel; patient checks in by booking QR or OTP (public API, A-24); creates the same check-in as
 reception; prints/shows the token.
 
+## Track A — OPD readiness before cutover (from the OPD readiness review of 14 Dec 2026, HEAD 3e754c2)
+
+The review found the OPD ready for the pilot (G3) but not for MocDoc cutover (G4) until the items below are
+done. Do them **in this order**, one task ID per branch and pull request, as for every other task. Items 1–6
+are cutover blockers (target G2/G4); 7–11 land during the pilot; 12 onwards before ER or later.
+Review document: https://claude.ai/artifact/HqTKTn9bQqjFWprGanEZfw
+
+| Order | Task | Target |
+| --- | --- | --- |
+| 1 | A-45 Staff login lockout and server-side "must change password" | G2 |
+| 2 | A-22 MocDoc import (scope above) — needs a sample MocDoc export from the hospital | G2 |
+| 3 | A-46 Doctor registration number | G2 |
+| 4 | A-26 Drug–allergy and drug–drug interaction warnings | G4 |
+| 5 | A-28 Doctor templates, favourites and order sets | G4 |
+| 6 | A-47 Consultation version history, provisional/final diagnosis and advice | G4 |
+| 7 | A-48 DPDP privacy notice and consent record | pilot |
+| 8 | A-27 Medical certificates and consent forms | pilot |
+| 9 | A-49 Abnormal vitals flags | pilot |
+| 10 | A-50 Billing and register carry-overs from A-14..A-21 | pilot |
+| 11 | A-51 Prescription and advice in the patient's language | pilot |
+| 12 | A-29 Minor procedures billed via tariff | before ER |
+| 13 | A-52 Patient merge | before ER |
+| 14 | A-53 Follow-up recall list | before ER |
+| 15 | A-54 Clinical reports (top diagnoses, chronic-disease registers) | before ER |
+| 16 | A-55 AI ambient scribe pilot | after cutover |
+| 17 | A-56 AI patient-friendly visit summary | after cutover |
+| 18 | A-57 AI ICD-10 code suggestion | after cutover |
+
+A-24/A-25 (website), A-35 (ABDM), A-30 (insurance) and A-44 (kiosk) keep their existing places. If the hospital
+is empanelled under PM-JAY or a state scheme, A-35 moves up to order 7.
+
+### [ ] A-45 Staff login lockout and server-side "must change password" — before G2 — high-risk: authentication
+Closes A-23 security findings S-1 and S-2 (`docs/SECURITY_REVIEW_A23.md`).
+**Scope:** (1) S-1: per-account failed-login counter in Redis for `/api/v1/auth/login`, keyed on the account
+(not the typed login id, so email and username share one counter); after `LOGIN_MAX_FAILED_ATTEMPTS` (default
+5) failures within `LOGIN_FAILURE_WINDOW_SECONDS` (default 900) the account is locked for
+`LOGIN_LOCKOUT_SECONDS` (default 900). A locked account gets 423 with a generic message, even with the right
+password; a successful login clears the counter. Unknown login ids get the same 401 as a wrong password (no
+account enumeration). Lockout and admin unlock write audit events (no password, no typed login id in logs).
+`POST /api/v1/users/{id}/unlock` for hospital_admin (own tenant) and super_admin. If Redis is down, login still
+works (fail open, logged at WARNING; the nginx `hms_auth` limit remains). (2) S-2: `get_current_user` refuses
+every staff route with 403 `password_change_required` while the user's `must_change_password` is set, except
+`POST /api/v1/auth/change-password`; logout and refresh do not use it and keep working. The check reads the
+flag from the database row already loaded, not from the token claim.
+**Acceptance criteria:** tests: 5 wrong passwords → 6th attempt with the right password gets 423; counter
+resets after a successful login; email and username share a counter; unknown id → 401 and no lockout entry;
+admin unlock clears the lock and is audited, and a hospital_admin cannot unlock another tenant's user; Redis
+down → login still works; a user with `must_change_password` gets 403 on a normal route and 200 on
+change-password, and the token from change-password works on the normal route; existing auth tests pass.
+**Out of scope:** CAPTCHA, IP-based blocking in the API, field-staff login (already limited), session timeout
+in the frontend, frontend unlock button (API only; admin UI can follow).
+
+### [ ] A-46 Doctor registration number — before G2
+**Scope:** `doctors.registration_number` (String(50)) and `registration_council` (String(100), e.g. NMC or a
+state medical council), nullable for existing rows; editable in the doctor master (API and admin screen).
+Printed under the doctor's name on the prescription PDF, the external referral letter and the A-27
+certificates when present. Fills the prescriber registration column in the Schedule H/H1/X register (A-19),
+which is blank today for OPD prescriptions.
+**Acceptance criteria:** migration adds the columns to every tenant schema and downgrades; API create/update/read
+tests; prescription PDF snapshot test shows the number; Schedule H register row shows the prescriber's number;
+a doctor without a number still prints and the register shows it as blank, not "None".
+**Out of scope:** verifying numbers against the NMC register.
+
+### [ ] A-26 Drug–allergy and drug–drug interaction warnings — before G4 — high-risk: prescribing safety
+**Decision needed before start:** source of interaction data. Recommended: start with a hospital-maintained
+interaction table (pharmacist curated, seeded with a short list of severe pairs), with an adapter so a licensed
+database (e.g. CIMS, Medi-Span or an Indian formulary service) can replace it later.
+**Scope:** (1) drug–allergy: when a prescription item is added or the prescription is finalised, match the
+item's generic name and drug class (medicine master) against the patient's active drug allergies (A-17);
+(2) drug–drug: check each pair of items in the prescription, and against the patient's other active
+prescriptions in the last 30 days, using `drug_interactions` (generic or class A, generic or class B,
+severity minor|moderate|major|contraindicated, note). Warnings are returned by the prescription API and shown
+inline on the prescription screen. Major and contraindicated warnings block finalising unless the doctor
+enters an override reason; overrides are stored on the item and audited. Pharmacy queue shows overridden
+warnings to the pharmacist. Admin/pharmacist CRUD for the interaction table.
+**Acceptance criteria:** tests: allergy to penicillin class blocks amoxicillin without a reason and allows it
+with one; minor interaction warns without blocking; a pair across two prescriptions in 30 days is detected;
+override is audited and visible in the pharmacy queue API; no warnings for a patient with "known no
+allergies"; frontend test for the warning and reason dialog.
+**Out of scope:** dose-range checks, renal/hepatic adjustment, pregnancy categories, AI.
+
+### [ ] A-28 Doctor templates, favourites and order sets — before G4
+**Scope:** per-doctor (and per-department, shared) templates: (1) consultation templates — prefilled chief
+complaint, history, examination and advice text by specialty; (2) favourite diagnoses (ICD-10 codes);
+(3) Rx sets — a named list of prescription items with dose, frequency, duration and instructions; (4) order
+sets — lab tests and follow-up interval. On the consultation and prescription screens: pick a template or set
+to insert; "save current as favourite". Items still go through A-26 checks and stock lookup when inserted.
+**Acceptance criteria:** CRUD tests with ownership (a doctor edits only their own; hospital_admin manages
+department sets); inserting an Rx set creates normal prescription items; a set with an inactive medicine
+inserts the rest and reports the skipped one; frontend tests for insert and save-as-favourite.
+**Out of scope:** AI-generated templates, cross-hospital template sharing.
+
+### [ ] A-47 Consultation version history, provisional/final diagnosis and advice — before G4
+**Scope:** (1) amending a completed consultation stores the previous version in `consultation_versions`
+(full snapshot, version number, amended_by, amended_at, reason required) instead of overwriting; the
+consultation screen shows "amended" with a history view; (2) split diagnosis into provisional and final
+(both ICD-10 lists; existing `diagnosis_icd10` becomes final, migrated in place); (3) add an `advice` text
+field, printed on the prescription PDF. Snapshot for the PDF taken at completion and at each amendment.
+**Acceptance criteria:** amend without a reason → 422; two amendments give versions 1–3 with the right
+authors; previous text is retrievable unchanged; existing consultations migrate with no data loss
+(migration test); PDF shows advice and final diagnosis; MIS and ICD-10 search still use final diagnosis.
+**Out of scope:** e-signature, amendment approval workflow.
+
+### [ ] A-48 DPDP privacy notice and consent record — pilot
+**Scope:** per-hospital privacy notice (versioned text, English and the local language) shown at registration
+(reception screen and the public booking API); `patient_consents` (patient, notice version, purposes:
+treatment, messaging, research; given_at, channel, captured_by, withdrawn_at). Messaging consent gates
+non-transactional WhatsApp/SMS in the notification service. Withdraw consent from the patient record. Audit
+every change.
+**Acceptance criteria:** registration records consent with the current notice version; a new notice version
+asks again at the next visit; withdrawn messaging consent stops reminders but not clinical messages the
+hospital must send; tests for each.
+**Out of scope:** consent manager integration, data erasure and export (later task once DPDP timelines are
+confirmed), ABDM consent artefacts (A-35).
+
+### [ ] A-27 Medical certificates and consent forms — pilot
+**Scope:** certificate types: sick leave (from/to dates, diagnosis optional), fitness, and a free "to whom it
+may concern" with hospital-controlled templates; procedure consent forms from templates with patient or
+guardian name and signature capture (image) or a printed-and-scanned upload. PDF with doctor name and
+registration number (A-46), serial number per hospital, stored per visit and listed on the patient record;
+cancel with reason (never delete).
+**Acceptance criteria:** serial numbers unique under concurrency (PostgreSQL test); certificate PDF snapshot
+test; only doctors issue certificates; cancelled certificate shows as cancelled in the list and on the PDF.
+**Out of scope:** IPD consents, e-sign providers.
+
+### [ ] A-49 Abnormal vitals flags — pilot
+**Scope:** per-hospital ranges (defaults: SpO2 < 92, systolic ≥ 180 or < 90, diastolic ≥ 110, pulse > 120 or
+< 50, temperature ≥ 39 °C, respiratory rate > 24 or < 10, glucose < 70 or > 300 mg/dL). Server-side
+validation of physiologically impossible values (422). Flags returned on the vitals and queue APIs; red marker
+on nurse and doctor queues and the consultation header; completing vitals with a critical flag emits a
+real-time event to the doctor queue and an outbox event. Flags are advisory and never block.
+**Acceptance criteria:** tests for each default boundary; hospital override of a range; impossible value
+rejected; queue API exposes the flag; frontend test for the marker.
+**Out of scope:** early-warning scores (NEWS2) and triage — ER task.
+
+### [ ] A-50 Billing and register carry-overs from A-14..A-21 — pilot — high-risk: billing totals
+**Scope:** the follow-ups listed in `docs/SECURITY_REVIEW_A23.md`: refunds netted from cashier shift totals;
+pharmacy refunds issued through credit notes; `invoice.paid` emitted once per payment; scheduled-drug returns
+shown in the Schedule H/H1/X register; and the open gap where a pharmacy online-payment bill at a hospital
+without Razorpay still creates an invoice.
+**Acceptance criteria:** shift close with a refund reconciles (expected = collections − refunds); pharmacy
+refund creates a credit note that reconciles; one outbox event per payment; return appears in the register;
+online payment without Razorpay → 409 and no invoice. Concurrency test on PostgreSQL for refund vs shift close.
+**Out of scope:** Tally export (A-33).
+
+### [ ] A-51 Prescription and advice in the patient's language — pilot
+**Scope:** per-hospital second language (Kannada first); medicine master and frequency/timing/route labels get
+translated display strings maintained by the hospital (not machine translation); the prescription PDF prints
+medicine instructions in English plus the second language when the patient's preferred language is set
+(new `patients.preferred_language`). Needs a font that covers the script (Noto Sans Kannada).
+**Acceptance criteria:** PDF snapshot in English and bilingual; missing translation falls back to English;
+patient language editable at registration.
+**Out of scope:** free-text advice translation (A-56 covers AI-assisted, doctor-approved text).
+
+### [ ] A-52 Patient merge — before ER — high-risk: patient merge
+Needs acceptance criteria written first. Direction: admin-only merge of a duplicate UHID into a surviving one;
+all visits, appointments, bills, prescriptions, allergies and documents move; the merged UHID stays as an
+alias that resolves to the survivor; full audit; no un-merge without admin and audit. Uses the A-22 dedup rule.
+
+### [ ] A-53 Follow-up recall list — before ER
+Needs acceptance criteria written first. Direction: daily list of patients whose `follow_up_date` passed
+without a visit, by doctor and department; reception marks called/booked/declined; optional reminder through
+the template registry and outbox.
+
+### [ ] A-54 Clinical reports — before ER
+Needs acceptance criteria written first. Direction: top diagnoses by period, department and doctor (final
+ICD-10); chronic-disease registers (diabetes, hypertension) built from diagnoses; NABH OPD quality indicators
+(waiting time, consultation time, return-within-72-hours).
+
+### [ ] A-55 AI ambient scribe pilot — after cutover
+**Decision needed before start:** vendor or model, data processing agreement, data residency, and the doctors
+in the pilot. Needs acceptance criteria written first. Direction: with recorded patient consent (A-48), audio of
+the consultation is transcribed and drafted into complaint, history, examination, diagnosis and advice through
+the outbox and worker; the doctor edits and completes as today; the record marks AI-drafted fields; audio is
+deleted after drafting. Pilot with 2–3 doctors for 4 weeks, measuring time per consult and edit rate.
+
+### [ ] A-56 AI patient-friendly visit summary — after cutover
+Needs acceptance criteria written first. Direction: worker drafts a plain-language summary (English and the
+second language) from the completed consultation; the doctor approves before it is sent; delivery through the
+template registry as a document link, never as a free-text message body.
+
+### [ ] A-57 AI ICD-10 code suggestion — after cutover
+Needs acceptance criteria written first. Direction: suggest up to 3 ICD-10 codes from the diagnosis text,
+shown beside the existing ICD-10 search; the doctor must pick; accepted vs ignored suggestions are logged
+for quality review.
+
 ## Track A — Billing (weeks 3–6)
 
 ### [ ] A-13 Service/tariff master and rate plans — week 3
@@ -620,9 +806,9 @@ Website team integrates; API docs and test tenant provided. Done when online boo
 
 ## Track A — Should items (weeks 10–14)
 
-- [ ] **A-26** Drug–allergy and drug–drug interaction warnings at prescribing; override reason recorded.
-- [ ] **A-27** Medical certificates (sick leave, fitness) and consent forms; PDF, stored per visit.
-- [ ] **A-28** Specialty templates and doctor favourites (Rx sets, diagnoses, order sets).
+- [ ] **A-26** Drug–allergy and drug–drug interaction warnings at prescribing; override reason recorded. Detailed and moved earlier: see "OPD readiness before cutover".
+- [ ] **A-27** Medical certificates (sick leave, fitness) and consent forms; PDF, stored per visit. Detailed and moved earlier: see "OPD readiness before cutover".
+- [ ] **A-28** Specialty templates and doctor favourites (Rx sets, diagnoses, order sets). Detailed and moved earlier: see "OPD readiness before cutover".
 - [ ] **A-29** Minor procedure orders billed via tariff.
 - [ ] **A-30** Insurance/TPA (pre-auth, claim status, co-pay split) and corporate credit with monthly statements.
 - [ ] **A-31** Health check packages (booked and billed as one item, components tracked).
