@@ -2,7 +2,19 @@ import uuid
 from datetime import date, datetime
 from typing import Any, Dict, List, Optional
 
-from pydantic import BaseModel, EmailStr
+from pydantic import BaseModel, EmailStr, Field, field_validator
+
+
+def _aadhaar(value: Optional[str]) -> Optional[str]:
+    """A-21: optional; spaces and hyphens allowed, must be 12 digits when given."""
+    if value is None:
+        return None
+    digits = value.replace(" ", "").replace("-", "")
+    if not digits:
+        return None
+    if not (digits.isdigit() and len(digits) == 12):
+        raise ValueError("Aadhaar must be 12 digits")
+    return digits
 
 
 class PatientCreate(BaseModel):
@@ -17,13 +29,19 @@ class PatientCreate(BaseModel):
     blood_group: Optional[str] = None
     insurance_provider: Optional[str] = None
     insurance_id: Optional[str] = None
-    aadhar_number: str  # exactly 12 digits, required
+    aadhar_number: Optional[str] = None  # A-21: optional, 12 digits; stored encrypted
+    legacy_uhid: Optional[str] = Field(default=None, max_length=30)  # previous system's number
     emergency_contact_name: Optional[str] = None
     emergency_contact_phone: Optional[str] = None
     emergency_contact_relation: Optional[str] = None
     rate_plan_id: Optional[uuid.UUID] = None  # A-13: tariff plan (None = general/default plan)
     # Set true to proceed after a duplicate warning has been shown to the user.
     override_duplicate: bool = False
+
+    @field_validator("aadhar_number")
+    @classmethod
+    def _check_aadhaar(cls, value: Optional[str]) -> Optional[str]:
+        return _aadhaar(value)
 
 
 class PatientRead(BaseModel):
@@ -40,7 +58,10 @@ class PatientRead(BaseModel):
     blood_group: Optional[str] = None
     insurance_provider: Optional[str] = None
     insurance_id: Optional[str] = None
-    aadhar_number: Optional[str] = None
+    # A-21: the Aadhaar number is never returned, only its last four digits.
+    aadhaar_last4: Optional[str] = None
+    aadhaar_masked: Optional[str] = None
+    legacy_uhid: Optional[str] = None
     emergency_contact_name: Optional[str] = None
     emergency_contact_phone: Optional[str] = None
     emergency_contact_relation: Optional[str] = None
@@ -62,11 +83,17 @@ class PatientUpdate(BaseModel):
     blood_group: Optional[str] = None
     insurance_provider: Optional[str] = None
     insurance_id: Optional[str] = None
-    aadhar_number: Optional[str] = None
+    aadhar_number: Optional[str] = None  # A-21: 12 digits, or null/"" to clear
+    legacy_uhid: Optional[str] = Field(default=None, max_length=30)
     emergency_contact_name: Optional[str] = None
     emergency_contact_phone: Optional[str] = None
     emergency_contact_relation: Optional[str] = None
     rate_plan_id: Optional[uuid.UUID] = None  # A-13: tariff plan (None = general/default plan)
+
+    @field_validator("aadhar_number")
+    @classmethod
+    def _check_aadhaar(cls, value: Optional[str]) -> Optional[str]:
+        return _aadhaar(value)
 
 
 class PatientDuplicateCandidate(BaseModel):
@@ -76,7 +103,7 @@ class PatientDuplicateCandidate(BaseModel):
     last_name: str
     phone: str
     dob: Optional[date] = None
-    aadhar_number: Optional[str] = None
+    aadhaar_masked: Optional[str] = None
     matched_on: List[str]
 
     model_config = {"from_attributes": True}

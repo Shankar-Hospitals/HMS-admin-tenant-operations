@@ -104,7 +104,7 @@ LEGACY_TENANT_COLUMNS = [
     ('refunds', 'status', "VARCHAR(20) NOT NULL DEFAULT 'completed'"),
     ('refunds', 'refunded_at', 'TIMESTAMP WITH TIME ZONE NOT NULL DEFAULT NOW()'),
     ('patients', 'age', 'INTEGER'),
-    ('patients', 'aadhar_number', 'VARCHAR(20)'),
+    # ('patients', 'aadhar_number', ...) removed: A-21 (0114) encrypts Aadhaar and drops the plaintext column.
     ('patients', 'blood_group', 'VARCHAR(10)'),
     ('patients', 'insurance_provider', 'VARCHAR(255)'),
     ('patients', 'insurance_id', 'VARCHAR(255)'),

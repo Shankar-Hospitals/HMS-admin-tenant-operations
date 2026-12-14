@@ -298,6 +298,31 @@ A product is included when its `schedule_category` normalises to `H`, `H1` or `X
 `H-1` and `h1` all count as H1. OTC and blank categories are excluded. Patient returns are not netted off: the
 register records what was supplied.
 
+## UHID series and Aadhaar (A-21)
+
+**UHID.** New patients get `<prefix><separator><number>`, e.g. `SSSH-00001`, from the hospital's `uhid_seq`
+PostgreSQL sequence, so concurrent registrations never collide. A generated UHID that already exists (an imported
+record) is skipped. Existing UHIDs are never changed. The default format is `UHID-00001`.
+
+| Method | Path | Roles | Notes |
+| --- | --- | --- | --- |
+| GET | `/settings/uhid` | hospital_admin | `{prefix, separator, digits, next_number, next_uhid}` |
+| PUT | `/settings/uhid` | hospital_admin | Body `{prefix (1–10 letters/digits), separator ("-", "/" or ""), digits (3–9), next_number?}`. `next_number` continues a series (e.g. after the previous system's last number) and can only move forward. A format longer than 20 characters is rejected (422). Audited as `UHID_SETTINGS_UPDATED`. |
+
+**Patients API changes** (`/patients`):
+- `aadhar_number` is **optional** on create and update (12 digits; spaces/hyphens allowed; `""` or `null` on
+  update clears it). It is stored encrypted (AES-256-GCM under the integration master key) with a keyed hash for
+  matching and the last four digits. It is never returned.
+- Responses: `aadhar_number` is removed; new `aadhaar_last4`, `aadhaar_masked` (`XXXX XXXX 1234`) and
+  `legacy_uhid`. Duplicate candidates (409 on create) carry `aadhaar_masked` instead of the number.
+- New optional `legacy_uhid` (max 30) on create and update: the patient's number in the previous system.
+- Search `q`: 4 digits also match the Aadhaar last four; 12 digits match the full Aadhaar (via the hash); `q` also
+  matches `legacy_uhid`.
+- Audit records hold only `aadhaar_last4`, never the number.
+
+Migration `0114` encrypts existing Aadhaar values and drops the plaintext column; it needs the integration master
+key (it stops before changing anything if the key is missing and there are Aadhaar values to move).
+
 ## MIS reports (A-20)
 
 Read-only reports under `/api/v1/reports/mis`. Query: `start_date`, `end_date` (tenant-local dates, inclusive;
