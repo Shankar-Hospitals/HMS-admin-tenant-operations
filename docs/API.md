@@ -818,3 +818,26 @@ Base path `/api/v1/clinical-templates`. Roles: doctor and hospital_admin.
 - `order_set`: `lab_test_ids` (up to 30) and optional `follow_up_days` (1 to 365).
 
 Migration: `0117_clinical_templates` (tenant schemas).
+
+## Consultation amendments, version history, provisional diagnosis and advice (A-47)
+
+Base path `/api/v1/consultations`.
+
+- New fields on create, update and read: `provisional_diagnosis_icd10` (same item shape and ICD-10 master check as
+  `diagnosis_icd10`) and `advice` (text, up to 4000 characters, printed on the prescription PDF). `diagnosis_icd10`
+  is the **final** diagnosis; MIS, ICD-10 search and the PDF keep using it. The PDF prints the provisional diagnosis
+  only while no final diagnosis is recorded, and hides both on the patient copy when the hospital hides diagnoses.
+- `PATCH /consultations/{visit_id}` on a `completed` or `amended` consultation:
+  - needs `status: "amended"` (otherwise 400, unchanged) and `amendment_reason` (1 to 1000 characters; blank → 422);
+  - stores the amended content as the next version with the author and reason, audits `AMEND` with the reason;
+  - retakes the prescription PDF snapshot, so the next PDF request produces a new document version; earlier PDFs
+    stay as older versions.
+  - `status: "amended"` on a draft (PATCH) or on create → 422.
+- Completion (`status: "completed"` on create or PATCH) stores version 1.
+- `GET /consultations/{visit_id}/versions` (doctor, nurse, pharmacist, hospital_admin): versions oldest first,
+  each `{version, snapshot, reason, created_by, created_by_name, created_by_role, created_at}`. `snapshot` holds
+  `status, chief_complaint, history, examination, provisional_diagnosis_icd10, diagnosis_icd10, advice, notes,
+  follow_up_date` exactly as saved.
+
+Migration `0118_consultation_versions` (tenant schemas): adds the two columns and `consultation_versions`, and
+stores version 1 (author unknown) for every consultation already completed or amended.

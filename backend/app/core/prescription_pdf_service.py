@@ -88,8 +88,12 @@ def _clinical_story(clinical: dict, styles, Paragraph, Spacer) -> list:
     line("History", clinical.get("history"))
     line("Examination", clinical.get("examination"))
     if not clinical.get("diagnosis_hidden"):
-        line("Diagnosis", "; ".join(
-            " ".join(p for p in (d.get("code"), d.get("description")) if p) for d in clinical.get("diagnosis") or []))
+        def _codes(items) -> str:
+            return "; ".join(" ".join(p for p in (d.get("code"), d.get("description")) if p) for d in items or [])
+        # A-47: the final diagnosis; the provisional one is printed only while no final diagnosis is recorded
+        line("Diagnosis", _codes(clinical.get("diagnosis")))
+        if not clinical.get("diagnosis"):
+            line("Provisional diagnosis", _codes(clinical.get("provisional_diagnosis")))
     if story:
         story.append(Spacer(1, 10))
     return story
@@ -99,6 +103,8 @@ def _clinical_footer(clinical: dict, styles, Paragraph, Spacer) -> list:
     from xml.sax.saxutils import escape
 
     story = []
+    if clinical.get("advice"):   # A-47
+        story.append(Paragraph(f"<b>Advice:</b> {escape(clinical['advice'])}", styles["Normal"]))
     if clinical.get("lab_tests"):
         story.append(Paragraph("<b>Lab tests ordered:</b> " + escape(", ".join(clinical["lab_tests"])),
                                styles["Normal"]))

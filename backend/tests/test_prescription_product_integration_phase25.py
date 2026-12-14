@@ -13,7 +13,7 @@ from app.models.tenant.patient_allergy import PatientAllergy
 from app.api.v1.prescriptions import create_prescription
 from app.db.base import Base
 from app.models.tenant.audit_log import AuditLog
-from app.models.tenant.consultation import Consultation
+from app.models.tenant.consultation import Consultation, ConsultationVersion
 from app.models.tenant.department import Department
 from app.models.tenant.dosage_form import DosageForm
 from app.models.tenant.generic_medicine import GenericMedicine
@@ -49,7 +49,7 @@ async def session():
                 Department.__table__,
                 Patient.__table__,
                 Visit.__table__,
-                Consultation.__table__,
+                Consultation.__table__, ConsultationVersion.__table__,
                 Prescription.__table__,
                 PrescriptionItem.__table__,
     PatientAllergy.__table__, DrugInteraction.__table__,  # A-26 safety checks read these

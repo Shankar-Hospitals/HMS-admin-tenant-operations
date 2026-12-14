@@ -19,7 +19,7 @@ vi.mock('@/hooks/useWebSocket', () => ({ useWebSocket: vi.fn() }))
 vi.mock('@/services/visitService', () => ({
   visitService: { list: vi.fn(), updateStatus: vi.fn() },
   vitalsService: { get: vi.fn() },
-  consultationService: { create: vi.fn(), update: vi.fn(), get: vi.fn() },
+  consultationService: { create: vi.fn(), update: vi.fn(), get: vi.fn(), versions: vi.fn() },
 }))
 vi.mock('@/services/patientService', () => ({
   patientService: { getHistory: vi.fn() },
@@ -76,6 +76,7 @@ beforeEach(() => {
   mockedPatientService.getHistory.mockResolvedValue([])
   vi.mocked(patientClinicalService.banner).mockResolvedValue({ patient_id: 'p', allergies: [], alerts: [] })
   vi.mocked(masterDataService.searchIcd10).mockResolvedValue([])
+  mockedConsultationService.versions.mockResolvedValue([])
 })
 afterEach(cleanup)
 
@@ -169,5 +170,80 @@ describe('ConsultationPage — PF-1 completion workflow', () => {
     await screen.findByRole('heading', { name: /consultation completed/i })
     fireEvent.click(screen.getByRole('button', { name: /back to doctor queue/i }))
     await waitFor(() => expect(screen.queryByRole('heading', { name: /consultation completed/i })).not.toBeInTheDocument())
+  })
+})
+
+describe('ConsultationPage — A-47 advice, diagnosis and amendments', () => {
+  const completedVisit = { ...visit, id: 'visit-9', status: 'closed', patient_name: 'Ravi Closed', created_at: new Date().toISOString() }
+  const completed = {
+    id: 'c9', visit_id: 'visit-9', status: 'completed', chief_complaint: 'Fever 4 days', examination: 'Temp 101F',
+    diagnosis_icd10: [{ code: 'A01.0', description: 'Typhoid fever', master_id: 'icd-1', free_text: false }],
+    advice: 'Oral fluids', created_at: '2026-12-14T08:00:00Z',
+  }
+
+  function withCompletedVisit() {
+    mockedVisitService.list.mockImplementation(({ status }: { status?: string } = {}) =>
+      Promise.resolve(status === 'closed' ? [completedVisit as unknown as Visit] : []))
+    mockedConsultationService.get.mockResolvedValue(completed as never)
+  }
+
+  async function openCompleted() {
+    renderPage()
+    fireEvent.click(await screen.findByRole('button', { name: /completed today/i }))
+    fireEvent.click(await screen.findByRole('button', { name: /ravi closed/i }))
+    await screen.findByText(/changes are saved as an amendment/i)
+  }
+
+  it('sends advice with the consultation', async () => {
+    mockedConsultationService.create.mockResolvedValue({ id: 'c1', visit_id: 'visit-1', status: 'draft' } as never)
+    renderPage()
+    await callInAndFillChiefComplaint()
+    fireEvent.change(screen.getByPlaceholderText(/diet, rest, warning signs/i), { target: { value: 'Rest for 3 days' } })
+    fireEvent.click(screen.getByRole('button', { name: /save & write prescription/i }))
+    await waitFor(() => expect(mockedConsultationService.create).toHaveBeenCalled())
+    const payload = mockedConsultationService.create.mock.calls[0][0] as unknown as ConsultationCreate
+    expect(payload.advice).toBe('Rest for 3 days')
+    expect(payload.provisional_diagnosis_icd10).toBeUndefined()
+  })
+
+  it('opens a completed consultation read-only and amends it only with a reason', async () => {
+    withCompletedVisit()
+    mockedConsultationService.update.mockResolvedValue({ ...completed, status: 'amended', advice: 'Oral fluids, watch for bleeding' } as never)
+    await openCompleted()
+    const advice = screen.getByPlaceholderText(/diet, rest, warning signs/i)
+    expect(advice).toBeDisabled()
+    expect(screen.queryByRole('button', { name: 'Complete Consultation' })).toBeNull()
+
+    fireEvent.click(screen.getByRole('button', { name: 'Amend' }))
+    expect(advice).not.toBeDisabled()
+    fireEvent.change(advice, { target: { value: 'Oral fluids, watch for bleeding' } })
+    const save = screen.getByRole('button', { name: 'Save amendment' })
+    expect(save).toBeDisabled()
+    fireEvent.change(screen.getByLabelText(/reason for amendment/i), { target: { value: 'Dengue NS1 positive' } })
+    fireEvent.click(save)
+
+    await waitFor(() => expect(mockedConsultationService.update).toHaveBeenCalled())
+    const [visitId, payload] = mockedConsultationService.update.mock.calls[0] as unknown as [string, ConsultationCreate]
+    expect(visitId).toBe('visit-9')
+    expect(payload).toMatchObject({ status: 'amended', amendment_reason: 'Dengue NS1 positive', advice: 'Oral fluids, watch for bleeding' })
+    expect(payload.diagnosis_icd10).toEqual([{ code: 'A01.0', description: 'Typhoid fever', master_id: 'icd-1', free_text: false }])
+    expect(await screen.findByText('Amended')).toBeInTheDocument()
+    expect(screen.getByPlaceholderText(/diet, rest, warning signs/i)).toBeDisabled()
+  })
+
+  it('shows the version history with authors, reasons and the earlier text', async () => {
+    withCompletedVisit()
+    mockedConsultationService.versions.mockResolvedValue([
+      { version: 1, snapshot: { chief_complaint: 'Fever 4 days', diagnosis_icd10: [{ code: 'A01.0', description: 'Typhoid fever' }] },
+        created_by_name: 'Dr Original', created_at: '2026-12-14T08:00:00Z' },
+      { version: 2, snapshot: { chief_complaint: 'Fever 4 days', diagnosis_icd10: [{ code: 'A90', description: 'Dengue fever' }] },
+        reason: 'Dengue NS1 positive', created_by_name: 'Dr Original', created_at: '2026-12-14T09:00:00Z' },
+    ])
+    await openCompleted()
+    const history = await screen.findByRole('region', { name: /version history/i })
+    expect(within(history).getByText(/version 1/i).closest('button')).toHaveTextContent(/completed by dr original/i)
+    expect(within(history).getByText(/reason: dengue ns1 positive/i)).toBeInTheDocument()
+    fireEvent.click(within(history).getByText(/version 1/i))
+    expect(within(history).getByText('A01.0 Typhoid fever')).toBeInTheDocument()
   })
 })

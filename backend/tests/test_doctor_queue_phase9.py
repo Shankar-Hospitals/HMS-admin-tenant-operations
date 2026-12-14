@@ -19,7 +19,7 @@ def _compile_jsonb_as_json(type_, compiler, **kw):
 from app.api.v1.consultations import create_consultation
 from app.api.v1.visits import list_visits
 from app.db.base import Base
-from app.models.tenant.consultation import Consultation
+from app.models.tenant.consultation import Consultation, ConsultationVersion
 from app.models.tenant.department import Department
 from app.models.tenant.doctor import Doctor
 from app.models.tenant.lab_order import LabOrder
@@ -37,7 +37,7 @@ _TABLES = [
     Visit.__table__,
     QueueToken.__table__,
     LabOrder.__table__,
-    Consultation.__table__,
+    Consultation.__table__, ConsultationVersion.__table__,
 ]
 
 

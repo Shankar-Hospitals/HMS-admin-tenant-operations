@@ -18,7 +18,9 @@ from app.models.tenant.doctor import Doctor
 from app.models.tenant.patient import Patient
 from app.models.tenant.visit import Visit, VisitStatus
 from app.models.tenant.icd10_code import ICD10Code
-from app.schemas.consultation import ConsultationCreate, ConsultationRead, ConsultationUpdate
+from app.models.public.user import User
+from app.schemas.consultation import ConsultationCreate, ConsultationRead, ConsultationUpdate, ConsultationVersionRead
+from app.services import consultation_versions
 from app.services.visit_workflow import VisitTransitionSource, VisitWorkflowService
 from app.services.consultation_completion import complete_consultation
 from app.services.audit_service import get_audit_request_context, record_audit
@@ -81,6 +83,8 @@ async def create_consultation(
     session: AsyncSession = Depends(get_session),
     current_user: dict = Depends(require_role("doctor", "hospital_admin")),
 ):
+    if payload.status == "amended":
+        raise HTTPException(status_code=422, detail="Only a completed consultation can be amended")
     visit = (await session.execute(select(Visit).where(Visit.id == payload.visit_id).with_for_update())).scalar_one_or_none()
     if not visit:
         raise HTTPException(status_code=404, detail="Visit not found")
@@ -133,6 +137,8 @@ async def create_consultation(
 
     free_text_reason = data.pop("free_text_diagnosis_reason", None)
     data["diagnosis_icd10"], used_free_text_diagnosis = await _validate_diagnoses(session, data.get("diagnosis_icd10"), free_text_reason, require_master_id=True)
+    data["provisional_diagnosis_icd10"], used_free_text_provisional = await _validate_diagnoses(session, data.get("provisional_diagnosis_icd10"), free_text_reason, require_master_id=True)
+    used_free_text_diagnosis = used_free_text_diagnosis or used_free_text_provisional
     now = datetime.now(timezone.utc)
     status_value = data.get("status") or "draft"
     data["status"] = status_value
@@ -158,6 +164,7 @@ async def create_consultation(
 
     if consult.status == "completed":
         await complete_consultation(session, visit.id, current_user)
+        await consultation_versions.record_completion(session, consult, current_user)   # A-47: version 1
 
     record_audit(
         session,
@@ -200,36 +207,51 @@ async def update_consultation(
     if not visit:
         raise HTTPException(status_code=404, detail="Visit not found")
 
-    if consult.status == "completed" and (payload.status is None or payload.status != "amended"):
+    # A-47: a completed (or already amended) consultation changes only through a controlled amendment with a
+    # reason; each amendment is stored as a new version and the earlier text is kept unchanged.
+    locked = consult.status in consultation_versions.LOCKED_STATUSES
+    if locked and payload.status != "amended":
         raise HTTPException(
             status_code=400,
             detail="Completed consultation cannot be silently overwritten. Set status='amended' to create a controlled amendment.",
         )
+    if payload.status == "amended" and not locked:
+        raise HTTPException(status_code=422, detail="Only a completed consultation can be amended")
+    amendment_reason = (payload.amendment_reason or "").strip()
+    if locked and not amendment_reason:
+        raise HTTPException(status_code=422, detail="An amendment needs a reason")
 
     data = payload.model_dump(exclude_unset=True)
+    data.pop("amendment_reason", None)
     old_value = {field: getattr(consult, field, None) for field in data}
-    if "diagnosis_icd10" in data:
-        diag = data["diagnosis_icd10"]
+    for key in ("diagnosis_icd10", "provisional_diagnosis_icd10"):
+        if key not in data:
+            continue
+        diag = data[key]
         if isinstance(diag, str):
             if diag.strip() in ("null", "", "[]"):
-                data["diagnosis_icd10"] = None
+                data[key] = None
             else:
                 try:
                     import json
                     parsed = json.loads(diag)
                     if isinstance(parsed, list):
-                        data["diagnosis_icd10"] = parsed if parsed else None
+                        data[key] = parsed if parsed else None
                 except Exception:
-                    data["diagnosis_icd10"] = None
+                    data[key] = None
         elif diag is not None and not isinstance(diag, list):
-            data["diagnosis_icd10"] = [diag] if diag else None
+            data[key] = [diag] if diag else None
         elif isinstance(diag, list) and len(diag) == 0:
-            data["diagnosis_icd10"] = None
+            data[key] = None
 
     free_text_reason = data.pop("free_text_diagnosis_reason", None)
     used_free_text_diagnosis = False
-    if "diagnosis_icd10" in data:
-        data["diagnosis_icd10"], used_free_text_diagnosis = await _validate_diagnoses(session, data["diagnosis_icd10"], free_text_reason, require_master_id=True)
+    for key in ("diagnosis_icd10", "provisional_diagnosis_icd10"):
+        if key in data:
+            data[key], used = await _validate_diagnoses(session, data[key], free_text_reason, require_master_id=True)
+            used_free_text_diagnosis = used_free_text_diagnosis or used
+    if locked:
+        await consultation_versions.ensure_legacy_version(session, consult)
     if "status" in data:
         new_status = data["status"]
         if new_status == "completed":
@@ -251,19 +273,24 @@ async def update_consultation(
     if consult.status == "draft" and not consult.started_at:
         consult.started_at = datetime.now(timezone.utc)
 
+    version = None
     if consult.status == "completed":
         await complete_consultation(session, visit.id, current_user)
+        await consultation_versions.record_completion(session, consult, current_user)   # A-47: version 1
+    elif locked:
+        version = await consultation_versions.record_version(session, consult, current_user, amendment_reason)
+        await consultation_versions.refresh_document_snapshot(session, consult)
 
     record_audit(
         session,
         current_user=current_user,
-        action="UPDATE" if consult.status != "amended" else "AMEND",
+        action="UPDATE" if not locked else "AMEND",
         resource_type="consultation",
         resource_id=consult.id,
         visit_id=visit.id,
         old_value=old_value,
-        new_value=data,
-        reason=free_text_reason if used_free_text_diagnosis else ("Controlled clinical amendment" if consult.status == "amended" else None),
+        new_value={**data, "version": version.version} if version else data,
+        reason=amendment_reason if locked else (free_text_reason if used_free_text_diagnosis else None),
     )
     try:
         await session.commit()
@@ -290,3 +317,26 @@ async def get_consultation(
     if not consult:
         raise HTTPException(status_code=404, detail="No consultation found for this visit")
     return consult
+
+
+@router.get("/{visit_id}/versions", response_model=list[ConsultationVersionRead])
+async def list_consultation_versions(
+    visit_id: uuid.UUID,
+    session: AsyncSession = Depends(get_session),
+    _: dict = Depends(require_role("doctor", "nurse", "pharmacist", "hospital_admin")),
+):
+    """A-47: stored versions of a consultation, oldest first: version 1 at completion, then one per amendment."""
+    consult = (await session.execute(
+        select(Consultation).where(Consultation.visit_id == visit_id)
+    )).scalar_one_or_none()
+    if not consult:
+        raise HTTPException(status_code=404, detail="No consultation found for this visit")
+    versions = await consultation_versions.list_versions(session, consult.id)
+    authors = {v.created_by for v in versions if v.created_by}
+    names: dict = {}
+    if authors:
+        rows = (await session.execute(select(User.id, User.full_name).where(User.id.in_(authors)))).all()
+        names = {row.id: row.full_name for row in rows}
+    return [ConsultationVersionRead(version=v.version, snapshot=v.snapshot, reason=v.reason, created_by=v.created_by,
+                                    created_by_name=names.get(v.created_by), created_by_role=v.created_by_role,
+                                    created_at=v.created_at) for v in versions]

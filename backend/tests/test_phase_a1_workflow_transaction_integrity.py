@@ -31,7 +31,7 @@ from app.models.tenant.audit_log import AuditLog
 from app.models.tenant.patient import Patient
 from app.models.tenant.doctor import Doctor
 from app.models.tenant.visit import Visit, VisitStatus
-from app.models.tenant.consultation import Consultation
+from app.models.tenant.consultation import Consultation, ConsultationVersion
 from app.services.visit_workflow import VisitTransitionSource, VisitWorkflowService
 
 CURRENT_USER = {"sub": str(uuid.uuid4()), "tenant_schema": "test_tenant", "role": "doctor"}
@@ -40,7 +40,7 @@ _TABLES = [
     Patient.__table__,
     Doctor.__table__,
     Visit.__table__,
-    Consultation.__table__,
+    Consultation.__table__, ConsultationVersion.__table__,
     AuditLog.__table__,
 ]
 

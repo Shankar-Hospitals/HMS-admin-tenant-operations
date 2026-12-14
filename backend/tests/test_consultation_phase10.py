@@ -21,7 +21,7 @@ from app.api.v1.consultations import create_consultation, update_consultation
 from app.db.base import Base
 from app.models.tenant.outbox_event import OutboxEvent
 from app.models.tenant.audit_log import AuditLog
-from app.models.tenant.consultation import Consultation
+from app.models.tenant.consultation import Consultation, ConsultationVersion
 from app.models.tenant.document import DocumentVersion, DocumentVersionCounter
 from app.models.tenant.document_request import PrescriptionDocumentRequest
 from app.models.tenant.doctor import Doctor
@@ -42,7 +42,7 @@ _TABLES = [
     Patient.__table__,
     Doctor.__table__,
     Visit.__table__,
-    Consultation.__table__,
+    Consultation.__table__, ConsultationVersion.__table__,
     AuditLog.__table__,
     ICD10Code.__table__,
     Prescription.__table__,
