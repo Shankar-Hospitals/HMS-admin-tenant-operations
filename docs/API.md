@@ -298,6 +298,35 @@ A product is included when its `schedule_category` normalises to `H`, `H1` or `X
 `H-1` and `h1` all count as H1. OTC and blank categories are excluded. Patient returns are not netted off: the
 register records what was supplied.
 
+## MIS reports (A-20)
+
+Read-only reports under `/api/v1/reports/mis`. Query: `start_date`, `end_date` (tenant-local dates, inclusive;
+both default to today, at most 366 days) and optional `facility_id`. Each response echoes `start_date`, `end_date`,
+`timezone` and `facility_id`. Money is returned as decimal strings.
+
+| Method | Path | Roles | Returns |
+| --- | --- | --- | --- |
+| GET | `/reports/mis/opd-census` | hospital_admin, billing_officer, operations_manager | `total`, `new`, `repeat`, and `by_department`, `by_doctor`, `by_channel` (each `{key, name, total, new, repeat}`) |
+| GET | `/reports/mis/no-shows` | hospital_admin, billing_officer, operations_manager | `totals` and `by_doctor`, `by_channel`: `{booked, attended, no_show, pending, no_show_rate}` |
+| GET | `/reports/mis/revenue` | hospital_admin, billing_officer | `totals` and `by_department`, `by_doctor`, `by_service`: `{discount, tax, billed, credited, net}` |
+| GET | `/reports/mis/collections` | hospital_admin, billing_officer | `by_mode` (`{mode, hospital, pharmacy_counter, total, count}`), `collected`, `refunded`, `net` |
+
+How each figure is counted:
+- **Census:** visits by registration time; cancelled visits are left out. *New* means the patient has no earlier
+  non-cancelled visit; otherwise *repeat*. Channel is the linked appointment's channel; a visit with no
+  appointment counts as `desk`.
+- **Revenue:** invoice lines by bill date (`invoices.created_at`), cancelled bills left out, less credit-note
+  lines by credit-note date (`credited`). Lab and pharmacy lines form their own departments (`Laboratory`,
+  `Pharmacy`); every line of a visit counts towards the visit's doctor. Pharmacy counter (retail) sales are a
+  `Pharmacy counter` department with no doctor, less retail returns by return date. `net = billed − credited`.
+- **Collections:** captured hospital payments and retail pharmacy payments by payment time, by mode; refunds
+  (hospital refunds and retail returns) by their date. `net = collected − refunded`.
+- **No-shows:** appointments by slot time; held and cancelled ones are left out. `no_show_rate` =
+  no-shows ÷ (attended + no-shows) × 100, one decimal, where attended is `checked_in` or `completed`;
+  `null` when nothing has an outcome yet. Appointments still `scheduled`/`confirmed` are counted as `pending`.
+
+Every group list adds up to its total. The operations manager sees no billing figures (API and menu).
+
 ## Public and field APIs (A-08)
 
 Three route groups, each accepting only its own kind of bearer token (the middleware answers `403` for the wrong
