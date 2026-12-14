@@ -11,8 +11,8 @@ settings at install time, covered in `docs/STANDALONE_DEPLOYMENT.md`. The rest a
 
 | # | Finding | Severity | Status |
 | --- | --- | --- | --- |
-| S-1 | Staff login (`/api/v1/auth/login`) has no rate limit or lockout in the API | Medium | nginx `hms_auth` zone (10/min per IP) in this PR; API-level lockout is a follow-up |
-| S-2 | `must_change_password` is enforced only by the frontend; the backend accepts the token for every route | Medium | Follow-up task |
+| S-1 | Staff login (`/api/v1/auth/login`) has no rate limit or lockout in the API | Medium | nginx `hms_auth` zone (10/min per IP) in A-23; per-account lockout fixed in A-45 |
+| S-2 | `must_change_password` is enforced only by the frontend; the backend accepts the token for every route | Medium | Fixed in A-45 |
 | S-3 | WebSocket token in the query string, and patient document token in the path, end up in nginx access logs | Low | Fixed in this PR: the HMS nginx site logs `/ws/` without the query and doesn't log `/api/public/v1/documents/` |
 | S-4 | CORS `ALLOWED_ORIGINS` defaults to localhost, with `allow_credentials=True` | Config | Production `.env` must list only the HMS domain (deployment step 3) |
 | S-5 | API docs (`/api/docs`, OpenAPI) | Config | Off when `ENVIRONMENT=production` (A-40). Set it. |

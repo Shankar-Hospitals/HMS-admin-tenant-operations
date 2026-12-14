@@ -12,6 +12,7 @@ from pydantic import BaseModel, EmailStr, Field, field_validator
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.core import login_lockout
 from app.core.dependencies import require_role
 from app.core.security import hash_password, generate_temp_password
 from app.core.sms import send_doctor_credentials, send_staff_credentials
@@ -234,6 +235,40 @@ async def update_user(
     )
     await session.commit()
     return _row_to_dict(user)
+
+
+@router.post("/{user_id}/unlock", response_model=dict)
+async def unlock_user(
+    user_id: _uuid.UUID,
+    session: AsyncSession = Depends(get_session),
+    current_user: dict = Depends(require_role("hospital_admin")),
+):
+    """A-45: lift a sign-in lockout for a staff user of this hospital (doctors included)."""
+    tenant_schema: str = current_user.get("tenant_schema", "")
+    tenant = (await session.execute(
+        select(Tenant).where(Tenant.schema_name == tenant_schema)
+    )).scalar_one_or_none()
+    if not tenant:
+        raise HTTPException(status_code=400, detail="Tenant not found")
+    user = (await session.execute(
+        select(User).where(User.id == user_id, User.tenant_id == tenant.id)
+    )).scalar_one_or_none()
+    if not user:
+        raise HTTPException(status_code=404, detail="User not found")
+    try:
+        was_locked = await login_lockout.unlock(user.id)
+    except Exception:
+        raise HTTPException(status_code=503, detail="Unlock is unavailable right now. Try again shortly.")
+    record_audit(
+        session,
+        current_user=current_user,
+        action="UNLOCK_LOGIN",
+        resource_type="user",
+        resource_id=user.id,
+        new_value={"was_locked": was_locked},
+    )
+    await session.commit()
+    return {"detail": "Account unlocked." if was_locked else "Account was not locked.", "was_locked": was_locked}
 
 
 @router.post("/{user_id}/reset-password", response_model=dict)
