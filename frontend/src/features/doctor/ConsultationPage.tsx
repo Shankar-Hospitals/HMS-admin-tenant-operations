@@ -8,6 +8,8 @@ import { useState, useCallback, useEffect } from 'react'
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
 import { useNavigate, useLocation } from 'react-router-dom'
 import { useForm, useFieldArray } from 'react-hook-form'
+import TemplateBar from './TemplateBar'
+import type { ClinicalTemplate } from '@/services/templateService'
 import { zodResolver } from '@hookform/resolvers/zod'
 import { z } from 'zod'
 import { visitService, vitalsService, consultationService } from '@/services/visitService'
@@ -220,6 +222,26 @@ export default function ConsultationPage() {
     control,
     name: 'diagnoses',
   })
+
+  // A-28: consultation templates fill empty sections and add to filled ones; favourite diagnoses are appended.
+  const SECTIONS = ['chief_complaint', 'history', 'examination', 'notes'] as const
+  const insertTemplate = (template: ClinicalTemplate): string | void => {
+    const content = template.content as Record<string, string | undefined>
+    if (template.kind === 'diagnosis') {
+      appendDiag({ code: content.code ?? '', description: content.description ?? '', master_id: '', free_text: false })
+      return
+    }
+    SECTIONS.forEach(section => {
+      const text = content[section]?.trim()
+      if (!text) return
+      const current = (watch(section) ?? '').trim()
+      setValue(section, current ? `${current}\n${text}` : text, { shouldDirty: true })
+    })
+  }
+  const currentConsultation = (): Record<string, unknown> | string => {
+    const content = Object.fromEntries(SECTIONS.map(s => [s, (watch(s) ?? '').trim() || undefined]))
+    return Object.values(content).some(Boolean) ? content : 'Write at least one section before saving a template.'
+  }
 
   const selectVisit = async (v: Visit) => {
     setSelectedVisit(v)
@@ -576,6 +598,8 @@ export default function ConsultationPage() {
             <form onSubmit={handleSubmit(d => saveConsultation(d))} className="space-y-5 bg-white rounded-xl border border-gray-200 p-6">
               <fieldset disabled={isConsultationCompleted} className="space-y-5">
               {saveError && <p className="text-sm text-red-700 bg-red-50 border border-red-200 rounded-lg px-3 py-2">{consultationErrorMessage(saveError)}</p>}
+              <TemplateBar kinds={['consultation', 'diagnosis']} label="Templates & favourites" onInsert={insertTemplate}
+                saveKind="consultation" saveLabel="Save as my template" buildContent={currentConsultation} />
               <SoapField label="Chief Complaint *" error={errors.chief_complaint?.message}>
                 <textarea {...register('chief_complaint')} rows={2}
                   className={txtCls(!!errors.chief_complaint)}

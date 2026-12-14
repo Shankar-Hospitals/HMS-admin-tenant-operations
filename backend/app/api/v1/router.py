@@ -42,6 +42,7 @@ from app.api.v1.routing import router as routing_router
 from app.api.v1.vitals import router as vitals_router
 from app.api.v1.master_data import router as master_data_router
 from app.api.v1.drug_interactions import router as drug_interactions_router
+from app.api.v1.clinical_templates import router as clinical_templates_router
 from app.core.dependencies import require_tenant_user
 
 api_router = APIRouter()
@@ -73,6 +74,7 @@ api_router.include_router(consultations_router, prefix="/consultations", tags=["
 api_router.include_router(clinical_alerts_router, prefix="/clinical-alerts", tags=["clinical-alerts"], **_tenant_guard)
 api_router.include_router(prescriptions_router, prefix="/prescriptions", tags=["prescriptions"], **_tenant_guard)
 api_router.include_router(drug_interactions_router, prefix="/drug-interactions", tags=["prescriptions"], **_tenant_guard)  # A-26
+api_router.include_router(clinical_templates_router, prefix="/clinical-templates", tags=["clinical-templates"], **_tenant_guard)  # A-28
 api_router.include_router(notification_templates_router, prefix="/notification-templates", tags=["notifications"], **_tenant_guard)
 api_router.include_router(facilities_router, prefix="/facilities", tags=["facilities"], **_tenant_guard)
 api_router.include_router(tariff_router, prefix="/tariff", tags=["tariff"], **_tenant_guard)
