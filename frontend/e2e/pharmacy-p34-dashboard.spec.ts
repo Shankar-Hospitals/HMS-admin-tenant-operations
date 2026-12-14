@@ -24,6 +24,12 @@ async function login(page: Page, user: typeof pharmacist) {
   await expect(page).not.toHaveURL(/login/)
 }
 
+// The dashboard's own view tabs. Scoped to their nav because the sidebar has domain
+// buttons with the same names (A-20 added a "Reports" domain for admins).
+function dashboardTab(page: Page, name: string) {
+  return page.getByRole('navigation', { name: 'Pharmacy dashboard views' }).getByRole('button', { name, exact: true })
+}
+
 async function openDashboard(page: Page, user = pharmacist) {
   await login(page, user)
   const response = page.waitForResponse(item => item.url().endsWith('/api/v1/pharmacy-dashboard') && item.request().method() === 'GET')
@@ -53,7 +59,7 @@ test.describe.serial('P34 Pharmacy dashboard and reports', () => {
 
   test('acknowledges a scoped alert exactly once', async ({ page }) => {
     await openDashboard(page)
-    await page.getByRole('button', { name: 'Alerts' }).click()
+    await dashboardTab(page, 'Alerts').click()
     await expect(page.getByText('Low stock: P28-EARLY')).toBeVisible()
     await page.getByLabel('Acknowledgement note for Low stock: P28-EARLY').fill('Stock replenishment request reviewed')
     const response = page.waitForResponse(item => item.url().includes('/pharmacy-dashboard/alerts/') && item.url().endsWith('/acknowledge') && item.request().method() === 'POST')
@@ -70,7 +76,7 @@ test.describe.serial('P34 Pharmacy dashboard and reports', () => {
   test('exports a report and versions alert configuration as admin', async ({ page }) => {
     await openDashboard(page, admin)
     await expect(page.getByText("Today's Pharmacy sales")).toBeVisible()
-    await page.getByRole('button', { name: 'Reports' }).click()
+    await dashboardTab(page, 'Reports').click()
     const downloadPromise = page.waitForEvent('download')
     const exportResponse = page.waitForResponse(item => item.url().includes('/pharmacy-dashboard/reports/current-stock/export'))
     await page.getByRole('button', { name: 'Export CSV' }).click()
@@ -78,7 +84,7 @@ test.describe.serial('P34 Pharmacy dashboard and reports', () => {
     const download = await downloadPromise
     expect(download.suggestedFilename()).toBe('pharmacy-current-stock.csv')
 
-    await page.getByRole('button', { name: 'Configuration' }).click()
+    await dashboardTab(page, 'Configuration').click()
     await page.getByLabel('Expiry horizon days').fill('120')
     const update = page.waitForResponse(item => item.url().endsWith('/pharmacy-dashboard/alert-configuration') && item.request().method() === 'PUT')
     await page.getByRole('button', { name: 'Save configuration' }).click()
