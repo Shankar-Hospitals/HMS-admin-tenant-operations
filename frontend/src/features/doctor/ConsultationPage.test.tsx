@@ -173,6 +173,29 @@ describe('ConsultationPage — PF-1 completion workflow', () => {
   })
 })
 
+describe('ConsultationPage — resuming a saved consultation', () => {
+  it('keeps the form locked until the saved consultation has loaded', async () => {
+    const savedVisit = { ...visit, id: 'visit-5', status: 'IN_CONSULTATION', patient_name: 'Meena Saved' }
+    mockedVisitService.list.mockImplementation(({ status }: { status?: string } = {}) =>
+      Promise.resolve(status === 'in_consultation' ? [savedVisit as unknown as Visit] : []))
+    let resolveGet: (value: unknown) => void = () => {}
+    mockedConsultationService.get.mockImplementation(() => new Promise(resolve => { resolveGet = resolve }) as never)
+    renderPage()
+    fireEvent.click(await screen.findByRole('button', { name: /meena saved/i }))
+
+    // Clicking Complete or Add diagnosis on a half-loaded form would fail validation or lose the
+    // rows when the saved values arrive, so the form stays disabled while it loads.
+    const complaint = await screen.findByPlaceholderText(/what brings the patient in today/i)
+    expect(complaint).toBeDisabled()
+    expect(screen.getByRole('button', { name: 'Complete Consultation' })).toBeDisabled()
+
+    resolveGet({ id: 'c5', visit_id: 'visit-5', status: 'draft', chief_complaint: 'Headache', created_at: '2026-12-14T08:00:00Z' })
+    await waitFor(() => expect(complaint).not.toBeDisabled())
+    expect(complaint).toHaveValue('Headache')
+    expect(screen.getByRole('button', { name: 'Complete Consultation' })).not.toBeDisabled()
+  })
+})
+
 describe('ConsultationPage — A-47 advice, diagnosis and amendments', () => {
   const completedVisit = { ...visit, id: 'visit-9', status: 'closed', patient_name: 'Ravi Closed', created_at: new Date().toISOString() }
   const completed = {
