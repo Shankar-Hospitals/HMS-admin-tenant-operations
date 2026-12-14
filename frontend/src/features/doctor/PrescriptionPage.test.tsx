@@ -17,7 +17,8 @@ vi.mock('@/services/visitService', () => ({
   consultationService: { update: vi.fn() },
 }))
 vi.mock('@/services/clinicalService', () => ({
-  prescriptionService: { create: vi.fn(), get: vi.fn() },
+  prescriptionService: { create: vi.fn(), get: vi.fn(), safetyCheck: vi.fn() },
+  SAFETY_OVERRIDE_REQUIRED: 'SAFETY_OVERRIDE_REQUIRED',
 }))
 vi.mock('@/services/masterDataService', () => ({
   masterDataService: { searchFormularyMedicines: vi.fn().mockResolvedValue([]), searchLabTests: vi.fn().mockResolvedValue([]) },
@@ -46,6 +47,7 @@ beforeEach(() => {
   navigateMock.mockClear()
   mockedVisitService.get.mockResolvedValue(visit as never)
   mockedPrescriptionService.get.mockResolvedValue(null as never)
+  mockedPrescriptionService.safetyCheck.mockResolvedValue({ warnings: [], blocking: false })
 })
 afterEach(cleanup)
 
@@ -93,5 +95,48 @@ describe('PrescriptionPage — PF-1 completion workflow', () => {
     expect(summary.textContent).not.toMatch(/e-prescription sent|prescription delivered/i)
     fireEvent.click(screen.getByRole('button', { name: /back to doctor queue/i }))
     expect(navigateMock).toHaveBeenCalledWith('/doctor/consultation')
+  })
+})
+
+describe('PrescriptionPage — A-26 allergy and interaction warnings', () => {
+  const existing = {
+    id: 'rx-1', visit_id: 'visit-1', instructions: '', lab_tests: [], medicines: [{}],
+    items: [{ medicine: 'Mox', medicine_product_id: 'product-amox', dose: '1', frequency: 'BD', duration: '5 days', route: 'oral' }],
+  }
+  const allergy = {
+    type: 'allergy', severity: 'allergy', blocking: true, item_index: 0, medicine: 'Mox', other: 'Penicillin',
+    note: 'Patient has a recorded severe drug allergy to Penicillin.',
+  } as const
+
+  it('shows blocking warnings and saves only with a reason on the item', async () => {
+    mockedPrescriptionService.get.mockResolvedValue(existing as never)
+    mockedPrescriptionService.safetyCheck.mockResolvedValue({ warnings: [allergy], blocking: true })
+    mockedPrescriptionService.create.mockResolvedValue({ id: 'rx-1', visit_id: 'visit-1', medicines: [], items: [] } as never)
+    renderPage()
+    await screen.findByDisplayValue('5 days')
+    fireEvent.click(screen.getByRole('button', { name: 'Save Prescription' }))
+
+    const dialog = await screen.findByRole('dialog', { name: /prescription safety warnings/i })
+    expect(dialog.textContent).toMatch(/allergy to Penicillin/)
+    expect(mockedPrescriptionService.create).not.toHaveBeenCalled()
+    const confirm = screen.getByRole('button', { name: 'Prescribe anyway' })
+    expect(confirm).toBeDisabled()
+
+    fireEvent.change(screen.getByLabelText('Reason for Mox'), { target: { value: 'Tolerated last year' } })
+    fireEvent.click(confirm)
+    await waitFor(() => expect(mockedPrescriptionService.create).toHaveBeenCalledTimes(1))
+    const payload = mockedPrescriptionService.create.mock.calls[0][0]
+    expect(payload.medicines?.[0].safety_override_reason).toBe('Tolerated last year')
+  })
+
+  it('saves straight away when there are no warnings', async () => {
+    mockedPrescriptionService.get.mockResolvedValue(existing as never)
+    mockedPrescriptionService.create.mockResolvedValue({ id: 'rx-1', visit_id: 'visit-1', medicines: [], items: [] } as never)
+    renderPage()
+    await screen.findByDisplayValue('5 days')
+    fireEvent.click(screen.getByRole('button', { name: 'Save Prescription' }))
+    await waitFor(() => expect(mockedPrescriptionService.create).toHaveBeenCalledTimes(1))
+    expect(screen.queryByRole('dialog', { name: /prescription safety warnings/i })).toBeNull()
+    expect(mockedPrescriptionService.create.mock.calls[0][0].medicines?.[0].safety_override_reason).toBeUndefined()
   })
 })

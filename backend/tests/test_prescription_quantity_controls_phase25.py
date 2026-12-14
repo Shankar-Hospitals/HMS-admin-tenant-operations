@@ -8,6 +8,8 @@ from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_asyn
 from sqlalchemy.ext.compiler import compiles
 from sqlalchemy.pool import StaticPool
 
+from app.models.tenant.drug_interaction import DrugInteraction
+from app.models.tenant.patient_allergy import PatientAllergy
 from app.api.v1.prescriptions import create_prescription
 from app.db.base import Base
 from app.models.tenant.audit_log import AuditLog
@@ -44,6 +46,7 @@ async def quantity_context():
                 Visit.__table__,
                 Prescription.__table__,
                 PrescriptionItem.__table__,
+    PatientAllergy.__table__, DrugInteraction.__table__,  # A-26 safety checks read these
                 AuditLog.__table__,
                 GenericMedicine.__table__,
                 DosageForm.__table__,

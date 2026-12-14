@@ -1033,6 +1033,7 @@ async def list_pharmacy_queue(
         if rx:
             item.visit_id = rx.visit_id
             item.medicines = rx.medicines
+            item.has_safety_overrides = any(m.get("safety_override_reason") for m in rx.medicines or [])
             visit = await session.get(Visit, rx.visit_id)
             if visit:
                 item.patient_id = visit.patient_id
@@ -1099,6 +1100,7 @@ async def update_pharmacy_status(
     if rx:
         item.visit_id = rx.visit_id
         item.medicines = rx.medicines
+        item.has_safety_overrides = any(m.get("safety_override_reason") for m in rx.medicines or [])
         visit = await session.get(Visit, rx.visit_id)
         if visit:
             item.patient_id = visit.patient_id
