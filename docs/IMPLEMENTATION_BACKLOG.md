@@ -630,7 +630,7 @@ authors; previous text is retrievable unchanged; existing consultations migrate 
 (migration test); PDF shows advice and final diagnosis; MIS and ICD-10 search still use final diagnosis.
 **Out of scope:** e-signature, amendment approval workflow.
 
-### [ ] A-48 DPDP privacy notice and consent record — pilot
+### [x] A-48 DPDP privacy notice and consent record — pilot
 **Scope:** per-hospital privacy notice (versioned text, English and the local language) shown at registration
 (reception screen and the public booking API); `patient_consents` (patient, notice version, purposes:
 treatment, messaging, research; given_at, channel, captured_by, withdrawn_at). Messaging consent gates

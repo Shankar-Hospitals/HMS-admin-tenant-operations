@@ -32,6 +32,7 @@ from app.core.config import settings
 from app.integrations.messaging import MessagingTimeoutError
 from app.models.tenant.notification import Notification, NotificationChannel, NotificationStatus, NotificationTemplate
 from app.models.tenant.patient import Patient
+from app.services import consent
 from app.models.tenant.prescription import Prescription
 from app.services.document_links import DocumentLinkError, document_link_url
 from app.services.notifications import DOCUMENT_LINK_VARIABLE
@@ -47,6 +48,10 @@ _LABEL = {WHATSAPP: "WhatsApp", SMS: "SMS"}
 _ERROR_CHARS = 1000
 
 ResolveClient = Callable[[str, str], Awaitable[Optional[Any]]]
+
+
+# A-48: recorded on a notification not sent because the patient has no messaging consent.
+CONSENT_SKIPPED = "not sent: patient has not consented to non-essential messages"
 
 
 class RetryableDeliveryError(Exception):
@@ -117,8 +122,16 @@ class NotificationDelivery:
         schema, nid = message.tenant_schema, uuid.UUID(str(message.payload["notification_id"]))
         last_attempt = message.attempts >= self.max_attempts
         async with self._session(schema) as s:
-            n = await s.get(Notification, nid)
+            n = await s.get(Notification, nid, with_for_update=True)
             if n is None or n.status != NotificationStatus.QUEUED.value:
+                return
+            # A-48: a reminder or other non-essential message is not sent when the patient declined or withdrew
+            # messaging consent. Checked at send time, so a withdrawal after queueing still stops it.
+            if not await consent.messaging_allowed(s, n.patient_id, n.template_key):
+                n.status, n.failed_at = NotificationStatus.FAILED.value, _now()
+                n.error = CONSENT_SKIPPED
+                await s.commit()
+                logger.info("notification %s not sent: no messaging consent", nid)
                 return
             channels = list(n.channels)
         for channel in channels:
