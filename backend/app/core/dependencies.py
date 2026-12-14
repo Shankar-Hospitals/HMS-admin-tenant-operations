@@ -2,7 +2,7 @@ import logging
 from collections.abc import Awaitable, Callable
 from typing import Annotated, Any, overload
 
-from fastapi import Depends, HTTPException, status
+from fastapi import Depends, HTTPException, Request, status
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from jose import JWTError
 from sqlalchemy import select
@@ -17,9 +17,21 @@ bearer_scheme = HTTPBearer(auto_error=False)
 logger = logging.getLogger(__name__)
 
 
+# A-45 (S-2): the only staff routes a user with ``must_change_password`` may call: changing the
+# password, and the hospital's logo and colours that the change-password page shows. Logout and
+# refresh do not depend on get_current_user, so they keep working too.
+PASSWORD_CHANGE_ALLOWED_PATHS = frozenset({"/api/v1/auth/change-password", "/api/v1/tenants/branding"})
+PASSWORD_CHANGE_REQUIRED_DETAIL = "Password change required. Change your password to continue."
+
+
+def _password_change_allowed(request: Request | None) -> bool:
+    return request is not None and request.url.path.rstrip("/") in PASSWORD_CHANGE_ALLOWED_PATHS
+
+
 async def get_current_user(
     credentials: Annotated[HTTPAuthorizationCredentials | None, Depends(bearer_scheme)],
     session: Annotated[AsyncSession, Depends(get_session)],
+    request: Request = None,  # injected by FastAPI; None for direct calls (e.g. the WebSocket handshake)
 ) -> dict:
     """Decode JWT and return the current user payload dict."""
     credentials_exception = HTTPException(
@@ -76,6 +88,15 @@ async def get_current_user(
                 if token_iat is not None and token_iat < int(forced_logout_time):
                     raise session_invalidated_exception
 
+        # A-45 (S-2): checked after every revocation check, so a revoked token still gets 401.
+        # Enforced from the database row, not the token claim, so a token issued before an
+        # admin reset is held to the new requirement too.
+        if getattr(user, "must_change_password", False) and not _password_change_allowed(request):
+            raise HTTPException(
+                status_code=status.HTTP_403_FORBIDDEN,
+                detail=PASSWORD_CHANGE_REQUIRED_DETAIL,
+                headers={"X-Password-Change-Required": "true"},
+            )
         return payload
     except HTTPException:
         raise

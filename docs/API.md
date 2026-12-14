@@ -738,10 +738,28 @@ All `hospital_admin` only; the tenant comes from the caller's token. Create and 
 - `/api/docs`, `/api/redoc` and `/api/openapi.json` are disabled (404) when `ENVIRONMENT=production`, unless
   `EXPOSE_API_DOCS=true`. They stay on in development, test and CI.
 
+## Staff sign-in protection (A-45)
+
+- `POST /api/v1/auth/login` counts failed sign-ins per account (email and username share one counter). After
+  `LOGIN_MAX_FAILED_ATTEMPTS` (default 5) failures within `LOGIN_FAILURE_WINDOW_SECONDS` (900) the account is
+  locked for `LOGIN_LOCKOUT_SECONDS` (900): every attempt, even with the right password, gets
+  `423 {"detail": "Account temporarily locked ..."}`. A successful sign-in clears the counter. Unknown login ids
+  get the usual `401`. The lock is recorded in `public.platform_audit_log` as `STAFF_LOGIN_LOCKED` (ids only).
+  If Redis is down, sign-in still works (logged at WARNING); the nginx `hms_auth` limit still applies.
+- `POST /api/v1/users/{user_id}/unlock` (hospital_admin, own hospital; doctors included) → `200 {"detail",
+  "was_locked"}`; other hospital's user → `404`; Redis unavailable → `503`. Audited as `UNLOCK_LOGIN`.
+- `POST /api/v1/super/tenants/{tenant_id}/users/{user_id}/unlock` `{reason}` (super_admin) → same response;
+  recorded in `public.platform_audit_log` as `STAFF_LOGIN_UNLOCKED` with the reason.
+- While a user's `must_change_password` is set (new account or admin reset), every staff route answers
+  `403 {"detail": "Password change required. ..."}` with header `X-Password-Change-Required: true`, except
+  `POST /api/v1/auth/change-password` and `GET /api/v1/tenants/branding`. Login, refresh and logout keep working.
+  The check reads the user row, not the token claim. Staff WebSocket connections are refused in that state.
+
 ## Error conventions
 
 - `401`: missing or invalid authentication
-- `403`: role, tenant, or feature entitlement failure
+- `403`: role, tenant, or feature entitlement failure, or a password change is required (A-45)
+- `423`: staff account locked after repeated failed sign-ins (A-45)
 - `404`: resource not found
 - `409`: duplicate or conflicting workflow operation
 - `422`: invalid input

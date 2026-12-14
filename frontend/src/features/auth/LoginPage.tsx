@@ -4,6 +4,7 @@ import { zodResolver } from '@hookform/resolvers/zod'
 import { z } from 'zod'
 import { Eye, EyeOff } from 'lucide-react'
 import { useLogin } from './useLogin'
+import { loginErrorMessage } from './loginError'
 
 const schema = z.object({
   login_id: z.string().min(1, 'Enter your email or username'),
@@ -90,7 +91,7 @@ export default function LoginPage() {
             {/* Server error */}
             {error && (
               <div className="rounded-lg bg-red-50 border border-red-200 px-4 py-3 text-sm text-red-700">
-                Invalid email/username or password. Please try again.
+                {loginErrorMessage(error)}
               </div>
             )}
 

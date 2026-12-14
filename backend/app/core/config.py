@@ -68,6 +68,10 @@ class Settings(BaseSettings):
     FIELD_REFRESH_TOKEN_DAYS: int = 7
     FIELD_LOGIN_LIMIT_PER_USERNAME: int = 10          # per OTP_RATE_WINDOW_SECONDS
     FIELD_LOGIN_LIMIT_PER_IP: int = 30
+    # Staff login lockout per account (A-45, S-1)
+    LOGIN_MAX_FAILED_ATTEMPTS: int = 5
+    LOGIN_FAILURE_WINDOW_SECONDS: int = 900
+    LOGIN_LOCKOUT_SECONDS: int = 900
 
     # CORS
     ALLOWED_ORIGINS: List[str] = ["http://localhost:5173", "http://localhost:3000"]
