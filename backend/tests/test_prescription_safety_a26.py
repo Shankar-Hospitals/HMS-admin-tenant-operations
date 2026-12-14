@@ -1,15 +1,13 @@
-"""A-26: drug–allergy and drug–drug interaction warnings at prescribing (PostgreSQL).
+"""A-26: drug–allergy warnings at prescribing (PostgreSQL).
 
 * allergy to the penicillin class blocks amoxicillin without a reason and allows it with one (audited);
-* a minor interaction warns without blocking; a major one blocks without a reason;
-* a pair across two prescriptions of the same patient within 30 days is detected, older ones are not;
+* drug pairs are not checked (interactions wait until the hospital chooses a data source);
 * the override is visible on the item, in the prescription read and in the pharmacy queue;
 * no warnings for a patient with "known no allergies";
-* the safety-check endpoint stores nothing; the interaction table is maintained by pharmacist/admin only;
-* migration 0116 downgrades and re-applies.
+* the safety-check endpoint stores nothing;
+* migration 0116 downgrades and re-applies, and creates no interaction table.
 """
 import uuid
-from datetime import datetime, timedelta, timezone
 
 import pytest
 import pytest_asyncio
@@ -18,11 +16,9 @@ from sqlalchemy import select, text
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_async_engine
 
 from app.api.v1 import prescriptions as prescriptions_api
-from app.api.v1.drug_interactions import create_drug_interaction, list_drug_interactions, update_drug_interaction
 from app.api.v1.pharmacy import list_pharmacy_queue
 from app.api.v1.prescriptions import check_prescription_safety, create_prescription, update_prescription
 from app.core.config import settings
-from app.core.dependencies import require_role
 from app.db.base import Base
 from app.models.tenant.audit_log import AuditLog
 from app.models.tenant.dosage_form import DosageForm
@@ -34,7 +30,7 @@ from app.models.tenant.pharmacy_queue import PharmacyQueue
 from app.models.tenant.prescription import Prescription
 from app.models.tenant.visit import Visit, VisitStatus
 from app.schemas.prescription import (
-    DrugInteractionCreate, DrugInteractionUpdate, MedicineItem, PrescriptionCreate, PrescriptionSafetyCheck,
+    MedicineItem, PrescriptionCreate, PrescriptionSafetyCheck,
     PrescriptionUpdate,
 )
 from tests.test_facilities_a06 import _alembic, _drop, _fetch, _register, _run
@@ -114,11 +110,6 @@ async def _allergy(session, patient, allergen, allergy_type="drug"):
     await session.commit()
 
 
-async def _interaction(session, a, b, severity, note=None):
-    return await create_drug_interaction(DrugInteractionCreate(subject_a=a, subject_b=b, severity=severity, note=note),
-                                         session=session, current_user=PHARMACIST)
-
-
 async def _prescribe(session, visit, items):
     return await create_prescription(PrescriptionCreate(visit_id=visit.id, items=items), session, DOCTOR)
 
@@ -150,46 +141,11 @@ async def test_penicillin_allergy_blocks_amoxicillin_until_a_reason_is_given(ctx
 
 
 @pytest.mark.asyncio(loop_scope="function")
-async def test_minor_interaction_warns_and_major_interaction_blocks(ctx):
+async def test_drug_pairs_are_not_checked_until_an_interaction_source_is_chosen(ctx):
     s, p = ctx["session"], ctx["products"]
-    await _interaction(s, "Omeprazole", "Clopidogrel", "minor", "Omeprazole may reduce clopidogrel effect")
-    await _interaction(s, "anticoagulant", "NSAID", "major", "Bleeding risk")   # class-level rule
     _, visit = await _visit(s)
-
-    rx = await _prescribe(s, visit, [_item(p["OME"]), _item(p["CLOP"])])
-    assert rx.items[0].safety_warnings[0]["severity"] == "minor"
-    assert rx.items[1].safety_warnings[0]["other"] == "Omez"      # each item names the other half of the pair
-    assert rx.items[0].safety_warnings[0]["blocking"] is False
-
-    _, visit2 = await _visit(s)
-    with pytest.raises(HTTPException) as exc:
-        await _prescribe(s, visit2, [_item(p["WARF"]), _item(p["ASP"])])
-    assert exc.value.detail["warnings"][0]["severity"] == "major"
-    # a reason on either item of the pair is enough
-    rx2 = await _prescribe(s, visit2, [_item(p["WARF"]), _item(p["ASP"], reason="Cardiology advised, INR monitored")])
-    assert rx2.items[1].safety_override_reason == "Cardiology advised, INR monitored"
-    assert rx2.items[0].safety_warnings[0]["note"] == "Bleeding risk"
-
-
-@pytest.mark.asyncio(loop_scope="function")
-async def test_interaction_with_a_recent_prescription_is_detected(ctx):
-    s, p = ctx["session"], ctx["products"]
-    await _interaction(s, "warfarin", "aspirin", "contraindicated")
-    patient, earlier = await _visit(s)
-    await _prescribe(s, earlier, [_item(p["WARF"])])
-
-    _, today = await _visit(s, patient)
-    with pytest.raises(HTTPException) as exc:
-        await _prescribe(s, today, [_item(p["ASP"])])
-    warning = exc.value.detail["warnings"][0]
-    assert (warning["source"], warning["other"], warning["severity"]) == ("recent_prescription", "Warf", "contraindicated")
-
-    # older than 30 days: no longer considered
-    await s.execute(text("UPDATE prescriptions SET created_at = :t WHERE visit_id = :v"),
-                    {"t": datetime.now(timezone.utc) - timedelta(days=31), "v": earlier.id})
-    await s.commit()
-    rx = await _prescribe(s, today, [_item(p["ASP"])])
-    assert rx.items[0].safety_warnings is None
+    rx = await _prescribe(s, visit, [_item(p["WARF"]), _item(p["ASP"])])
+    assert [item.safety_warnings for item in rx.items] == [None, None]
 
 
 @pytest.mark.asyncio(loop_scope="function")
@@ -237,38 +193,6 @@ async def test_update_prescription_is_checked_too(ctx):
     assert rx.items[0].safety_override_reason == "Skin test negative"
 
 
-@pytest.mark.asyncio(loop_scope="function")
-async def test_interaction_table_is_normalised_unique_and_audited(ctx):
-    s = ctx["session"]
-    row = await _interaction(s, "  Warfarin ", "ASPIRIN", "major")
-    assert (row.subject_a, row.subject_b) == ("aspirin", "warfarin")
-    with pytest.raises(HTTPException) as exc:
-        await _interaction(s, "aspirin", "warfarin", "minor")
-    assert exc.value.status_code == 409
-    with pytest.raises(HTTPException) as exc:
-        await _interaction(s, "aspirin", "Aspirin", "minor")
-    assert exc.value.status_code == 422
-
-    updated = await update_drug_interaction(row.id, DrugInteractionUpdate(is_active=False), session=s,
-                                            current_user=PHARMACIST)
-    assert updated.is_active is False
-    assert await list_drug_interactions(include_inactive=False, session=s, _=DOCTOR) == []
-    audit = (await s.execute(select(AuditLog.action).where(AuditLog.resource_type == "drug_interaction"))).scalars().all()
-    assert sorted(audit) == ["CREATE", "UPDATE"]
-
-    # Doctors read the table; only pharmacists and hospital admins change it.
-    from app.api.v1 import drug_interactions as api
-    from app.api.v1.router import api_router
-    routes = {(r.path, tuple(sorted(r.methods))): r for r in api_router.routes if r.path.startswith("/drug-interactions")}
-    assert set(routes) == {("/drug-interactions", ("GET",)), ("/drug-interactions", ("POST",)),
-                           ("/drug-interactions/{interaction_id}", ("PATCH",))}
-    check = require_role("pharmacist", "hospital_admin")
-    with pytest.raises(HTTPException) as exc:
-        await check(DOCTOR)
-    assert exc.value.status_code == 403
-    assert api._EDITORS == ("pharmacist", "hospital_admin")
-
-
 def test_migration_is_reversible():
     schema = f"a26m_{uuid.uuid4().hex[:8]}"
     _run(_register(schema))
@@ -278,10 +202,10 @@ def test_migration_is_reversible():
         _alembic(schema, "upgrade", "head")
         assert [r["column_name"] for r in _run(_fetch(schema, cols, s=schema))] == [
             "safety_override_reason", "safety_warnings"]
-        assert _run(_fetch(schema, "SELECT to_regclass('drug_interactions') IS NOT NULL AS t")) == [{"t": True}]
+        # drug-drug interactions wait for a data source (decision 14 Dec): no interaction table
+        assert _run(_fetch(schema, "SELECT to_regclass('drug_interactions') AS t")) == [{"t": None}]
         _alembic(schema, "downgrade", "0115")
         assert _run(_fetch(schema, cols, s=schema)) == []
-        assert _run(_fetch(schema, "SELECT to_regclass('drug_interactions') AS t")) == [{"t": None}]
         _alembic(schema, "upgrade", "head")
     finally:
         _run(_drop(schema))
