@@ -13,7 +13,6 @@ from app.models.tenant.pharmacy_queue import PharmacyQueue
 from app.models.tenant.cashier_shift import CashierShift
 from app.models.tenant.patient_allergy import HospitalSetting, PatientAllergy
 from app.models.tenant.referral import Referral
-from app.models.tenant.drug_interaction import DrugInteraction
 from app.models.tenant.invoice import (
     BillingApprovalRequest,
     CreditNote,
@@ -99,7 +98,6 @@ __all__ = [
     "InvoiceLine",
     "CashierShift",
     "PatientAllergy",
-    "DrugInteraction",
     "HospitalSetting",
     "Referral",
     "BillingApprovalRequest",
