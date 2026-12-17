@@ -1,6 +1,6 @@
 import uuid
 from datetime import datetime
-from typing import List, Literal, Optional
+from typing import Any, Dict, List, Literal, Optional
 
 from pydantic import BaseModel
 
@@ -35,6 +35,8 @@ class VisitRead(BaseModel):
     priority: Optional[str] = None      # emergency | senior_citizen | normal
     token_no: Optional[int] = None      # today's queue token number
     has_lab_order: Optional[bool] = None  # True if a LabOrder exists for this visit
+    # A-49: advisory abnormal-vitals flags from this visit's recorded vitals (empty when none)
+    vital_flags: List[Dict[str, Any]] = []
     # A-17: banner data (GET /visits/{id}); a free follow-up names the paid visit it followed
     follow_up_of_visit_id: Optional[uuid.UUID] = None
     allergies: Optional[List[AllergyRead]] = None

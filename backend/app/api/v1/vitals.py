@@ -15,7 +15,9 @@ from app.db.engine import get_session
 from app.models.tenant.patient import Patient
 from app.models.tenant.visit import Visit, VisitStatus
 from app.models.tenant.vitals import Vitals
-from app.schemas.vitals import VitalsCreate, VitalsRead
+from app.schemas.vitals import VitalFlagRanges, VitalsCreate, VitalsRead
+from app.services import hospital_settings, vital_flags
+from app.services.outbox import EventType, emit_event
 from app.services.audit_service import get_audit_request_context, record_audit
 from app.services.visit_workflow import VisitTransitionSource, VisitWorkflowService
 from app.websocket.manager import ws_manager
@@ -36,6 +38,31 @@ _VITALS_FIELDS = (
     "allergies", "known_no_allergies", "general_condition", "level_of_consciousness",
     "nurse_notes",
 )
+
+
+@router.get("/flag-ranges", response_model=VitalFlagRanges)
+async def get_flag_ranges(session: AsyncSession = Depends(get_session),
+                          _: dict = Depends(require_role("nurse", "doctor", "hospital_admin"))):
+    """A-49: the hospital's abnormal-vitals ranges (defaults with its overrides applied)."""
+    return {"ranges": await vital_flags.get_ranges(session)}
+
+
+@router.put("/flag-ranges", response_model=VitalFlagRanges)
+async def set_flag_ranges(payload: VitalFlagRanges, session: AsyncSession = Depends(get_session),
+                          current_user: dict = Depends(require_role("hospital_admin"))):
+    """A-49: replace the hospital's overrides; a vital left out goes back to the default, null turns a bound off."""
+    try:
+        overrides = vital_flags.validate_overrides(
+            {field: bounds.model_dump(exclude_unset=True) for field, bounds in payload.ranges.items()})
+    except vital_flags.RangeError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+    old = await hospital_settings.get_setting(session, vital_flags.SETTING_KEY)
+    await hospital_settings.set_setting(session, vital_flags.SETTING_KEY, overrides,
+                                        updated_by=uuid.UUID(current_user["sub"]))
+    record_audit(session, current_user=current_user, action="UPDATE", resource_type="vital_flag_ranges",
+                 resource_id=vital_flags.SETTING_KEY, old_value=old, new_value=overrides)
+    await session.commit()
+    return {"ranges": vital_flags.merge(overrides)}
 
 
 @router.post("", response_model=VitalsRead, status_code=status.HTTP_201_CREATED)
@@ -133,6 +160,15 @@ async def record_vitals(
         except ValueError as exc:
             raise HTTPException(status_code=400, detail=str(exc)) from exc
 
+    # A-49: advisory flags; completing vitals with any flag tells the doctor's side (outbox + real-time below).
+    flags = vital_flags.compute_flags(payload, await vital_flags.get_ranges(session))
+    if payload.status == "completed" and flags:
+        emit_event(session, EventType.VITALS_CRITICAL, ("visit", visit.id), {
+            "visit_id": str(visit.id), "doctor_id": str(visit.doctor_id) if visit.doctor_id else None,
+            "department_id": str(visit.department_id) if visit.department_id else None,
+            "flags": [{k: f[k] for k in ("field", "value", "direction", "limit")} for f in flags],
+        })
+
     try:
         await session.flush()  # populate vitals.id for new rows before audit/commit
         record_audit(
@@ -171,9 +207,18 @@ async def record_vitals(
         "patient_id": str(visit.patient_id),
         "status": visit.status,
         "vitals_status": vitals.status,
+        "vital_flags": flags,
     })
+    if payload.status == "completed" and flags:
+        await ws_manager.broadcast(tenant, "visit:update", {
+            "event": "critical_vitals",
+            "visit_id": str(visit.id),
+            "doctor_id": str(visit.doctor_id) if visit.doctor_id else None,
+            "department_id": str(visit.department_id) if visit.department_id else None,
+            "vital_flags": flags,
+        })
 
-    return vitals
+    return VitalsRead.model_validate(vitals).model_copy(update={"flags": flags})
 
 
 @router.get("/{visit_id}", response_model=VitalsRead)
@@ -188,4 +233,5 @@ async def get_vitals(
     vitals = result.scalar_one_or_none()
     if not vitals:
         raise HTTPException(status_code=404, detail="Vitals not found for this visit")
-    return vitals
+    flags = vital_flags.compute_flags(vitals, await vital_flags.get_ranges(session))
+    return VitalsRead.model_validate(vitals).model_copy(update={"flags": flags})

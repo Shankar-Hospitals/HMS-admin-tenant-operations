@@ -24,7 +24,7 @@ from app.models.tenant.queue_token import QueueToken
 from app.models.tenant.visit import Visit, VisitStatus
 from app.schemas.visit import VisitCreate, VisitDispatch, VisitRead, VisitStatusUpdate
 from app.schemas.tat import VisitTATRead
-from app.services import patient_allergies, tariff
+from app.services import patient_allergies, tariff, vital_flags
 from app.schemas.patient_allergy import AllergyRead
 from app.services.tat import build_visit_tat
 from app.services.visit_workflow import VisitTransitionSource, VisitWorkflowService
@@ -211,9 +211,12 @@ async def list_visits(
         )).scalars().all()
         lab_visit_ids = set(lab_rows)
 
+    flags_by_visit = await vital_flags.flags_for_visits(session, [v.id for v in rows])   # A-49
+
     items = []
     for v in rows:
         item = VisitRead.model_validate(v)
+        item.vital_flags = flags_by_visit.get(v.id, [])
         patient = await session.get(Patient, v.patient_id)
         doctor = await session.get(Doctor, v.doctor_id) if v.doctor_id else None
         dept = await session.get(Department, v.department_id) if v.department_id else None
@@ -254,6 +257,7 @@ async def get_visit(
     banner = await patient_allergies.banner(session, visit.patient_id, visit)  # A-17
     result.allergies = [AllergyRead.model_validate(a) for a in banner["allergies"]]
     result.known_no_allergies = banner["known_no_allergies"]
+    result.vital_flags = (await vital_flags.flags_for_visits(session, [visit.id])).get(visit.id, [])   # A-49
     return result
 
 

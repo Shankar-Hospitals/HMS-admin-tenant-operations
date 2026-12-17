@@ -174,6 +174,19 @@ describe('ConsultationPage — PF-1 completion workflow', () => {
   })
 })
 
+describe('ConsultationPage — A-49 abnormal vitals', () => {
+  it('marks the patient in the doctor queue and in the consultation header', async () => {
+    const flag = { field: 'spo2', label: 'SpO2', value: 88, unit: '%', direction: 'low' as const, limit: 92, text: 'SpO2 88 %, below 92' }
+    mockedVisitService.list.mockImplementation(({ status }: { status?: string } = {}) =>
+      Promise.resolve(status === 'vitals_done' ? [{ ...visit, vital_flags: [flag] } as unknown as Visit] : []))
+    mockedVitalsService.get.mockResolvedValue({ id: 'vt1', visit_id: 'visit-1', recorded_at: '2026-12-14T08:00:00Z', flags: [flag] } as never)
+    renderPage()
+    expect(await screen.findByRole('img', { name: 'Abnormal vitals: SpO2 88 %, below 92' })).toBeInTheDocument()
+    fireEvent.click(screen.getByRole('button', { name: /call in/i }))
+    expect(await screen.findByRole('alert', { name: 'Abnormal vitals' })).toHaveTextContent('SpO2 88 % (below 92)')
+  })
+})
+
 describe('ConsultationPage — resuming a saved consultation', () => {
   it('keeps the form locked until the saved consultation has loaded', async () => {
     const savedVisit = { ...visit, id: 'visit-5', status: 'IN_CONSULTATION', patient_name: 'Meena Saved' }

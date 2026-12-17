@@ -8,7 +8,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import ClinicalDocumentSettingsCard from './ClinicalDocumentSettingsCard'
 import PrivacyNoticeCard from './PrivacyNoticeCard'
 import CertificateTemplatesCard from './CertificateTemplatesCard'
-import PrescriptionLanguageCard from './PrescriptionLanguageCard'
+import VitalFlagRangesCard from './VitalFlagRangesCard'
 import UhidSettingsCard from './UhidSettingsCard'
 import { Check, Palette, UploadCloud } from 'lucide-react'
 import { tenantService } from '@/services/tenantService'
@@ -176,7 +176,7 @@ export default function BrandingPage() {
       <ClinicalDocumentSettingsCard />
       <PrivacyNoticeCard />
       <CertificateTemplatesCard />
-      <PrescriptionLanguageCard />
+      <VitalFlagRangesCard />
       <UhidSettingsCard />
 
       {toast && (

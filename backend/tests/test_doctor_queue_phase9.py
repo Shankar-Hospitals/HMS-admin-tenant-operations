@@ -24,6 +24,8 @@ from app.models.tenant.department import Department
 from app.models.tenant.doctor import Doctor
 from app.models.tenant.lab_order import LabOrder
 from app.models.tenant.patient import Patient
+from app.models.tenant.patient_allergy import HospitalSetting
+from app.models.tenant.vitals import Vitals
 from app.models.tenant.tariff import RatePlan, Service, ServicePrice  # A-13
 from app.models.tenant.queue_token import QueueToken
 from app.models.tenant.visit import Visit, VisitStatus
@@ -31,6 +33,7 @@ from app.models.tenant.visit import Visit, VisitStatus
 CURRENT_USER = {"sub": str(uuid.uuid4()), "tenant_schema": "test_tenant", "role": "doctor"}
 
 _TABLES = [
+    HospitalSetting.__table__, Vitals.__table__,  # A-49: flags on the doctor queue
     RatePlan.__table__, Service.__table__, ServicePrice.__table__, Patient.__table__,
     Department.__table__,
     Doctor.__table__,

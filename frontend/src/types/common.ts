@@ -119,6 +119,17 @@ export interface Department {
   is_active: boolean
 }
 
+/** A-49: an advisory abnormal-vitals flag computed by the server from the hospital's ranges. */
+export interface VitalFlag {
+  field: string
+  label: string
+  value: number
+  unit: string
+  direction: 'low' | 'high'
+  limit: number
+  text: string
+}
+
 export interface QueueToken {
   id: UUID
   patient_id: UUID
@@ -143,6 +154,7 @@ export interface QueueToken {
   patient_phone?: string
   department_name?: string
   doctor_name?: string
+  vital_flags?: VitalFlag[]
 }
 
 export interface QueueStageSummary {
@@ -176,6 +188,7 @@ export interface Visit {
   priority?: 'emergency' | 'senior_citizen' | 'normal'
   token_no?: number
   has_lab_order?: boolean
+  vital_flags?: VitalFlag[]
 }
 
 export interface Vitals {
@@ -200,6 +213,7 @@ export interface Vitals {
   nurse_notes?: string
   status?: 'draft' | 'completed'
   recorded_at: string
+  flags?: VitalFlag[]
 }
 
 export interface MedicineItem {
