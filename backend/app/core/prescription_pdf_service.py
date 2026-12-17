@@ -4,54 +4,6 @@ Persistence/versioning is handled generically by `app.services.document_service`
 """
 import io
 from datetime import timezone
-from pathlib import Path
-from xml.sax.saxutils import escape
-
-FONT_DIR = Path(__file__).resolve().parent.parent / "assets" / "fonts"
-
-
-def _language_font(language: str) -> str | None:
-    """A-51: register (once) and return the font for ``language``; None when it is not available."""
-    from reportlab.pdfbase import pdfmetrics
-    from reportlab.pdfbase.ttfonts import TTFont
-
-    from app.services.translations import SUPPORTED_LANGUAGES
-
-    entry = SUPPORTED_LANGUAGES.get(language)
-    if entry is None:
-        return None
-    name = f"HMS-{language}"
-    if name not in pdfmetrics.getRegisteredFontNames():
-        path = FONT_DIR / entry[2]
-        if not path.exists():
-            return None
-        pdfmetrics.registerFont(TTFont(name, str(path)))
-    return name
-
-
-def mixed_script_markup(text: str, font: str, fallback: str = "Helvetica") -> str:
-    """A-51: paragraph markup for ``text`` in the language font, with characters that font lacks (Latin
-    letters in an untranslated medicine name, punctuation) switched to ``fallback``."""
-    from reportlab.pdfbase import pdfmetrics
-
-    covered = pdfmetrics.getFont(font).face.charToGlyph
-    runs: list[tuple[bool, str]] = []
-    for ch in text:
-        own = ord(ch) in covered or ch.isspace()
-        if runs and runs[-1][0] == own:
-            runs[-1] = (own, runs[-1][1] + ch)
-        else:
-            runs.append((own, ch))
-    return "".join(escape(chunk) if own else f'<font name="{fallback}">{escape(chunk)}</font>'
-                   for own, chunk in runs)
-
-
-def translated_line(english_name: str, entry: dict) -> str | None:
-    """A-51: one medicine's instructions in the second language, or None when nothing is translated."""
-    parts = [entry.get(k) for k in ("frequency", "timing", "route", "duration") if entry.get(k)]
-    if not parts:
-        return None
-    return f"{entry.get('medicine') or english_name}: " + " · ".join(parts)
 
 
 def registration_line(number: str | None, council: str | None) -> str | None:
@@ -97,8 +49,9 @@ def canonical_prescription_snapshot(prescription: dict) -> dict:
     # snapshots taken from A-17 on, so earlier snapshots keep their checksum.
     if prescription.get("clinical") is not None:
         snapshot["clinical"] = prescription["clinical"]
-    # A-51: instructions in the patient's language. Only when the patient reads the hospital's second language,
-    # so English snapshots keep their checksum.
+    # A-51: the patient's-language wording captured at completion. Only present when the patient reads the
+    # hospital's second language, so English snapshots keep their checksum. The PDF does not print it yet
+    # (decision 17 Dec: English-only PDF on the current reportlab; Kannada needs text shaping).
     if prescription.get("translation"):
         snapshot["translation"] = prescription["translation"]
     return snapshot
@@ -204,21 +157,16 @@ def build_prescription_pdf(snapshot: dict) -> bytes:
     clinical = snapshot.get("clinical") or {}
     story.extend(_clinical_story(clinical, styles, Paragraph, Spacer))
 
-    # A-51: a second-language line under each medicine when the snapshot carries a translation.
-    translation = snapshot.get("translation") or {}
-    font = _language_font(translation["language"]) if translation.get("language") else None
-    local = styles["Normal"].clone("second_language", fontName=font, fontSize=10, leading=14, shaping=1) if font else None
-    translated = translation.get("medicines") or []
-
     rows = [["Medicine", "Dose", "Frequency", "Duration"]]
-    spans = []
-    for index, m in enumerate(rx.get("medicines") or []):
-        name = str(m.get("medicine") or m.get("name_snapshot") or "")
-        rows.append([name, str(m.get("dose") or "-"), str(m.get("frequency") or "-"), str(m.get("duration") or "-")])
-        line = translated_line(name, translated[index]) if local and index < len(translated) else None
-        if line:
-            rows.append([Paragraph(mixed_script_markup(line, font), local), "", "", ""])
-            spans.append(("SPAN", (0, len(rows) - 1), (-1, len(rows) - 1)))
+    for m in rx.get("medicines") or []:
+        rows.append(
+            [
+                str(m.get("medicine") or m.get("name_snapshot") or ""),
+                str(m.get("dose") or "-"),
+                str(m.get("frequency") or "-"),
+                str(m.get("duration") or "-"),
+            ]
+        )
 
     table = Table(rows, colWidths=[70 * mm, 35 * mm, 35 * mm, 30 * mm])
     table.setStyle(
@@ -227,12 +175,9 @@ def build_prescription_pdf(snapshot: dict) -> bytes:
                 ("BACKGROUND", (0, 0), (-1, 0), colors.HexColor("#1f2937")),
                 ("TEXTCOLOR", (0, 0), (-1, 0), colors.white),
                 ("GRID", (0, 0), (-1, -1), 0.25, colors.HexColor("#d1d5db")),
-                *spans,
             ]
         )
     )
-    if local and translation.get("heading") and spans:
-        story.append(Paragraph(mixed_script_markup(translation["heading"], font), local))
     story.append(table)
 
     if rx.get("instructions"):

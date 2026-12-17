@@ -263,9 +263,10 @@ Endpoints:
   (OD, BD, TID, QID, SOS, QHS, Q4H, Q6H, Q8H and the M-A-E-N slots m, a, e, n), `timing` (before/after/with food),
   `route`, `label` (day(s), week(s), month(s), heading) and `medicine` (the name as prescribed).
 - **PDF:** when consultation completion snapshots the prescription and the patient's language is the hospital's
-  second language, the snapshot gets a `translation` section; the PDF prints a line under each medicine in that
-  language (Noto Sans Kannada, shaped text) with whatever is translated. Missing translations print English only;
-  English patients' snapshots are unchanged. Requires `reportlab>=4.4` and `uharfbuzz`.
+  second language, the snapshot gets a `translation` section with whatever wording is translated (missing parts
+  are `null`; English patients' snapshots are unchanged). **The PDF still prints English only** (decision 17 Dec:
+  stay on reportlab 4.2.5, which cannot shape Kannada text). Printing the line needs reportlab ≥ 4.4 with
+  `uharfbuzz` and a Kannada font; that is a separate follow-up.
 
 ## Patient allergies, free follow-ups and the prescription PDF (A-17)
 
