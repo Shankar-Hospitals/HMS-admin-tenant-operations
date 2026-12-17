@@ -78,6 +78,7 @@ export interface Patient {
   emergency_contact_name?: string
   emergency_contact_phone?: string
   emergency_contact_relation?: string
+  preferred_language?: string | null   // A-51: e.g. "kn"; null = English
   is_active: boolean
 }
 

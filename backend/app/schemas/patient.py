@@ -19,6 +19,13 @@ def _aadhaar(value: Optional[str]) -> Optional[str]:
     return digits
 
 
+def _language(value: Optional[str]) -> Optional[str]:
+    """A-51: a supported language code, or None for English."""
+    from app.services.translations import normalise_language
+
+    return normalise_language(value)
+
+
 class PatientCreate(BaseModel):
     first_name: str
     last_name: str
@@ -37,6 +44,7 @@ class PatientCreate(BaseModel):
     emergency_contact_phone: Optional[str] = None
     emergency_contact_relation: Optional[str] = None
     rate_plan_id: Optional[uuid.UUID] = None  # A-13: tariff plan (None = general/default plan)
+    preferred_language: Optional[str] = None  # A-51: "kn" etc.; None/"en" = English
     # Set true to proceed after a duplicate warning has been shown to the user.
     override_duplicate: bool = False
     # A-48: the patient's answers to the privacy notice shown at registration (recorded with the patient)
@@ -46,6 +54,11 @@ class PatientCreate(BaseModel):
     @classmethod
     def _check_aadhaar(cls, value: Optional[str]) -> Optional[str]:
         return _aadhaar(value)
+
+    @field_validator("preferred_language")
+    @classmethod
+    def _check_language(cls, value: Optional[str]) -> Optional[str]:
+        return _language(value)
 
 
 class PatientRead(BaseModel):
@@ -70,6 +83,7 @@ class PatientRead(BaseModel):
     emergency_contact_phone: Optional[str] = None
     emergency_contact_relation: Optional[str] = None
     rate_plan_id: Optional[uuid.UUID] = None  # A-13: tariff plan (None = general/default plan)
+    preferred_language: Optional[str] = None  # A-51
     is_active: bool
 
     model_config = {"from_attributes": True}
@@ -93,11 +107,17 @@ class PatientUpdate(BaseModel):
     emergency_contact_phone: Optional[str] = None
     emergency_contact_relation: Optional[str] = None
     rate_plan_id: Optional[uuid.UUID] = None  # A-13: tariff plan (None = general/default plan)
+    preferred_language: Optional[str] = None  # A-51: "kn" etc.; None/"" /"en" = English
 
     @field_validator("aadhar_number")
     @classmethod
     def _check_aadhaar(cls, value: Optional[str]) -> Optional[str]:
         return _aadhaar(value)
+
+    @field_validator("preferred_language")
+    @classmethod
+    def _check_language(cls, value: Optional[str]) -> Optional[str]:
+        return _language(value)
 
 
 class PatientDuplicateCandidate(BaseModel):

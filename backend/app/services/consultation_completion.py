@@ -18,6 +18,7 @@ from app.models.tenant.queue_token import QueueToken
 from app.models.tenant.visit import Visit, VisitStatus
 from app.core.prescription_pdf_service import canonical_prescription_snapshot
 from app.services.prescription_clinical import clinical_sections
+from app.services.translations import translation_section
 from app.services.referrals import mark_seen as mark_referral_seen
 from app.services.appointment_lifecycle import complete_linked_appointment
 from app.services.audit_service import record_audit
@@ -26,7 +27,7 @@ from app.services.visit_workflow import VisitTransitionSource, VisitWorkflowServ
 
 
 def _document_snapshot(prescription: Prescription, visit: Visit, patient: Patient | None, doctor: Doctor | None,
-                       clinical: dict | None = None) -> dict:
+                       clinical: dict | None = None, translation: dict | None = None) -> dict:
     medicines = [{
         "medicine": item.medicine,
         "name_snapshot": item.medicine,
@@ -58,7 +59,16 @@ def _document_snapshot(prescription: Prescription, visit: Visit, patient: Patien
         "doctor_registration_council": getattr(doctor, "registration_council", None) if doctor else None,
         "version": prescription.version,
         "clinical": clinical,   # A-17: consultation content for the PDF
+        "translation": translation,   # A-51: instructions in the patient's language
     })
+
+
+async def _translation(session: AsyncSession, prescription: Prescription, patient: Patient | None) -> dict | None:
+    """A-51: the snapshot's second-language section for this patient, or None."""
+    return await translation_section(session, patient, [{
+        "medicine": item.medicine, "frequency": item.frequency, "route": item.route, "duration": item.duration,
+        "timing_relative_to_food": item.timing_relative_to_food,
+    } for item in prescription.items])
 
 
 async def complete_consultation(session: AsyncSession, visit_id: uuid.UUID, current_user: dict, *, now: datetime | None = None) -> tuple[Visit, PatientRoute]:
@@ -105,6 +115,6 @@ async def complete_consultation(session: AsyncSession, visit_id: uuid.UUID, curr
         if not existing_request:
             patient = await session.get(Patient, visit.patient_id)
             doctor = await session.get(Doctor, prescription.doctor_id) if prescription.doctor_id else None
-            session.add(PrescriptionDocumentRequest(id=uuid.uuid4(), prescription_id=prescription.id, visit_id=visit.id, snapshot_json=_document_snapshot(prescription, visit, patient, doctor, await clinical_sections(session, visit)), status="PENDING_GENERATION"))
+            session.add(PrescriptionDocumentRequest(id=uuid.uuid4(), prescription_id=prescription.id, visit_id=visit.id, snapshot_json=_document_snapshot(prescription, visit, patient, doctor, await clinical_sections(session, visit), await _translation(session, prescription, patient)), status="PENDING_GENERATION"))
     record_audit(session, current_user=current_user, action="UPDATE", resource_type="consultation_completion", resource_id=consultation.id, patient_id=visit.patient_id, visit_id=visit.id, new_value={"visit_status": visit.status, "route_id": str(route.id)})
     return visit, route
