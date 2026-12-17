@@ -28,9 +28,13 @@ def _err(exc: cash_shifts.ShiftError) -> HTTPException:
 
 async def _read(session: AsyncSession, shift: CashierShift) -> dict:
     collected = await cash_shifts.system_totals(session, shift.id)
-    return {**CashierShiftRead.model_validate(shift).model_dump(exclude={"collections", "collected_total"}),
+    refunded = await cash_shifts.refund_totals(session, shift.id)
+    return {**CashierShiftRead.model_validate(shift).model_dump(
+                exclude={"collections", "collected_total", "refunds", "refunded_total"}),
             "collections": cash_shifts.money_map(collected),
-            "collected_total": sum(collected.values(), cash_shifts.ZERO)}
+            "collected_total": sum(collected.values(), cash_shifts.ZERO),
+            "refunds": cash_shifts.money_map(refunded),
+            "refunded_total": sum(refunded.values(), cash_shifts.ZERO)}
 
 
 @router.post("/open", response_model=CashierShiftRead, status_code=status.HTTP_201_CREATED)

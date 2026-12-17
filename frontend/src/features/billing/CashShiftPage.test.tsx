@@ -45,4 +45,12 @@ describe('CashShiftPage (A-16)', () => {
     await waitFor(() => expect(service.close).toHaveBeenCalledWith('shift-1', { cash: '1650' }, undefined))
     expect(await screen.findByRole('alert')).toHaveTextContent('remarks are required')
   })
+
+  it('shows refunds handed back during the shift against their mode (A-50)', async () => {
+    service.current.mockResolvedValue({ ...shift, refunds: { cash: '300.00' }, refunded_total: '300.00' })
+    renderPage()
+    const row = (await screen.findByText(/₹1200.00 \+ float/)).closest('tr')!
+    expect(row).toHaveTextContent('− ₹300.00')
+    expect(screen.getByLabelText('Counted upi').closest('tr')).toHaveTextContent('—')
+  })
 })

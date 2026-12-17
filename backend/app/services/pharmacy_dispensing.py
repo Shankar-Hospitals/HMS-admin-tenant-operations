@@ -11,7 +11,8 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.core.config import settings
 from app.models.tenant.inventory_batch import InventoryBatch
 from app.services.stock_ledger_service import assert_inventory_batch_not_frozen
-from app.models.tenant.invoice import Invoice, Refund
+from app.models.tenant.invoice import Invoice
+from app.services.billing_controls import issue_credit_note, refund_channel
 from app.models.tenant.pharmacy_dispense import PharmacyDispense, PharmacyDispenseAllocation, PharmacyDispenseItem, PharmacyStockReservation
 from app.models.tenant.stock_transaction import StockTransaction
 from app.models.tenant.pharmacy_location import PharmacyLocation
@@ -463,7 +464,11 @@ async def release_dispense_reservations(
     facility_id: uuid.UUID,
     released_by: uuid.UUID | None = None,
     reason: str = "Pharmacy billing cancelled",
+    current_user: dict | None = None,
+    refund_shift=None,
 ) -> PharmacyDispense:
+    """Cancel a dispense that has not left the shelf. A paid bill is refunded through a credit note (A-50);
+    ``refund_shift`` is the refunder's open cash shift when the money is handed back at the counter."""
     dispense = await session.scalar(select(PharmacyDispense).where(
         PharmacyDispense.id == dispense_id,
         PharmacyDispense.tenant_id == tenant_id,
@@ -478,21 +483,15 @@ async def release_dispense_reservations(
 
     invoice = None
     if dispense.invoice_id is not None:
-        invoice = await session.get(Invoice, dispense.invoice_id)
+        invoice = await session.scalar(select(Invoice).where(Invoice.id == dispense.invoice_id).with_for_update())
     if invoice is not None and invoice.status == "paid" and dispense.billing_status == "AUTHORIZED":
-        invoice.status = "refunded"
-        invoice.paid_amount = 0.0
-        if not invoice.receipt_number:
-            invoice.receipt_number = f"REF-{datetime.now(timezone.utc):%Y%m%d}-{str(invoice.id)[:8].upper()}"
-        existing_refund = await session.scalar(select(Refund).where(Refund.invoice_id == invoice.id))
-        if existing_refund is None:
-            session.add(Refund(
-                id=uuid.uuid4(),
-                invoice_id=invoice.id,
-                amount=float(invoice.total),
-                reason=reason,
-                refunded_at=datetime.now(timezone.utc),
-            ))
+        # A-50: the money goes back through a credit note (GST reversed per line) and a refund stamped with the
+        # refunder's cash shift when it is handed back at the counter.
+
+        channel = await refund_channel(session, invoice)
+        refunder = current_user or {"sub": str(released_by)}
+        await issue_credit_note(session, invoice, refunder, reason=reason,  # BillingControlError is a ValueError
+                                payment_method=channel.payment_method, shift=refund_shift)
 
     reservations = (await session.execute(select(PharmacyStockReservation).where(
         PharmacyStockReservation.dispense_id == dispense.id,

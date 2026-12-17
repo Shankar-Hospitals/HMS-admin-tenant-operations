@@ -2,7 +2,10 @@
 
 Built from what actually left the shelf: OPD dispense allocations that were consumed (stock
 transaction written) and fully dispensed retail sales. Only products whose ``schedule_category``
-normalises to H, H1 or X are included. ``schedule_category`` is free text in the product master
+normalises to H, H1 or X are included.
+
+A-50: returns are shown too, with a negative quantity: OPD patient returns once accepted back into stock (source
+``OPD_RETURN``, the original prescriber, the return reference) and counter-sale returns (``RETAIL_RETURN``). ``schedule_category`` is free text in the product master
 ("SCHEDULE_H", "Schedule H1", "H-1", "X" ...), so it is normalised in SQL rather than matched
 exactly.
 """
@@ -33,6 +36,11 @@ from app.models.tenant.pharmacy_retail_sale import (
     PharmacyRetailSaleItem,
 )
 from app.models.tenant.prescription import Prescription
+from app.models.tenant.pharmacy_retail_sale import PharmacyRetailReturn, PharmacyRetailReturnAllocation
+from app.models.tenant.returns import PatientReturn, PatientReturnBatchAllocation, PatientReturnItem
+
+# Patient returns whose medicine came back into the pharmacy's stock.
+ACCEPTED_RETURN_STATUSES = ("ACCEPTED", "REFUND_PENDING", "REFUNDED", "RESTOCKED")
 
 SCHEDULES = ("H", "H1", "X")
 
@@ -130,15 +138,82 @@ async def register_rows(
             code.in_(wanted),
         )
     )
+    # A-50: OPD patient returns accepted back into stock (only the items accepted as restockable).
+    opd_returns = (
+        select(
+            PatientReturn.accepted_at, code, PatientReturn.reference_key,
+            Patient.first_name, Patient.last_name, Patient.uhid, Doctor.full_name, Doctor.registration_number,
+            MedicineProduct.brand_name, MedicineProduct.code, MedicineProduct.strength,
+            PharmacyDispenseItem.prescribed_name_snapshot,
+            InventoryBatch.batch_number, InventoryBatch.expiry_date,
+            PatientReturnBatchAllocation.returned_quantity,
+        )
+        .select_from(PatientReturnBatchAllocation)
+        .join(PatientReturnItem, PatientReturnItem.id == PatientReturnBatchAllocation.patient_return_item_id)
+        .join(PatientReturn, PatientReturn.id == PatientReturnItem.return_id)
+        .join(PharmacyDispenseAllocation,
+              PharmacyDispenseAllocation.id == PatientReturnBatchAllocation.dispense_allocation_id)
+        .join(PharmacyDispenseItem, PharmacyDispenseItem.id == PharmacyDispenseAllocation.dispense_item_id)
+        .join(PharmacyDispense, PharmacyDispense.id == PharmacyDispenseItem.dispense_id)
+        .join(MedicineProduct, MedicineProduct.id == product_id)
+        .join(InventoryBatch, InventoryBatch.id == PatientReturnBatchAllocation.inventory_batch_id)
+        .join(Patient, Patient.id == PatientReturn.patient_id)
+        .join(Prescription, Prescription.id == PharmacyDispense.prescription_id)
+        .outerjoin(Doctor, Doctor.id == Prescription.doctor_id)
+        .where(
+            PatientReturn.tenant_id == tenant_id,
+            PatientReturn.facility_id == facility_id,
+            PatientReturn.status.in_(ACCEPTED_RETURN_STATUSES),
+            PatientReturnItem.status == "ACCEPTED",
+            PatientReturn.accepted_at >= start,
+            PatientReturn.accepted_at < end,
+            code.in_(wanted),
+        )
+    )
+    # A-50: counter-sale returns.
+    retail_returns = (
+        select(
+            PharmacyRetailReturn.processed_at, code, PharmacyRetailReturn.return_number,
+            PharmacyRetailSale.patient_name, Patient.first_name, Patient.last_name, Patient.uhid,
+            PharmacyRetailSale.customer_reference,
+            PharmacyRetailSale.prescriber_name, PharmacyRetailSale.prescriber_registration_number,
+            MedicineProduct.brand_name, MedicineProduct.code, MedicineProduct.strength,
+            PharmacyRetailSaleItem.medicine_name_snapshot,
+            InventoryBatch.batch_number, InventoryBatch.expiry_date,
+            PharmacyRetailReturnAllocation.quantity,
+        )
+        .select_from(PharmacyRetailReturnAllocation)
+        .join(PharmacyRetailReturn, PharmacyRetailReturn.id == PharmacyRetailReturnAllocation.return_id)
+        .join(PharmacyRetailSaleAllocation,
+              PharmacyRetailSaleAllocation.id == PharmacyRetailReturnAllocation.sale_allocation_id)
+        .join(PharmacyRetailSaleItem, PharmacyRetailSaleItem.id == PharmacyRetailSaleAllocation.sale_item_id)
+        .join(PharmacyRetailSale, PharmacyRetailSale.id == PharmacyRetailSaleItem.sale_id)
+        .join(MedicineProduct, MedicineProduct.id == PharmacyRetailSaleItem.medicine_product_id)
+        .join(InventoryBatch, InventoryBatch.id == PharmacyRetailReturnAllocation.inventory_batch_id)
+        .outerjoin(Patient, Patient.id == PharmacyRetailSale.patient_id)
+        .where(
+            PharmacyRetailReturn.tenant_id == tenant_id,
+            PharmacyRetailReturn.facility_id == facility_id,
+            PharmacyRetailReturn.processed_at >= start,
+            PharmacyRetailReturn.processed_at < end,
+            code.in_(wanted),
+        )
+    )
     if pharmacy_location_id:
         opd = opd.where(PharmacyDispense.pharmacy_location_id == pharmacy_location_id)
         retail = retail.where(PharmacyRetailSale.pharmacy_location_id == pharmacy_location_id)
+        opd_returns = opd_returns.where(PatientReturn.pharmacy_location_id == pharmacy_location_id)
+        retail_returns = retail_returns.where(PharmacyRetailReturn.pharmacy_location_id == pharmacy_location_id)
     if medicine_id:
         opd = opd.where(product_id == medicine_id)
         retail = retail.where(PharmacyRetailSaleItem.medicine_product_id == medicine_id)
+        opd_returns = opd_returns.where(product_id == medicine_id)
+        retail_returns = retail_returns.where(PharmacyRetailSaleItem.medicine_product_id == medicine_id)
     if batch_number:
         opd = opd.where(InventoryBatch.batch_number == batch_number)
         retail = retail.where(InventoryBatch.batch_number == batch_number)
+        opd_returns = opd_returns.where(InventoryBatch.batch_number == batch_number)
+        retail_returns = retail_returns.where(InventoryBatch.batch_number == batch_number)
 
     rows: list[dict[str, Any]] = []
     for (at, sched, dispense_id, first, last, uhid, doctor, doctor_reg, brand, code_, strength, snapshot,
@@ -160,6 +235,25 @@ async def register_rows(
             "prescriber_name": prescriber or "", "prescriber_registration_number": prescriber_reg or "",
             "product_name": brand or snapshot or code_, "strength": strength or "",
             "batch_number": batch, "expiry_date": expiry, "quantity": Decimal(qty),
+        })
+    for (at, sched, reference, first, last, uhid, doctor, doctor_reg, brand, code_, strength, snapshot,
+         batch, expiry, qty) in (await session.execute(opd_returns)).all():
+        rows.append({
+            "dispensed_at": at.astimezone(zone), "schedule": sched, "source": "OPD_RETURN",
+            "reference": reference, "patient_name": _name(first, last), "patient_uhid": uhid,
+            "prescriber_name": doctor or "", "prescriber_registration_number": doctor_reg or "",
+            "product_name": brand or snapshot or code_, "strength": strength or "",
+            "batch_number": batch, "expiry_date": expiry, "quantity": -Decimal(qty),
+        })
+    for (at, sched, return_number, sale_patient, first, last, uhid, customer_ref, prescriber, prescriber_reg,
+         brand, code_, strength, snapshot, batch, expiry, qty) in (await session.execute(retail_returns)).all():
+        rows.append({
+            "dispensed_at": at.astimezone(zone), "schedule": sched, "source": "RETAIL_RETURN",
+            "reference": return_number, "patient_name": sale_patient or _name(first, last),
+            "patient_uhid": uhid or customer_ref,
+            "prescriber_name": prescriber or "", "prescriber_registration_number": prescriber_reg or "",
+            "product_name": brand or snapshot or code_, "strength": strength or "",
+            "batch_number": batch, "expiry_date": expiry, "quantity": -Decimal(qty),
         })
     rows.sort(key=lambda row: (row["dispensed_at"], row["source"], row["reference"], row["batch_number"]))
     return rows
@@ -183,7 +277,7 @@ def build_register_pdf(rows: list[dict[str, Any]], *, title: str, subtitle: str)
     data = [[Paragraph(h, head) for h in headers]]
     for row in rows:
         values = [
-            row["dispensed_at"].strftime("%d-%m-%Y %H:%M"), row["schedule"], row["source"],
+            row["dispensed_at"].strftime("%d-%m-%Y %H:%M"), row["schedule"], row["source"].replace("_", " "),
             row["reference"], row["patient_name"], row["patient_uhid"] or "", row["prescriber_name"],
             row["prescriber_registration_number"], f"{row['product_name']} {row['strength']}".strip(),
             row["batch_number"], row["expiry_date"].strftime("%m-%Y") if row["expiry_date"] else "",

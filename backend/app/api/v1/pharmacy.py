@@ -26,6 +26,7 @@ from app.models.tenant.goods_receipt import GoodsReceipt, GoodsReceiptItem
 from app.models.tenant.hospital_formulary import HospitalFormulary
 from app.models.tenant.invoice import Invoice
 from app.services.invoice_lines import add_lines, pharmacy_line_inputs
+from app.services.billing_controls import refund_channel
 from app.services.cash_shifts import ShiftError, require_open_shift
 from app.services.invoice_payments import PaymentRejected, apply_payment
 from app.models.tenant.patient import Patient
@@ -55,6 +56,7 @@ from app.services.audit_service import record_audit
 from app.services.pharmacy_dispensing import approve_pharmacy_substitution, authorize_pharmacy_billing, confirm_dispense_stock_consumption, confirm_full_internal_fulfillment, confirm_outside_purchase_fulfillment, confirm_partial_internal_fulfillment, create_stock_reservations, prepare_billable_pharmacy_line_items, propose_pharmacy_allocations, release_dispense_reservations, release_stock_reservation, resolve_billable_pharmacy_line_items, start_pharmacy_dispense, validate_billable_dispense_quantities, validate_pharmacy_dispense
 
 logger = logging.getLogger(__name__)
+_PAYMENTS_NOT_CONFIGURED = "Payments not configured: this hospital has no active Razorpay connection."
 
 router = APIRouter(dependencies=[Depends(require_feature("pharmacy"))])
 
@@ -1302,6 +1304,20 @@ async def list_pharmacy_dispense_items(
     ).order_by(PharmacyDispenseItem.created_at))).scalars().all()
 
 
+async def _cancel_refund_shift(session: AsyncSession, dispense_id: uuid.UUID, current_user: dict):
+    """A-50: cancelling a paid dispense hands the money back; at the counter that needs an open cash shift."""
+    row = (await session.execute(select(Invoice, PharmacyDispense.billing_status).join(
+        PharmacyDispense, PharmacyDispense.invoice_id == Invoice.id).where(PharmacyDispense.id == dispense_id))).first()
+    if row is None or row[0].status != "paid" or row[1] != "AUTHORIZED":
+        return None
+    if not (await refund_channel(session, row[0])).at_counter:
+        return None
+    try:
+        return await require_open_shift(session, current_user)
+    except ShiftError as exc:
+        raise HTTPException(status_code=exc.status_code, detail="Open a cash shift before refunding at the counter") from exc
+
+
 @router.post("/dispenses/{dispense_id}/cancel", response_model=PharmacyDispenseRead)
 async def cancel_pharmacy_dispense(
     dispense_id: uuid.UUID,
@@ -1311,6 +1327,7 @@ async def cancel_pharmacy_dispense(
     current_user: dict = Depends(require_permission("PHARMACY_BILLING_CANCEL")),
 ):
     try:
+        refund_shift = await _cancel_refund_shift(session, dispense_id, current_user)
         dispense = await release_dispense_reservations(
             session,
             dispense_id=dispense_id,
@@ -1318,6 +1335,8 @@ async def cancel_pharmacy_dispense(
             facility_id=facility_id,
             released_by=uuid.UUID(str(current_user["sub"])),
             reason=payload.reason,
+            current_user=current_user,
+            refund_shift=refund_shift,
         )
         record_audit(session, current_user=current_user, action="CANCEL", resource_type="pharmacy_dispense", resource_id=dispense.id, patient_id=dispense.patient_id, visit_id=dispense.visit_id, new_value={"status": dispense.status, "reason": payload.reason})
         await session.commit()
@@ -1481,6 +1500,12 @@ async def bill_pharmacy_dispense(
         raise HTTPException(status_code=400, detail="Pharmacy dispense is required before billing")
     if dispense.status not in {"READY_FOR_BILLING", "PARTIALLY_FULFILLED"}:
         raise HTTPException(status_code=400, detail=f"Pharmacy dispense is not ready for billing in status {dispense.status}")
+
+    # A-50: an online bill needs the hospital's Razorpay connection; check before any invoice exists.
+    if payload.payment_method == "online":
+        await ensure_feature_enabled("razorpay", current_user, session)
+        if await tenant_razorpay_keys(session, current_user.get("tenant_schema")) is None:
+            raise HTTPException(status_code=409, detail=_PAYMENTS_NOT_CONFIGURED)
 
     rx = await session.get(Prescription, pq.prescription_id)
     if not rx:
@@ -1713,7 +1738,7 @@ async def verify_pharmacy_payment(
 
     # Find the invoice for this pharmacy queue
     invoice = (await session.execute(
-        select(Invoice).where(Invoice.pharmacy_queue_id == pq_id)
+        select(Invoice).where(Invoice.pharmacy_queue_id == pq_id).with_for_update()  # A-50: one payment at a time
     )).scalar_one_or_none()
     if not invoice:
         raise HTTPException(status_code=404, detail="Invoice not found for this pharmacy order")

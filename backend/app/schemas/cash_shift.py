@@ -42,6 +42,8 @@ class CashierShiftRead(BaseModel):
     close_history: Optional[List[Dict[str, Any]]] = None
     collections: Dict[str, str] = {}
     collected_total: Decimal = Decimal("0")
+    refunds: Dict[str, str] = {}  # A-50: refunds handed back during the shift, per mode
+    refunded_total: Decimal = Decimal("0")
 
     model_config = {"from_attributes": True}
 
@@ -56,6 +58,8 @@ class DayEndShift(BaseModel):
     opening_float: Decimal
     collections: Dict[str, str]
     collected_total: Decimal
+    refunds: Dict[str, str] = {}
+    refunded_total: Decimal = Decimal("0")
     counted: Optional[Dict[str, str]] = None
     system_totals: Optional[Dict[str, str]] = None
     variance: Optional[Dict[str, str]] = None
@@ -71,6 +75,9 @@ class DayEndReport(BaseModel):
     collections_by_mode: Dict[str, str]
     collections_by_user: Dict[str, Dict[str, str]]
     collections_total: Decimal
+    refunds_by_mode: Dict[str, str] = {}
+    refunds_total: Decimal = Decimal("0")
+    net_total: Decimal = Decimal("0")
     total_variance: Decimal
     not_in_shift_by_mode: Dict[str, str]
     not_in_shift_total: Decimal
