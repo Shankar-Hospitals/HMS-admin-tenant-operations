@@ -51,8 +51,9 @@ export default function PrescriptionLanguageCard() {
     <section className="rounded-xl border border-gray-200 bg-white p-5 space-y-4">
       <div>
         <h2 className="font-semibold text-gray-900">Prescription language</h2>
-        <p className="text-sm text-gray-600">Patients who choose this language get their medicine instructions in
-          English and this language. Enter your own wording; anything left blank prints in English only.</p>
+        <p className="text-sm text-gray-600">Record which patients want instructions in this language and enter
+          your own wording. Prescriptions still print in English for now; the wording is saved with each prescription
+          for when printing in this language is switched on.</p>
       </div>
       {error && <div role="alert" className="rounded border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-700">{detail(error)}</div>}
       <label className="block text-sm text-gray-700">Second language

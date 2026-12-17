@@ -12,9 +12,7 @@ from app.api.v1.patients import register_patient, update_patient
 from app.api.v1.translations import (
     delete_translation, get_language_settings, list_translations, put_language_settings, upsert_translation,
 )
-from app.core.prescription_pdf_service import (
-    build_prescription_pdf, canonical_prescription_snapshot, mixed_script_markup, translated_line, _language_font,
-)
+from app.core.prescription_pdf_service import build_prescription_pdf, canonical_prescription_snapshot
 from app.schemas.patient import PatientCreate, PatientUpdate
 from app.schemas.translation import LanguageSettingsUpdate, TranslationUpsert
 from app.services import translations as svc
@@ -51,8 +49,6 @@ def test_translations_fall_back_to_english_field_by_field():
     assert svc.translate_medicines([{"medicine": "X", "frequency": "1-1-0-0"}], WORDS)[0]["frequency"] is None
     # lookups ignore case and extra spaces
     assert svc.translate_medicines([{"medicine": "  PARACETAMOL   650 ", "route": "Oral"}], WORDS)[0]["route"] == "ಬಾಯಿಯ ಮೂಲಕ"
-    assert translated_line("Cetirizine", cetirizine) == "Cetirizine: ಬಾಯಿಯ ಮೂಲಕ"
-    assert translated_line("X", {"medicine": "ಎಕ್ಸ್"}) is None  # a name alone adds nothing
 
 
 def test_language_codes():
@@ -75,28 +71,17 @@ def _snapshot(translation=None):
 
 
 
-def test_pdf_in_english_and_bilingual():
+def test_snapshot_keeps_the_translation_but_the_pdf_stays_english():
+    """Decision 17 Dec: English-only PDF for now; the wording is kept in the snapshot for later."""
     english = _snapshot()
     assert "translation" not in english   # English snapshots keep their earlier shape and checksum
-    english_pdf = build_prescription_pdf(english)
-    assert english_pdf.startswith(b"%PDF") and b"NotoSansKannada" not in english_pdf
-
-    section = {"language": "kn", "language_name": "ಕನ್ನಡ", "heading": "ಔಷಧಿ ತೆಗೆದುಕೊಳ್ಳುವ ವಿಧಾನ",
+    section = {"language": "kn", "language_name": "ಕನ್ನಡ", "heading": None,
                "medicines": svc.translate_medicines(MEDS, WORDS)}
     bilingual = _snapshot(section)
     assert bilingual["translation"] == section
-    bilingual_pdf = build_prescription_pdf(bilingual)
-    assert bilingual_pdf.startswith(b"%PDF") and b"NotoSansKannada" in bilingual_pdf
-    assert len(bilingual_pdf) > len(english_pdf)
-
-
-def test_text_the_language_font_lacks_falls_back_to_helvetica():
-    font = _language_font("kn")
-    assert font is not None
-    markup = mixed_script_markup("Cetirizine: ಬಾಯಿಯ ಮೂಲಕ · 5 ದಿನಗಳು", font)
-    assert markup == ('<font name="Helvetica">Cetirizine</font>: ಬಾಯಿಯ ಮೂಲಕ <font name="Helvetica">·</font>'
-                      ' 5 ದಿನಗಳು')
-    assert "<b>" not in mixed_script_markup("A & <b>", font)   # text is escaped, never markup
+    for snap in (english, bilingual):
+        pdf = build_prescription_pdf(snap)
+        assert pdf.startswith(b"%PDF") and b"Kannada" not in pdf
 
 
 # ── settings, translations and the patient's language (PostgreSQL) ────────────
