@@ -892,3 +892,26 @@ Placeholders: certificates `{patient_name} {age} {gender} {uhid} {date} {from_da
 Migration `0120_certificates_consents` (tenant schemas): `certificate_templates`, `medical_certificates`,
 `consent_forms` and sequences `medical_certificate_number_seq`, `consent_form_number_seq` (new objects only).
 Signature images and scans are stored under `uploads/consents/` with the same write-once storage as documents.
+
+## Abnormal vitals flags (A-49)
+
+Flags are advisory: they never block saving or completing vitals. Each flagged vital has a `low` bound (flag when
+the value is below it) and a `high` bound (flag when the value is above it; `high` is the highest value not
+flagged). Defaults: SpO2 low 92; systolic low 90, high 179 (flags ≥ 180); diastolic high 109 (≥ 110); pulse low 50,
+high 120; temperature high 38.9 °C (≥ 39, compared at 0.1 °C); respiratory rate low 10, high 24; blood glucose
+low 70, high 300 mg/dL.
+
+| Method | Path | Who | Notes |
+| --- | --- | --- | --- |
+| GET | `/vitals/flag-ranges` | nurse, doctor, hospital_admin | `{ranges: {field: {low, high}}}` with the hospital's overrides applied. |
+| PUT | `/vitals/flag-ranges` | hospital_admin | `{ranges: {field: {low?, high?}}}` replaces the hospital's overrides (a vital left out uses the default; `null` turns a bound off). 422 for an unknown vital or low above high. Stored in hospital settings (`vital_flag_ranges`); audited. |
+
+- A flag is `{field, label, value, unit, direction: "low"|"high", limit, text}`.
+- `POST /vitals` and `GET /vitals/{visit_id}` return `flags`. `GET /visits`, `GET /visits/{id}` and `GET /queue`
+  return `vital_flags` from the visit's recorded vitals (draft or completed; empty when none).
+- Completing vitals with any flag writes an outbox event `vitals.critical` (payload: `visit_id`, `doctor_id`,
+  `department_id`, `flags` with `field, value, direction, limit`) in the same transaction, and broadcasts
+  `visit:update` `{event: "critical_vitals", visit_id, doctor_id, department_id, vital_flags}` to the tenant.
+  The vitals `vitals_recorded` broadcast also carries `vital_flags`.
+- Impossible values are rejected with 422: the existing per-field limits, plus a diastolic BP at or above the
+  systolic.

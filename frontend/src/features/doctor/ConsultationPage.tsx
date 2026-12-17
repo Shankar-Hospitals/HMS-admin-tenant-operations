@@ -20,6 +20,7 @@ import type { Visit, Vitals, PatientHistoryItem, Consultation } from '@/types/co
 import ClinicalAlertBanner from '@/components/shared/ClinicalAlertBanner'
 import BookFollowUpButton from '@/components/shared/BookFollowUpButton'
 import ReferralPanel from '@/components/shared/ReferralPanel'
+import VitalFlags from '@/components/shared/VitalFlags'
 import CertificatesPanel from '@/features/certificates/CertificatesPanel'
 import { masterDataService, type ICD10Code } from '@/services/masterDataService'
 import CompleteConsultationDialog from '@/components/shared/CompleteConsultationDialog'
@@ -460,6 +461,7 @@ export default function ConsultationPage() {
                   )}
                   <span className="font-medium text-gray-900">{v.patient_name}</span>
                   <PriorityBadge priority={v.priority} />
+                  <VitalFlags flags={v.vital_flags} compact />
                 </div>
                 <p className="text-xs text-gray-400 mt-0.5">{v.doctor_name ? `Dr. ${v.doctor_name}` : ''}
                   {v.department_name ? ` · ${v.department_name}` : ''}
@@ -510,6 +512,7 @@ export default function ConsultationPage() {
                     )}
                     <span className="font-medium text-gray-900">{v.patient_name}</span>
                     <PriorityBadge priority={v.priority} />
+                    <VitalFlags flags={v.vital_flags} compact />
                   </div>
                   <p className="text-xs text-amber-600 mt-0.5">Consultation saved — click to edit &amp; write prescription</p>
                 </button>
@@ -579,6 +582,7 @@ export default function ConsultationPage() {
             </div>
           )}
         </div>
+        {selectedVisit && <VitalFlags flags={vitals?.flags ?? selectedVisit.vital_flags} />}
 
         {!selectedVisit && completionSummary ? (
           <div role="status" className="bg-emerald-50 border border-emerald-200 rounded-xl p-8 space-y-3">

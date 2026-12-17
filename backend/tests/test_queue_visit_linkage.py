@@ -29,6 +29,8 @@ from app.db.base import Base
 from app.models.tenant.audit_log import AuditLog
 from app.models.tenant.lab_order import LabOrder, LabResult
 from app.models.tenant.patient import Patient
+from app.models.tenant.patient_allergy import HospitalSetting
+from app.models.tenant.vitals import Vitals
 from app.models.tenant.queue_token import QueueToken
 from app.models.tenant.visit import Visit, VisitStatus
 from app.schemas.queue import CancelTokenRequest
@@ -40,6 +42,7 @@ CURRENT_USER = {"sub": str(uuid.uuid4()), "tenant_schema": "test_tenant", "role"
 # aiosqlite cannot create — other test modules importing those models earlier
 # in the same pytest session would otherwise break this fixture.
 _TABLES = [
+    HospitalSetting.__table__, Vitals.__table__,  # A-49: flags on the visits and queue lists
     Patient.__table__,
     Visit.__table__,
     QueueToken.__table__,

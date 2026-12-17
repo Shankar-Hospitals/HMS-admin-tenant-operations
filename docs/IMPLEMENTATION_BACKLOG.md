@@ -652,7 +652,7 @@ cancel with reason (never delete).
 test; only doctors issue certificates; cancelled certificate shows as cancelled in the list and on the PDF.
 **Out of scope:** IPD consents, e-sign providers.
 
-### [ ] A-49 Abnormal vitals flags — pilot
+### [x] A-49 Abnormal vitals flags — pilot
 **Scope:** per-hospital ranges (defaults: SpO2 < 92, systolic ≥ 180 or < 90, diastolic ≥ 110, pulse > 120 or
 < 50, temperature ≥ 39 °C, respiratory rate > 24 or < 10, glucose < 70 or > 300 mg/dL). Server-side
 validation of physiologically impossible values (422). Flags returned on the vitals and queue APIs; red marker

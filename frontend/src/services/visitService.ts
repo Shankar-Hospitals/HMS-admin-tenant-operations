@@ -95,7 +95,15 @@ export const vitalsService = {
 
   get: (visitId: string) =>
     apiClient.get<Vitals>(`/vitals/${visitId}`).then(r => r.data),
+
+  // A-49: abnormal-vitals ranges (flag below `low`, above `high`; null turns a bound off)
+  flagRanges: () =>
+    apiClient.get<{ ranges: VitalFlagRanges }>('/vitals/flag-ranges').then(r => r.data.ranges),
+  setFlagRanges: (ranges: VitalFlagRanges) =>
+    apiClient.put<{ ranges: VitalFlagRanges }>('/vitals/flag-ranges', { ranges }).then(r => r.data.ranges),
 }
+
+export type VitalFlagRanges = Record<string, { low: number | null; high: number | null }>
 
 export const consultationService = {
   create: (data: ConsultationCreate) =>

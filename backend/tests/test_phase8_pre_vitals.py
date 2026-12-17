@@ -22,6 +22,8 @@ from app.db.base import Base
 from app.models.tenant.audit_log import AuditLog
 from app.models.tenant.lab_order import LabOrder
 from app.models.tenant.patient import Patient
+from app.models.tenant.patient_allergy import HospitalSetting
+from app.models.tenant.outbox_event import OutboxEvent
 from app.models.tenant.queue_token import QueueToken
 from app.models.tenant.vitals import Vitals
 from app.models.tenant.visit import Visit, VisitStatus
@@ -31,6 +33,7 @@ CURRENT_USER = {"sub": str(uuid.uuid4()), "tenant_schema": "test_tenant", "role"
 ADMIN_USER = {"sub": str(uuid.uuid4()), "tenant_schema": "test_tenant", "role": "hospital_admin"}
 
 _TABLES = [
+    HospitalSetting.__table__, OutboxEvent.__table__,  # A-49: vitals flag ranges and the critical-vitals event
     Patient.__table__,
     Visit.__table__,
     Vitals.__table__,
