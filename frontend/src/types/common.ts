@@ -179,6 +179,7 @@ export interface Visit {
   status: VisitStatus
   created_at: string
   closed_at?: string
+  consultation_started_at?: string | null   // when the doctor called the patient in
   patient?: Patient
   doctor?: Doctor
   patient_name?: string

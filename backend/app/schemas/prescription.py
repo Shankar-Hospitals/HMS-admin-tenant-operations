@@ -106,3 +106,40 @@ class PrescriptionRead(BaseModel):
     created_at: datetime
 
     model_config = {"from_attributes": True}
+
+
+class PatientMedicineTranslation(BaseModel):
+    """A-51 wording for one medicine; None where the hospital has no translation."""
+    medicine: Optional[str] = None
+    frequency: Optional[str] = None
+    timing: Optional[str] = None
+    route: Optional[str] = None
+    duration: Optional[str] = None
+
+
+class PatientMedicineView(BaseModel):
+    medicine: str
+    strength: Optional[str] = None
+    dose: Optional[str] = None
+    frequency: Optional[str] = None
+    timing: Optional[str] = None
+    route: Optional[str] = None
+    duration: Optional[str] = None
+    instructions: Optional[str] = None
+    translation: Optional[PatientMedicineTranslation] = None
+
+
+class PatientLabTestView(BaseModel):
+    test_name: str
+    notes: Optional[str] = None
+
+
+class PatientPrescriptionView(BaseModel):
+    """A-58: the only prescription fields sent to the patient-facing display."""
+    visit_id: uuid.UUID
+    patient_name: str
+    doctor_name: Optional[str] = None
+    medicines: List[PatientMedicineView]
+    lab_tests: List[PatientLabTestView] = []
+    instructions: Optional[str] = None
+    language: Optional[str] = None   # second language of the ``translation`` blocks, e.g. "kn"

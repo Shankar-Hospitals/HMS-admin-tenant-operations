@@ -18,7 +18,7 @@ from app.models.tenant.visit import Visit
 from app.schemas.appointment import AppointmentCreate, AppointmentRead
 from app.schemas.patient_allergy import (
     AllergyCreate, AllergyInactivate, AllergyRead, AllergyUpdate, ClinicalDocumentSettings, FollowUpBook,
-    FollowUpEligibility, PatientBanner,
+    FollowUpEligibility, PatientBanner, PatientScreenSettings,
 )
 from app.services import follow_up, hospital_settings, patient_allergies
 from app.services.appointment_status import actor_id
@@ -188,5 +188,26 @@ async def put_clinical_document_settings(payload: ClinicalDocumentSettings,
     record_audit(session, current_user=current_user, action="UPDATE", resource_type="hospital_setting",
                  resource_id=hospital_settings.SHOW_DIAGNOSIS_ON_PATIENT_COPY,
                  old_value={"value": old}, new_value={"value": payload.show_diagnosis_on_patient_copy})
+    await session.commit()
+    return payload
+
+
+# ── Patient screen in the consulting room (A-58) ─────────────────────────────
+
+@settings_router.get("/patient-screen", response_model=PatientScreenSettings)
+async def get_patient_screen_settings(session: AsyncSession = Depends(get_session),
+                                      _: dict = Depends(require_role("hospital_admin", "doctor"))):
+    return {"enabled": bool(await hospital_settings.get_setting(session, hospital_settings.PATIENT_SCREEN_ENABLED))}
+
+
+@settings_router.put("/patient-screen", response_model=PatientScreenSettings)
+async def put_patient_screen_settings(payload: PatientScreenSettings, session: AsyncSession = Depends(get_session),
+                                      current_user: dict = Depends(require_role("hospital_admin"))):
+    old = await hospital_settings.get_setting(session, hospital_settings.PATIENT_SCREEN_ENABLED)
+    await hospital_settings.set_setting(session, hospital_settings.PATIENT_SCREEN_ENABLED, payload.enabled,
+                                        updated_by=actor_id(current_user))
+    record_audit(session, current_user=current_user, action="UPDATE", resource_type="hospital_setting",
+                 resource_id=hospital_settings.PATIENT_SCREEN_ENABLED,
+                 old_value={"value": old}, new_value={"value": payload.enabled})
     await session.commit()
     return payload

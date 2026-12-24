@@ -25,6 +25,9 @@ import CertificatesPanel from '@/features/certificates/CertificatesPanel'
 import { masterDataService, type ICD10Code } from '@/services/masterDataService'
 import CompleteConsultationDialog from '@/components/shared/CompleteConsultationDialog'
 import ConsultationVersionHistory from './ConsultationVersionHistory'
+import PatientScreenControl from '@/features/patient-screen/PatientScreenControl'
+import { clearScreen, usePatientScreen } from '@/features/patient-screen/patientScreenStore'
+import { usePatientScreenSetting } from '@/features/patient-screen/usePatientScreenSetting'
 
 function PriorityBadge({ priority }: { priority?: string }) {
   if (!priority || priority === 'normal') return null
@@ -354,15 +357,23 @@ export default function ConsultationPage() {
   }, [inConsultationVisits, location.state])
 
   const [callingIn, setCallingIn] = useState<string | null>(null)
+  const { active: patientScreenOn } = usePatientScreenSetting()
+  const showPatient = usePatientScreen(s => s.showPatient)
 
   const callIn = async (v: Visit) => {
     setCallingIn(v.id)
+    clearScreen()   // the previous patient's name never stays up for the next one
+    let current = v
     try {
-      await visitService.updateStatus(v.id, 'in_consultation')
+      const { status, consultation_started_at } = await visitService.updateStatus(v.id, 'in_consultation')
+      current = { ...v, status, consultation_started_at }
+      if (patientScreenOn && consultation_started_at) {
+        showPatient({ visit_id: v.id, name: v.patient_name ?? '', entered_at: consultation_started_at })
+      }
       qc.invalidateQueries({ queryKey: ['visits'] })
     } catch { /* ignore — form still opens */ }
     setCallingIn(null)
-    await selectVisit(v)
+    await selectVisit(current)
   }
 
   const { mutate: saveConsultation, isPending, error: saveError } = useMutation({
@@ -392,6 +403,7 @@ export default function ConsultationPage() {
       qc.invalidateQueries({ queryKey: ['visits'] })
       setShowCompleteDialog(false)
       setCompletionSummary({ patientName })
+      clearScreen()
       setSelectedVisit(null)
       setExistingConsultation(null)
       reset()
@@ -402,6 +414,7 @@ export default function ConsultationPage() {
         qc.invalidateQueries({ queryKey: ['visits'] })
         setShowCompleteDialog(false)
         setCompletionSummary({ patientName })
+        clearScreen()
         setSelectedVisit(null)
         setExistingConsultation(null)
         reset()
@@ -561,6 +574,7 @@ export default function ConsultationPage() {
 
       {/* Right: consultation form */}
       <div className="flex-1 space-y-5">
+        <PatientScreenControl visit={selectedVisit} />
         <div className="flex items-center justify-between">
           <h1 className="text-2xl font-semibold text-gray-900">
             {selectedVisit ? `Consultation — ${selectedVisit.patient_name}` : 'Doctor Consultation'}
