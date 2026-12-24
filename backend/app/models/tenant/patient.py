@@ -1,8 +1,8 @@
 from typing import Optional
 import uuid
-from datetime import date
+from datetime import date, datetime
 
-from sqlalchemy import Boolean, Date, ForeignKey, Integer, Sequence, String, Text
+from sqlalchemy import Boolean, Date, DateTime, ForeignKey, Integer, Sequence, String, Text
 from sqlalchemy.orm import Mapped, mapped_column
 
 from app.db.base import Base, TimestampMixin
@@ -43,6 +43,9 @@ class Patient(Base, TimestampMixin):
     rate_plan_id: Mapped[Optional[uuid.UUID]] = mapped_column(ForeignKey("rate_plans.id"), index=True)
     # A-51: language for printed instructions (ISO 639-1, e.g. "kn"); NULL = English.
     preferred_language: Mapped[Optional[str]] = mapped_column(String(10))
+    # A-52: a merged duplicate points to the patient kept; its UHID still finds that patient
+    merged_into_id: Mapped[Optional[uuid.UUID]] = mapped_column(ForeignKey("patients.id"), index=True)
+    merged_at: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True))
 
     @property
     def aadhaar_masked(self) -> Optional[str]:

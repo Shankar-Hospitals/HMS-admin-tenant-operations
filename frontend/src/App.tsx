@@ -24,6 +24,7 @@ import BrandingPage from '@/features/admin/BrandingPage'
 import NurseRosterAdminPage from '@/features/admin/NurseRosterAdminPage'
 import IntegrationsAdminPage from '@/features/admin/IntegrationsAdminPage'
 import NotificationTemplatesPage from '@/features/admin/NotificationTemplatesPage'
+import PatientMergePage from '@/features/admin/PatientMergePage'
 import DisruptionsPage from '@/features/appointments/DisruptionsPage'
 import AppointmentsPage from '@/features/appointments/AppointmentsPage'
 import RegisterVisitPage from '@/features/reception/RegisterVisitPage'
@@ -159,6 +160,7 @@ export default function App() {
             <Route path="/admin/doctors" element={<RoleGuard allowed={ADMIN}><DoctorsAdminPage /></RoleGuard>} />
             <Route path="/admin/doctors/schedules" element={<RoleGuard allowed={[...ADMIN, ...OPS]}><DoctorSchedulesPage /></RoleGuard>} />
             <Route path="/admin/users" element={<RoleGuard allowed={['hospital_admin']}><UsersAdminPage /></RoleGuard>} />
+            <Route path="/admin/patient-merge" element={<RoleGuard allowed={['hospital_admin']}><PatientMergePage /></RoleGuard>} />
             <Route path="/admin/nurse-roster" element={<FeatureGuard feature="nurse_roster"><RoleGuard allowed={[...ADMIN, ...OPS]}><NurseRosterAdminPage /></RoleGuard></FeatureGuard>} />
             <Route path="/admin/branding" element={<RoleGuard allowed={ADMIN}><BrandingPage /></RoleGuard>} />
             <Route path="/admin/integrations" element={<RoleGuard allowed={ADMIN}><IntegrationsAdminPage /></RoleGuard>} />

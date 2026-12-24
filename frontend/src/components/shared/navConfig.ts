@@ -257,6 +257,7 @@ export const NAV_TREE: NavEntry[] = [
         label: 'People',
         items: [
           { kind: 'link', id: 'staff-users', label: 'Staff Users', to: '/admin/users', icon: IdCard, roles: ADMIN },
+          { kind: 'link', id: 'patient-merge', label: 'Merge Duplicate Patients', to: '/admin/patient-merge', icon: UserCog, roles: ADMIN },
           { kind: 'link', id: 'doctor-registration', label: 'Doctor Registration', to: '/admin/doctors', icon: UserCog, roles: ADMIN },
           { kind: 'link', id: 'doctor-schedules', label: 'Schedules & Slots', to: '/admin/doctors/schedules', icon: CalendarRange, roles: [...ADMIN, ...OPS] },
           { kind: 'link', id: 'nurse-roster-admin', label: 'Nurse Roster (manage)', to: '/admin/nurse-roster', icon: CalendarDays, roles: [...ADMIN, ...OPS], feature: 'nurse_roster' },

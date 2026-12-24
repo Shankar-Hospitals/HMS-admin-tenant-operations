@@ -14,7 +14,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.dependencies import get_current_user, require_role
 from app.db.engine import get_session, tenant_schema_var
-from app.services import consent, patient_identity, tariff
+from app.services import consent, patient_identity, patient_merge, tariff
 from app.services.notifications import TemplateKey, hospital_context, send_notification
 from app.services.audit_service import record_audit
 from app.models.tenant.consultation import Consultation
@@ -201,7 +201,21 @@ async def list_patients(
         stmt = stmt.where(or_(*conditions))
     stmt = stmt.order_by(Patient.created_at.desc()).offset(skip).limit(limit)
     result = await session.execute(stmt)
-    return result.scalars().all()
+    patients = list(result.scalars().all())
+    if q and skip == 0:
+        # A-52: a merged duplicate's UHID (or previous system number) still finds the patient kept.
+        term = q.strip()
+        merged = (await session.execute(select(Patient).where(
+            Patient.merged_into_id.is_not(None),
+            or_(func.lower(Patient.uhid) == term.lower(), func.lower(Patient.legacy_uhid) == term.lower()),
+        ))).scalars().all()
+        seen = {p.id for p in patients}
+        for dup in merged:
+            kept = await patient_merge.resolve(session, dup)
+            if kept.id not in seen and (include_inactive or kept.is_active):
+                patients.insert(0, kept)
+                seen.add(kept.id)
+    return patients
 
 
 @router.get("/{patient_id}", response_model=PatientRead)
@@ -306,6 +320,8 @@ async def reactivate_patient(
         raise HTTPException(status_code=404, detail="Patient not found")
     if patient.is_active:
         return patient
+    if patient.merged_into_id:   # A-52: only an admin's undo brings a merged record back
+        raise HTTPException(status_code=409, detail="This record was merged: an admin can undo the merge")
 
     patient.is_active = True
     await _record_patient_audit(
