@@ -6,6 +6,7 @@ from app.api.v1.auth import router as auth_router
 from app.api.v1.billing import router as billing_router, webhook_router as billing_webhook_router
 from app.api.v1.cash_shifts import router as cash_shifts_router
 from app.api.v1.mis_reports import router as mis_reports_router
+from app.api.v1.clinical_reports import router as clinical_reports_router
 from app.api.v1.uhid_settings import router as uhid_settings_router
 from app.api.v1.patient_clinical import allergies_router, follow_ups_router, settings_router
 from app.api.v1.referrals import router as referrals_router
@@ -89,6 +90,7 @@ api_router.include_router(billing_router, prefix="/billing", tags=["billing"], *
 api_router.include_router(billing_webhook_router, prefix="/billing", tags=["billing"])  # no guard — Razorpay webhook
 api_router.include_router(cash_shifts_router, prefix="/cash-shifts", tags=["cash-shifts"], **_tenant_guard)  # A-16
 api_router.include_router(mis_reports_router, prefix="/reports/mis", tags=["mis-reports"], **_tenant_guard)  # A-20
+api_router.include_router(clinical_reports_router, prefix="/reports/clinical", tags=["clinical-reports"], **_tenant_guard)  # A-54
 api_router.include_router(allergies_router, prefix="/patient-allergies", tags=["patient-allergies"], **_tenant_guard)  # A-17
 api_router.include_router(follow_ups_router, prefix="/follow-ups", tags=["follow-ups"], **_tenant_guard)  # A-17
 api_router.include_router(settings_router, prefix="/settings", tags=["settings"], **_tenant_guard)  # A-17

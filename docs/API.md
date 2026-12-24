@@ -875,6 +875,17 @@ number. `PatientRead` gains `merged_into_id`. `POST /patients/{id}/reactivate` r
 New tokens/walk-ins, appointment bookings and holds, appointment check-in and `POST /visits` return 409
 "This record was merged into UHID …" for a merged record.
 
+## Clinical reports (A-54)
+
+Hospital admin and doctor. A doctor is always limited to their own visits: passing another `doctor_id` returns 403.
+Periods are tenant-local days (`start_date`, `end_date`; default this month to date; 1–366 days, else 422).
+
+| Method | Path | Notes |
+| --- | --- | --- |
+| GET | `/api/v1/reports/clinical/top-diagnoses?start_date=&end_date=&limit=&group_by=department\|doctor&doctor_id=&department_id=&facility_id=` | `{completed_consultations, rows: [{group_id, group_name, code, description, consultations, patients, rank}]}` from final ICD-10 on completed consultations. |
+| GET | `/api/v1/reports/clinical/chronic-register?condition=diabetes\|hypertension&doctor_id=&department_id=` | `{condition, icd10_blocks, patients, rows: [{patient_id, uhid, patient_name, phone, first_diagnosed_at, last_diagnosed_at, last_visit_at, diagnosed_visits, codes}]}`. Active, unmerged patients. Audited (READ). |
+| GET | `/api/v1/reports/clinical/opd-quality?start_date=&end_date=&doctor_id=&department_id=&facility_id=` | `{visits, waiting_time, consultation_time, return_within_72h: {returns, visits, rate_percent}}`; times as `{count, mean_minutes, median_minutes, p90_minutes}`. |
+
 ## Error conventions
 
 - `401`: missing or invalid authentication

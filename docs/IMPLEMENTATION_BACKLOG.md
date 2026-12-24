@@ -716,10 +716,24 @@ Needs acceptance criteria written first. Direction: daily list of patients whose
 without a visit, by doctor and department; reception marks called/booked/declined; optional reminder through
 the template registry and outbox.
 
-### [ ] A-54 Clinical reports — before ER
-Needs acceptance criteria written first. Direction: top diagnoses by period, department and doctor (final
+### [x] A-54 Clinical reports — before ER
+Direction: top diagnoses by period, department and doctor (final
 ICD-10); chronic-disease registers (diabetes, hypertension) built from diagnoses; NABH OPD quality indicators
 (waiting time, consultation time, return-within-72-hours).
+
+Done (no migration). Acceptance criteria, covered by `backend/tests/test_clinical_reports_a54.py` and
+`frontend/src/features/reports/clinicalReports.test.tsx`:
+- Hospital admin and doctors only (Reports → Clinical Reports; `/api/v1/reports/clinical/...`). A doctor is always
+  limited to their own visits (403 when asking for another doctor, or with no doctor profile).
+- Top diagnoses: final ICD-10 codes on consultations completed in the period (tenant-local days, default this month
+  to date, at most 366 days), counted per consultation and per patient; filters for doctor, department, facility;
+  `group_by=department|doctor` gives the top N within each group.
+- Chronic registers: every active, unmerged patient ever given a final diagnosis in E10–E14 (diabetes) or
+  I10–I15 (hypertension), with first and latest diagnosis, diagnosed visits, codes and last visit. Each read of a
+  register is audited (it lists patients).
+- NABH OPD quality for visits in the period: waiting time (arrival → consultation start) and consultation time
+  (start → completion) as median, mean and 90th percentile minutes with the number measured; return within
+  72 hours = visits whose patient had a completed consultation in the 72 hours before, as a count and rate.
 
 ### [ ] A-55 AI ambient scribe pilot — after cutover
 **Decision needed before start:** vendor or model, data processing agreement, data residency, and the doctors
