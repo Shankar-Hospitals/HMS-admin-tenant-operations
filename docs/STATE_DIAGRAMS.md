@@ -159,6 +159,14 @@ stateDiagram-v2
     }
 ```
 
+## Patient merge state (A-52)
+
+```mermaid
+stateDiagram-v2
+    [*] --> MERGED: admin merges duplicate into kept record
+    MERGED --> UNDONE: admin undoes (reason)
+```
+
 ## Outbox event state (A-03)
 
 Every business event is written to the tenant table `outbox_events` by `emit_event()` in the same

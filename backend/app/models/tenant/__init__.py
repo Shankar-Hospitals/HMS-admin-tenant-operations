@@ -20,6 +20,7 @@ from app.models.tenant.privacy import PatientConsent, PrivacyNotice
 from app.models.tenant.certificate import CertificateTemplate, ConsentForm, MedicalCertificate
 from app.models.tenant.translation import DisplayTranslation
 from app.models.tenant.procedure_order import ProcedureOrder
+from app.models.tenant.patient_merge import PatientMerge
 from app.models.tenant.invoice import (
     BillingApprovalRequest,
     CreditNote,
@@ -80,6 +81,7 @@ __all__ = [
     "MedicalCertificate",
     "DisplayTranslation",
     "ProcedureOrder",
+    "PatientMerge",
     "Department",
     "Doctor",
     "Patient",

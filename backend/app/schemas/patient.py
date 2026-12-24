@@ -85,6 +85,7 @@ class PatientRead(BaseModel):
     rate_plan_id: Optional[uuid.UUID] = None  # A-13: tariff plan (None = general/default plan)
     preferred_language: Optional[str] = None  # A-51
     is_active: bool
+    merged_into_id: Optional[uuid.UUID] = None   # A-52: merged into this patient
 
     model_config = {"from_attributes": True}
 

@@ -24,7 +24,7 @@ from app.models.tenant.queue_token import QueueToken
 from app.models.tenant.visit import Visit, VisitStatus
 from app.schemas.visit import VisitCreate, VisitDispatch, VisitRead, VisitStatusUpdate
 from app.schemas.tat import VisitTATRead
-from app.services import patient_allergies, tariff, vital_flags
+from app.services import patient_allergies, patient_merge, tariff, vital_flags
 from app.schemas.patient_allergy import AllergyRead
 from app.services.tat import build_visit_tat
 from app.services.visit_workflow import VisitTransitionSource, VisitWorkflowService
@@ -87,6 +87,10 @@ async def create_visit(
     facility_id: uuid.UUID = Depends(get_facility_id),
 ):
     now = datetime.now(timezone.utc)
+    try:   # A-52: never book onto a merged record
+        await patient_merge.refuse_if_merged(session, payload.patient_id)
+    except patient_merge.MergeError as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
     registering = await session.get(Patient, payload.patient_id)
     visit = Visit(
         id=uuid.uuid4(),

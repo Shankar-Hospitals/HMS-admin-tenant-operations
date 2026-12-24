@@ -859,6 +859,22 @@ Taking payment (A-29b): receptionists, billing officers and admins can create in
 (`POST /billing`, `/billing/{id}/pay`, `/billing/{id}/payments`) and use the Billing & Payments screen. Refunds,
 cancellations, credit notes and discount approvals remain billing officer / hospital admin only.
 
+## Patient merge (A-52)
+
+Hospital admin only.
+
+| Method | Path | Notes |
+| --- | --- | --- |
+| GET | `/api/v1/patient-merges/preview?source_id=&target_id=` | `{source_uhid, target_uhid, counts: {table: n}}`. Changes nothing. |
+| POST | `/api/v1/patient-merges` | `{source_patient_id, target_patient_id, reason}` → 201. Moves every row of the duplicate (source) to the patient kept (target); the source becomes inactive with `merged_into_id`. 422 same/missing patient; 409 already merged, kept record inactive, or a visit in progress on the source. |
+| GET | `/api/v1/patient-merges` | Recent merges, newest first, with `status` MERGED/UNDONE and `counts`. |
+| POST | `/api/v1/patient-merges/{id}/undo` | `{reason}`. Moves back exactly the rows the merge moved; rows added since stay. 409 if already undone or the kept record was merged since. |
+
+`GET /api/v1/patients?q=` also returns the kept patient when `q` is a merged duplicate's UHID or previous-system
+number. `PatientRead` gains `merged_into_id`. `POST /patients/{id}/reactivate` returns 409 for a merged record.
+New tokens/walk-ins, appointment bookings and holds, appointment check-in and `POST /visits` return 409
+"This record was merged into UHID …" for a merged record.
+
 ## Error conventions
 
 - `401`: missing or invalid authentication

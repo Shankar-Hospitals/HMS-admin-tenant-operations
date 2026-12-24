@@ -41,7 +41,7 @@ from app.services.outbox import EventType, appointment_payload, emit_event
 from app.services.token_allocation import TokenAllocationConflict, allocate_and_create_token
 from app.services.walkin_booking import WalkInError, WalkInRefused, book_walkin
 from app.services.visit_workflow import VisitTransitionSource, VisitWorkflowService
-from app.services import tariff
+from app.services import patient_merge, tariff
 from app.websocket.manager import ws_manager
 
 router = APIRouter(dependencies=[Depends(require_feature("opd_queue"))])
@@ -72,6 +72,10 @@ async def issue_token(
     patient = await session.get(Patient, payload.patient_id)
     if not patient:
         raise HTTPException(status_code=404, detail="Patient not found")
+    try:   # A-52: never book onto a merged record
+        await patient_merge.refuse_if_merged(session, patient.id)
+    except patient_merge.MergeError as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
 
     now = datetime.now(timezone.utc)
 

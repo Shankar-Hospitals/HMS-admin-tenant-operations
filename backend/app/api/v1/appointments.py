@@ -39,7 +39,7 @@ from app.schemas.appointment import (
 )
 from app.core.razorpay_service import create_razorpay_order
 from app.services.razorpay_keys import tenant_razorpay_keys
-from app.services import tariff
+from app.services import patient_merge, tariff
 from app.services.token_allocation import TokenAllocationConflict, allocate_and_create_token
 from app.services.visit_workflow import VisitTransitionSource, VisitWorkflowService
 from app.services.appointment_notifications import notify_appointment
@@ -188,6 +188,10 @@ async def _create_appointment(payload: AppointmentCreate, session: AsyncSession,
     patient = await session.get(Patient, payload.patient_id)
     if not patient:
         raise HTTPException(status_code=404, detail="Patient not found")
+    try:   # A-52: never book onto a merged record
+        await patient_merge.refuse_if_merged(session, patient.id)
+    except patient_merge.MergeError as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
     doctor = await session.get(Doctor, payload.doctor_id)
     if not doctor:
         raise HTTPException(status_code=404, detail="Doctor not found")
@@ -581,6 +585,10 @@ async def checkin_appointment(
 
     # Determine priority based on patient age / flags (simple: always normal for now)
     patient = await session.get(Patient, appt.patient_id)
+    try:   # A-52: never book onto a merged record
+        await patient_merge.refuse_if_merged(session, appt.patient_id)
+    except patient_merge.MergeError as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
     priority = "normal"
     if patient and patient.dob:
         from datetime import date as _date
