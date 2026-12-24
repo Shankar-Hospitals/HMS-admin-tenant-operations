@@ -59,7 +59,7 @@ describe('navConfig RBAC filtering', () => {
   it('receptionist sees Front Office, billing payments and their cash shift, but not approvals, Pharmacy or Administration', () => {
     const tree = filterNavTree(NAV_TREE, ctx({ role: 'receptionist' }))
     expect(domainLabels(tree)).toEqual(['Front Office', 'Inventory & Purchase', 'Billing & Finance'])
-    expect(leafLabels(tree)).toEqual(['Dashboard', 'Patients', 'Register Visit', 'Appointments', 'Doctor Disruptions', 'OPD Queue', 'Patient Routing', 'Indents', 'Billing & Payments', 'Cash Shift'])
+    expect(leafLabels(tree)).toEqual(['Dashboard', 'Patients', 'Register Visit', 'Appointments', 'Follow-up Recall', 'Doctor Disruptions', 'OPD Queue', 'Patient Routing', 'Indents', 'Billing & Payments', 'Cash Shift'])
   })
 
   it('operations manager sees operations, stock and purchasing, but no clinical, billing or settings screens', () => {

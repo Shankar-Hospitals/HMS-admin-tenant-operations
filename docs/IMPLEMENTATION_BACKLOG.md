@@ -711,10 +711,25 @@ by `backend/tests/test_patient_merge_a52.py` and `frontend/src/features/admin/pa
 Not in this task: suggesting duplicates automatically (the A-22 dedup rule is not built yet; the admin enters the
 two UHIDs), and blocking new visits on a merged record from every booking path.
 
-### [ ] A-53 Follow-up recall list — before ER
-Needs acceptance criteria written first. Direction: daily list of patients whose `follow_up_date` passed
+### [x] A-53 Follow-up recall list — before ER
+Direction: daily list of patients whose `follow_up_date` passed
 without a visit, by doctor and department; reception marks called/booked/declined; optional reminder through
 the template registry and outbox.
+
+Done (migration 0126, `follow_up_recalls`). Acceptance criteria, covered by
+`backend/tests/test_follow_up_recalls_a53.py` and `frontend/src/features/appointments/followUpRecall.test.tsx`:
+- Due = a completed consultation whose `follow_up_date` is before the tenant's today, and the patient has no later
+  (non-cancelled) visit and no held/scheduled/confirmed appointment made since. Draft consultations, cancelled
+  visits, inactive and merged patient records are left out. Default window: the last 30 days; filters for
+  date range, doctor and department.
+- Reception (receptionist, admin) records NO_ANSWER or CALLED (stays on the list,
+  attempts counted) or BOOKED / DECLINED (drops off; `include_closed` shows them). BOOKED may link an appointment,
+  which must be the same patient's. Every outcome is audited (old and new status).
+- Screen: Front Office → Follow-up Recall, with a call link, note and one-tap outcomes.
+- `follow_up_recalls` is moved by patient merge (A-52). Migration reversible.
+
+Not in this task: the optional patient reminder message (needs a registered vendor template; add it when the
+hospital registers a follow-up template).
 
 ### [ ] A-54 Clinical reports — before ER
 Needs acceptance criteria written first. Direction: top diagnoses by period, department and doctor (final

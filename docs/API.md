@@ -889,6 +889,13 @@ number. `PatientRead` gains `merged_into_id`. `POST /patients/{id}/reactivate` r
 New tokens/walk-ins, appointment bookings and holds, appointment check-in and `POST /visits` return 409
 "This record was merged into UHID …" for a merged record.
 
+## Follow-up recall (A-53)
+
+| Method | Path | Roles | Notes |
+| --- | --- | --- | --- |
+| GET | `/api/v1/follow-up-recalls?date_from=&date_to=&doctor_id=&department_id=&include_closed=` | receptionist, hospital_admin | Completed consultations whose follow-up date passed with no later visit or booked appointment. Default: last 30 days, open only (none recorded, NO_ANSWER, CALLED). 422 if `date_to` < `date_from`. |
+| POST | `/api/v1/follow-up-recalls/{consultation_id}` | receptionist, hospital_admin | `{status: NO_ANSWER\|CALLED\|BOOKED\|DECLINED, note, appointment_id}`. Counts attempts; audited. 422 unknown consultation or another patient's appointment; 409 no follow-up date. |
+
 ## Error conventions
 
 - `401`: missing or invalid authentication

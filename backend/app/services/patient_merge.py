@@ -26,7 +26,7 @@ MOVED_TABLES = (
     "visits", "appointments", "queue_tokens", "vitals", "consultations", "prescriptions", "lab_orders",
     "lab_results", "invoices", "pharmacy_queue", "pharmacy_dispenses", "pharmacy_retail_sales", "patient_returns",
     "patient_allergies", "clinical_alerts", "medical_certificates", "consent_forms", "patient_consents",
-    "notifications", "referrals", "patient_routes", "procedure_orders",
+    "notifications", "referrals", "patient_routes", "procedure_orders", "follow_up_recalls",
 )
 # Never rewritten: the record of what happened, to which record, at the time.
 KEPT_TABLES = ("audit_logs", "patients")
