@@ -323,6 +323,22 @@ browser (`/patient-screen`, BroadcastChannel); it calls no API, needs no login a
   a running timer show from then until the consultation is completed or the next patient is called in.
 - The window returns to the hospital logo when the doctor signs out, the session expires, or the HMS tab closes.
 
+## Approved pictures for the patient screen (A-59)
+
+`patient_pictures` (tenant schema, migration 0124). A picture is `PENDING`, then `APPROVED` by a doctor, then `RETIRED`.
+There is no edit: retire a picture and upload it again, so that every change is approved. All writes are audited.
+
+- `GET /api/v1/patient-pictures?status=&codes=&codes=` (doctor, hospital_admin). With `codes` (ICD-10) it returns only
+  approved pictures for those diagnoses, the most specific link first; a picture linked to `M17` also covers `M17.1`.
+- `POST /api/v1/patient-pictures` (doctor, hospital_admin; multipart `title`, `icd10_codes` comma-separated, `source`,
+  `licence`, `credit?`, `file`) → 201 `PENDING`. PNG, JPEG or WEBP up to 8 MB, otherwise 422. The file is re-encoded as
+  PNG, which removes hidden data such as a photo's location, and stored outside the public uploads folders.
+- `POST /api/v1/patient-pictures/{id}/approve` (doctor only; 409 unless `PENDING`) and `/{id}/retire` (doctor,
+  hospital_admin; 409 when already retired).
+- `GET /api/v1/patient-pictures/{id}/image` (doctor, hospital_admin).
+
+The doctor's browser passes the chosen picture and the drawing to the patient window; the drawing is not stored.
+
 ## Prescribing safety: drug allergies (A-26)
 
 - `POST /api/v1/prescriptions` and `PATCH /api/v1/prescriptions/{visit_id}` check every item against the patient's

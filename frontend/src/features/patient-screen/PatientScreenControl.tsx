@@ -7,7 +7,7 @@ import { usePatientScreenSetting } from './usePatientScreenSetting'
 
 export default function PatientScreenControl({ visit }: { visit?: Visit | null }) {
   const {
-    open, showing, patient, notice, openScreen, hidePrescription, showPatient, setRoomOff,
+    open, showing, patient, picture, notice, openScreen, hidePrescription, showPatient, setRoomOff,
   } = usePatientScreen()
   const { hospitalOn, active } = usePatientScreenSetting()
   const { hospitalName, logoUrl } = useTenantBranding()
@@ -30,13 +30,14 @@ export default function PatientScreenControl({ visit }: { visit?: Visit | null }
         <span>
           Patient screen: {!open ? 'closed'
             : showing ? <strong className="text-emerald-700">showing the prescription</strong>
+              : picture ? <strong className="text-emerald-700">showing the picture “{picture.title}”</strong>
               : patient ? <>showing <strong>{patient.name}</strong> and the timer</>
                 : 'showing the hospital logo'}
         </span>
         {!open && <button type="button" onClick={() => void openScreen()} className={button}>Open patient screen</button>}
         {open && showing && <button type="button" onClick={hidePrescription} className={button}>Hide prescription</button>}
-        {open && !showing && patient && <button type="button" onClick={() => showPatient(null)} className={button}>Hide name</button>}
-        {open && !showing && visit && enteredAt && patient?.visit_id !== visit.id && (
+        {open && !showing && !picture && patient && <button type="button" onClick={() => showPatient(null)} className={button}>Hide name</button>}
+        {open && !showing && !picture && visit && enteredAt && patient?.visit_id !== visit.id && (
           <button type="button" className={button}
             onClick={() => showPatient({ visit_id: visit.id, name: visit.patient_name ?? '', entered_at: enteredAt })}>
             Show name and timer

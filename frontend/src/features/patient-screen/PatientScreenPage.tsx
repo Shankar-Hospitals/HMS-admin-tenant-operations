@@ -1,15 +1,18 @@
 /**
  * A-58: the patient window on the consulting room's second display.
  *
- * Shows the hospital logo, the patient the doctor called in with a running timer, or the prescription the doctor
- * chose to display. It calls no API and stores nothing: everything arrives from the doctor's tab, so closing or reloading it leaves no patient data behind.
+ * Shows the hospital logo, the patient the doctor called in with a running timer, or the prescription or picture
+ * the doctor chose to display. It calls no API and stores nothing: everything arrives from the doctor's tab, so
+ * closing or reloading it leaves no patient data behind.
  */
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import hospitalLogo from '../../../logo/hospital-logo-design-vector-medical-cross_53876-136743.avif'
 import {
   PATIENT_SCREEN_CHANNEL,
   type PatientInRoom, type PatientMedicineView, type PatientPrescriptionView, type ScreenBranding, type ScreenMessage,
+  type ShownPicture, type Stroke,
 } from './channel'
+import PictureBoard from './PictureBoard'
 
 const FREQUENCY_WORDS: Record<string, string> = {
   OD: 'Once a day', BD: 'Twice a day', TID: 'Three times a day', QID: 'Four times a day', SOS: 'Only when needed',
@@ -29,6 +32,8 @@ export default function PatientScreenPage() {
   const [branding, setBranding] = useState<ScreenBranding>({ hospitalName: null, logoUrl: null })
   const [prescription, setPrescription] = useState<PatientPrescriptionView | null>(null)
   const [patient, setPatient] = useState<PatientInRoom | null>(null)
+  const [picture, setPicture] = useState<ShownPicture | null>(null)
+  const [strokes, setStrokes] = useState<Stroke[]>([])
   const [fullscreen, setFullscreen] = useState(false)
   const onScreen = useRef<{ showing: string | null; patient: PatientInRoom | null }>({ showing: null, patient: null })
 
@@ -42,7 +47,15 @@ export default function PatientScreenPage() {
       if (data.type === 'prescription') {
         onScreen.current.showing = data.prescription?.visit_id ?? null
         setPrescription(data.prescription)
+        setPicture(null)
       }
+      if (data.type === 'picture') {
+        onScreen.current.showing = null
+        setPrescription(null)
+        setPicture(data.picture)
+        setStrokes(data.strokes)
+      }
+      if (data.type === 'strokes') setStrokes(data.strokes)
       if (data.type === 'patient') {
         onScreen.current.patient = data.patient
         setPatient(data.patient)
@@ -63,7 +76,12 @@ export default function PatientScreenPage() {
   const logo = <img src={branding.logoUrl || hospitalLogo} alt="" className="object-contain" />
   return (
     <div className="h-screen bg-white text-gray-900 overflow-hidden">
-      {prescription ? (
+      {picture ? (
+        <main className="h-full flex flex-col items-center justify-center gap-6 p-6">
+          <h1 className="text-4xl font-semibold">{picture.title}</h1>
+          <PictureBoard picture={picture} strokes={strokes} maxHeight="80vh" maxWidth="94vw" />
+        </main>
+      ) : prescription ? (
         <PrescriptionView prescription={prescription} branding={branding} logo={logo}
           timer={patient?.visit_id === prescription.visit_id ? <Timer since={patient.entered_at} /> : null} />
       ) : patient ? (

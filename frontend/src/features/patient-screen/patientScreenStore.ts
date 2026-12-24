@@ -3,7 +3,7 @@ import { create } from 'zustand'
 import { useAuthStore } from '@/features/auth/authStore'
 import {
   PATIENT_SCREEN_CHANNEL, PATIENT_SCREEN_PATH,
-  type PatientInRoom, type PatientPrescriptionView, type ScreenBranding, type ScreenMessage,
+  type PatientInRoom, type PatientPrescriptionView, type ScreenBranding, type ScreenMessage, type ShownPicture, type Stroke,
 } from './channel'
 
 interface ScreenDetailed { availLeft: number; availTop: number; availWidth: number; availHeight: number }
@@ -27,12 +27,17 @@ interface PatientScreenState {
   showing: string | null
   /** Patient whose name and timer are on the patient window. */
   patient: PatientInRoom | null
+  picture: ShownPicture | null
+  strokes: Stroke[]
   notice: string | null
   /** Switched off on this computer: rooms without a second display. */
   roomOff: boolean
   openScreen: () => Promise<void>
   showPrescription: (view: PatientPrescriptionView) => void
   hidePrescription: () => void
+  showPicture: (picture: ShownPicture) => void
+  hidePicture: () => void
+  draw: (strokes: Stroke[]) => void
   showPatient: (patient: PatientInRoom | null) => void
   setRoomOff: (off: boolean) => void
 }
@@ -49,6 +54,8 @@ export const usePatientScreen = create<PatientScreenState>()((set) => ({
   open: false,
   showing: null,
   patient: null,
+  picture: null,
+  strokes: [],
   notice: null,
   roomOff: localStorage.getItem(ROOM_OFF_KEY) === 'true',
 
@@ -78,7 +85,7 @@ export const usePatientScreen = create<PatientScreenState>()((set) => ({
 
   showPrescription: (view) => {
     prescription = view
-    set({ showing: view.visit_id })
+    set({ showing: view.visit_id, picture: null, strokes: [] })
     send({ type: 'prescription', prescription: view })
   },
 
@@ -86,6 +93,22 @@ export const usePatientScreen = create<PatientScreenState>()((set) => ({
     prescription = null
     set({ showing: null })
     send({ type: 'prescription', prescription: null })
+  },
+
+  showPicture: (picture) => {
+    prescription = null
+    set({ picture, strokes: [], showing: null })
+    send({ type: 'picture', picture, strokes: [] })
+  },
+
+  hidePicture: () => {
+    set({ picture: null, strokes: [] })
+    send({ type: 'picture', picture: null, strokes: [] })
+  },
+
+  draw: (strokes) => {
+    set({ strokes })
+    send({ type: 'strokes', strokes })
   },
 
   showPatient: (patient) => {
@@ -104,7 +127,7 @@ export const usePatientScreen = create<PatientScreenState>()((set) => ({
 }))
 
 channel.onmessage = ({ data }: MessageEvent<ScreenMessage>) => {
-  const { patient } = usePatientScreen.getState()
+  const { patient, picture, strokes } = usePatientScreen.getState()
   if (data.type === 'ready') {
     // A window that has just opened gets what this tab is showing.
     usePatientScreen.setState({
@@ -113,13 +136,16 @@ channel.onmessage = ({ data }: MessageEvent<ScreenMessage>) => {
     send({ type: 'branding', branding })
     if (patient && !data.patient) send({ type: 'patient', patient })
     if (prescription && !data.showing) send({ type: 'prescription', prescription })
+    if (picture) send({ type: 'picture', picture, strokes })
   } else if (data.type === 'closed') {
     prescription = null
-    usePatientScreen.setState({ open: false, showing: null, notice: null })
-  } else if (data.type === 'prescription') {
+    usePatientScreen.setState({ open: false, showing: null, picture: null, strokes: [], notice: null })
+  } else if (data.type === 'prescription' || data.type === 'picture') {
     // Another HMS tab took over the patient window.
     prescription = null
-    usePatientScreen.setState({ showing: data.prescription?.visit_id ?? null })
+    usePatientScreen.setState({
+      showing: data.type === 'prescription' ? data.prescription?.visit_id ?? null : null, picture: null, strokes: [],
+    })
   } else if (data.type === 'patient') {
     usePatientScreen.setState({ patient: data.patient })
   }
@@ -136,10 +162,16 @@ export function clearPrescription() {
   if (prescription) usePatientScreen.getState().hidePrescription()
 }
 
+export function clearPicture() {
+  const { picture, hidePicture } = usePatientScreen.getState()
+  if (picture) hidePicture()
+}
+
 /** Back to the hospital logo. */
 export function clearScreen() {
   const { patient, showPatient } = usePatientScreen.getState()
   clearPrescription()
+  clearPicture()
   if (patient) showPatient(null)
 }
 

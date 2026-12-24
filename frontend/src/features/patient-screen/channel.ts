@@ -30,6 +30,11 @@ export interface PatientPrescriptionView {
 /** The patient the doctor called in; the window shows the name, the time and a running timer. */
 export interface PatientInRoom { visit_id: string; name: string; entered_at: string }
 
+/** A-59: an approved picture on the patient window; ``image`` is a data URL. */
+export interface ShownPicture { title: string; credit?: string | null; image: string }
+/** Points as fractions of the picture's width and height. */
+export type Stroke = [number, number][]
+
 export interface ScreenBranding { hospitalName: string | null; logoUrl: string | null }
 
 export type ScreenMessage =
@@ -37,6 +42,8 @@ export type ScreenMessage =
   | { type: 'ping' }                                                         // are you open?
   | { type: 'branding'; branding: ScreenBranding }
   | { type: 'prescription'; prescription: PatientPrescriptionView | null }   // null = none
+  | { type: 'picture'; picture: ShownPicture | null; strokes: Stroke[] }     // replaces the prescription, and back
+  | { type: 'strokes'; strokes: Stroke[] }                                   // the doctor's drawing on the picture
   | { type: 'patient'; patient: PatientInRoom | null }                       // null = only the hospital logo
   // patient window → doctor
   | { type: 'ready'; showing: string | null; patient: PatientInRoom | null } // what is on screen

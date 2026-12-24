@@ -726,10 +726,14 @@ completion, next patient, sign-out, expired session and closed tab; the view lea
 and diagnosis; only the visit's doctor or a hospital admin can load it.
 **Out of scope:** pictures (A-59), a rooms master list.
 
-### [ ] A-59 Approved picture library for the patient screen
-Needs acceptance criteria written first. Decision 24 Dec: pictures come from a library approved by the hospital's
-doctors, never drawn by AI. Direction: upload with source, licence and credit line; a doctor approves; linked to
-ICD-10 codes; the doctor picks a suggested picture, can point or draw on it, and shows it.
+### [x] A-59 Approved picture library for the patient screen — migration 0124
+**Decision 24 Dec:** pictures come from a library approved by the hospital's doctors, never drawn by AI.
+**Scope:** upload with source, licence, credit line and ICD-10 codes; a doctor approves; the consultation page suggests
+approved pictures for the entered diagnosis, or finds them by name; the doctor shows one and draws on it live.
+**Acceptance criteria:** nothing unapproved is suggested or shown; the most specific code match comes first; only
+PNG/JPEG/WEBP, re-encoded without hidden data and not publicly served; picture and prescription never show together;
+the picture clears with the rest of the patient screen (A-58).
+**Out of scope:** the starter pictures themselves (the hospital chooses and uploads them), saving drawings.
 
 ### [ ] A-60 Local model that suggests a picture from the notes
 Needs acceptance criteria written first. Decision 24 Dec: when no ICD-10 code matches, a small text model running on
