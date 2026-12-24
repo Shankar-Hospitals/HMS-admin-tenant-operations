@@ -43,6 +43,7 @@ import AdminDashboard from '@/features/admin/AdminDashboard'
 import TenantsPage from '@/features/super_admin/TenantsPage'
 import RequisitionsPage from '@/features/requisitions/RequisitionsPage'
 import PharmacyAdminPage from '@/features/admin/PharmacyAdminPage'
+import PatientPicturesPage from '@/features/patient-screen/PatientPicturesPage'
 import PatientRoutingPage from '@/features/routing/PatientRoutingPage'
 
 import { useAuthStore } from '@/features/auth/authStore'
@@ -141,6 +142,7 @@ export default function App() {
             <Route path="/doctor/consultation/:visitId" element={<RoleGuard allowed={DOCTOR}><ConsultationPage /></RoleGuard>} />
             <Route path="/doctor/prescription/:visitId" element={<RoleGuard allowed={DOCTOR}><PrescriptionPage /></RoleGuard>} />
             <Route path="/doctor/lab-results" element={<RoleGuard allowed={DOCTOR}><LabResultsPage /></RoleGuard>} />
+            <Route path="/doctor/pictures" element={<RoleGuard allowed={DOCTOR}><PatientPicturesPage /></RoleGuard>} />
             <Route path="/lab" element={<FeatureGuard feature="lab"><RoleGuard allowed={LAB}><LabPage /></RoleGuard></FeatureGuard>} />
             <Route path="/pharmacy" element={<FeatureGuard feature="pharmacy"><RoleGuard allowed={PHARMACY}><PharmacyPage /></RoleGuard></FeatureGuard>} />
             <Route path="/pharmacy/otc" element={<FeatureGuard feature="pharmacy"><RoleGuard allowed={PHARMACY}><RetailSalePage /></RoleGuard></FeatureGuard>} />

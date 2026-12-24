@@ -42,6 +42,7 @@ from app.api.v1.routing import router as routing_router
 from app.api.v1.vitals import router as vitals_router
 from app.api.v1.master_data import router as master_data_router
 from app.api.v1.clinical_templates import router as clinical_templates_router
+from app.api.v1.patient_pictures import router as patient_pictures_router
 from app.api.v1.privacy import consents_router, notices_router
 from app.api.v1.translations import router as translations_router
 from app.api.v1.procedure_orders import router as procedure_orders_router
@@ -79,6 +80,7 @@ api_router.include_router(consultations_router, prefix="/consultations", tags=["
 api_router.include_router(clinical_alerts_router, prefix="/clinical-alerts", tags=["clinical-alerts"], **_tenant_guard)
 api_router.include_router(prescriptions_router, prefix="/prescriptions", tags=["prescriptions"], **_tenant_guard)
 api_router.include_router(clinical_templates_router, prefix="/clinical-templates", tags=["clinical-templates"], **_tenant_guard)  # A-28
+api_router.include_router(patient_pictures_router, prefix="/patient-pictures", tags=["patient-pictures"], **_tenant_guard)  # A-59
 api_router.include_router(notification_templates_router, prefix="/notification-templates", tags=["notifications"], **_tenant_guard)
 api_router.include_router(facilities_router, prefix="/facilities", tags=["facilities"], **_tenant_guard)
 api_router.include_router(tariff_router, prefix="/tariff", tags=["tariff"], **_tenant_guard)

@@ -47,6 +47,7 @@ import {
   Building,
   Palette,
   Workflow,
+  Image,
 } from 'lucide-react'
 import { P34_PERMISSIONS } from '@/services/pharmacyDashboardService'
 
@@ -156,6 +157,7 @@ export const NAV_TREE: NavEntry[] = [
             matchPaths: ['/doctor/consultation/:visitId', '/doctor/prescription/:visitId'],
           },
           { kind: 'link', id: 'lab-results', label: 'Lab Results', to: '/doctor/lab-results', icon: FileText, roles: DOCTOR },
+          { kind: 'link', id: 'patient-pictures', label: 'Patient Pictures', to: '/doctor/pictures', icon: Image, roles: DOCTOR },
         ],
       },
     ],

@@ -27,7 +27,8 @@ import { masterDataService, type ICD10Code } from '@/services/masterDataService'
 import CompleteConsultationDialog from '@/components/shared/CompleteConsultationDialog'
 import ConsultationVersionHistory from './ConsultationVersionHistory'
 import PatientScreenControl from '@/features/patient-screen/PatientScreenControl'
-import { clearScreen, usePatientScreen } from '@/features/patient-screen/patientScreenStore'
+import PicturePanel from '@/features/patient-screen/PicturePanel'
+import { clearPicture, clearScreen, usePatientScreen } from '@/features/patient-screen/patientScreenStore'
 import { usePatientScreenSetting } from '@/features/patient-screen/usePatientScreenSetting'
 
 function PriorityBadge({ priority }: { priority?: string }) {
@@ -360,6 +361,9 @@ export default function ConsultationPage() {
   const [callingIn, setCallingIn] = useState<string | null>(null)
   const { active: patientScreenOn } = usePatientScreenSetting()
   const showPatient = usePatientScreen(s => s.showPatient)
+  useEffect(() => clearPicture, [selectedVisit?.id])
+  const diagnosisCodes = [...new Set([...(watch('diagnoses') ?? []), ...(watch('provisional_diagnoses') ?? [])]
+    .filter(d => d.code && !d.free_text).map(d => d.code))]
 
   const callIn = async (v: Visit) => {
     setCallingIn(v.id)
@@ -794,6 +798,7 @@ export default function ConsultationPage() {
               )}
               </fieldset>
             </form>
+            {!isConsultationCompleted && <PicturePanel codes={diagnosisCodes} />}
             <CompleteConsultationDialog
               open={showCompleteDialog}
               isSubmitting={isCompleting}

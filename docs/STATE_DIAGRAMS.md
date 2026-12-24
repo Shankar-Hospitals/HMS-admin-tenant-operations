@@ -255,3 +255,7 @@ stateDiagram-v2
     PENDING_SIGNATURE --> CANCELLED: doctor / admin, with reason
     SIGNED --> CANCELLED: consent withdrawn, with reason (kept; PDF marked CANCELLED)
 ```
+
+## Patient picture (A-59)
+
+`PENDING` → `APPROVED` (doctor) → `RETIRED`. `PENDING` → `RETIRED` is allowed; nothing leaves `RETIRED`.
