@@ -847,6 +847,12 @@ Website team integrates; API docs and test tenant provided. Done when online boo
   - Mark done needs the bill paid, unless `urgent` with a reason. A cancelled order cannot be billed; a billed order
     cannot be cancelled here (credit note first).
   - Every step is audited and broadcast on `visit:update`. Migration reversible.
+- [x] **A-29b** Receptionists take payments (decision 24 Dec), closing the A-29 gap where reception could add a
+  procedure to the bill but not open the billing screen. The Billing & Payments screen and menu item now include
+  receptionists; the backend already allowed them to create invoices, take payments and open cash shifts.
+  Refunds, cancellations, credit notes, discount approvals and discount limits stay with billing officers and
+  admins (unchanged). Covered by `backend/tests/test_reception_payments_a29b.py` (role contract) and
+  `frontend/src/components/shared/navConfig.test.ts`.
 - [ ] **A-30** Insurance/TPA (pre-auth, claim status, co-pay split) and corporate credit with monthly statements.
 - [ ] **A-31** Health check packages (booked and billed as one item, components tracked).
 - [ ] **A-32** Doctor revenue share rules and monthly payout report.

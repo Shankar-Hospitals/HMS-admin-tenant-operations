@@ -56,6 +56,8 @@ const NURSE = ['nurse', ...ADMIN]
 const LAB = ['lab_technician', ...ADMIN]
 const PHARMACY = ['pharmacist', ...ADMIN]
 const BILLING = ['billing_officer', ...ADMIN]
+// Taking payments at the counter (A-29b): reception too. Refunds, cancellations and approvals stay BILLING.
+const BILLING_COUNTER = ['receptionist', ...BILLING]
 const RECEPTION = ['receptionist', ...ADMIN]
 const CLINICAL = ['receptionist', 'nurse', 'doctor', ...ADMIN]
 const ALL_STAFF = ['hospital_admin', 'receptionist', 'nurse', 'doctor', 'lab_technician', 'pharmacist', 'billing_officer', 'store_manager']
@@ -150,7 +152,7 @@ export default function App() {
             <Route path="/pharmacy/inventory-counts" element={<FeatureGuard feature="pharmacy"><RoleGuard allowed={['pharmacist', 'store_manager', 'hospital_admin', 'auditor', ...OPS]}><InventoryCountPage /></RoleGuard></FeatureGuard>} />
             <Route path="/admin/pharmacy/purchase-orders" element={<RoleGuard allowed={['hospital_admin', 'store_manager', ...OPS]}><PurchaseOrderPage /></RoleGuard>} />
             <Route path="/admin/pharmacy/goods-receipts" element={<RoleGuard allowed={['hospital_admin', 'store_manager', ...OPS]}><GoodsReceiptPage /></RoleGuard>} />
-            <Route path="/billing" element={<FeatureGuard feature="billing"><RoleGuard allowed={BILLING}><BillingPage /></RoleGuard></FeatureGuard>} />
+            <Route path="/billing" element={<FeatureGuard feature="billing"><RoleGuard allowed={BILLING_COUNTER}><BillingPage /></RoleGuard></FeatureGuard>} />
             <Route path="/reports/mis" element={<RoleGuard allowed={['billing_officer', 'operations_manager', ...ADMIN]}><MisReportsPage /></RoleGuard>} />
             <Route path="/cash-shift" element={<RoleGuard allowed={['receptionist', 'billing_officer', 'nurse', 'pharmacist', 'operations_manager', ...ADMIN]}><CashShiftPage /></RoleGuard>} />
             <Route path="/cash-shift" element={<RoleGuard allowed={['receptionist', 'billing_officer', 'nurse', 'pharmacist', ...ADMIN]}><CashShiftPage /></RoleGuard>} />
