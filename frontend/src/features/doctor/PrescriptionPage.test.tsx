@@ -6,6 +6,8 @@ import PrescriptionPage from './PrescriptionPage'
 import { visitService, consultationService } from '@/services/visitService'
 import { prescriptionService } from '@/services/clinicalService'
 import { templateService } from '@/services/templateService'
+import { patientClinicalService } from '@/services/patientClinicalService'
+import { usePatientScreen } from '@/features/patient-screen/patientScreenStore'
 
 const navigateMock = vi.fn()
 
@@ -18,12 +20,14 @@ vi.mock('@/services/visitService', () => ({
   consultationService: { update: vi.fn() },
 }))
 vi.mock('@/services/clinicalService', () => ({
-  prescriptionService: { create: vi.fn(), get: vi.fn(), safetyCheck: vi.fn() },
+  prescriptionService: { create: vi.fn(), get: vi.fn(), safetyCheck: vi.fn(), patientView: vi.fn() },
   SAFETY_OVERRIDE_REQUIRED: 'SAFETY_OVERRIDE_REQUIRED',
 }))
+vi.mock('@/services/patientClinicalService', () => ({ patientClinicalService: { getPatientScreen: vi.fn().mockResolvedValue({ enabled: true }) } }))
 vi.mock('@/services/templateService', () => ({
   templateService: { list: vi.fn(), create: vi.fn(), apply: vi.fn() },
 }))
+vi.mock('@/hooks/useTenantBranding', () => ({ useTenantBranding: () => ({ hospitalName: 'Test', logoUrl: null }) }))
 vi.mock('@/services/masterDataService', () => ({
   masterDataService: { searchFormularyMedicines: vi.fn().mockResolvedValue([]), searchLabTests: vi.fn().mockResolvedValue([]) },
 }))
@@ -49,6 +53,7 @@ function renderPage() {
 beforeEach(() => {
   vi.clearAllMocks()
   navigateMock.mockClear()
+  vi.mocked(patientClinicalService.getPatientScreen).mockResolvedValue({ enabled: true })
   mockedVisitService.get.mockResolvedValue(visit as never)
   mockedPrescriptionService.get.mockResolvedValue(null as never)
   mockedPrescriptionService.safetyCheck.mockResolvedValue({ warnings: [], blocking: false })
@@ -165,5 +170,83 @@ describe('PrescriptionPage — A-28 Rx sets', () => {
     expect(status.textContent).toContain('Suggested follow-up: 5 days.')
     expect(templateService.apply).toHaveBeenCalledWith('t1')
     expect(screen.getByDisplayValue('Dolo 650')).toBeTruthy()
+  })
+})
+
+describe('PrescriptionPage — A-58 Display to patient', () => {
+  const existing = {
+    id: 'rx-1', visit_id: 'visit-1', instructions: '', lab_tests: [], medicines: [{}],
+    items: [{ medicine: 'Dolo', medicine_product_id: 'p1', dose: '1', frequency: 'BD', duration: '5 days', route: 'oral' }],
+  }
+  const view = { visit_id: 'visit-1', patient_name: 'Asha Patient', medicines: [], lab_tests: [] }
+  const showing = () => usePatientScreen.getState().showing
+
+  beforeEach(() => {
+    usePatientScreen.setState({ open: true, showing: null })
+    mockedPrescriptionService.get.mockResolvedValue(existing as never)
+    mockedPrescriptionService.create.mockResolvedValue(existing as never)
+    mockedPrescriptionService.patientView.mockResolvedValue(view)
+  })
+
+  const display = async () => {
+    await screen.findByDisplayValue('5 days')
+    fireEvent.click(await screen.findByRole('button', { name: 'Display to patient' }))
+  }
+
+  it('shows an unchanged saved prescription without saving again', async () => {
+    renderPage()
+    await display()
+    await waitFor(() => expect(showing()).toBe('visit-1'))
+    expect(mockedPrescriptionService.create).not.toHaveBeenCalled()
+  })
+
+  it('saves changes before showing, and stays on the page', async () => {
+    renderPage()
+    await screen.findByDisplayValue('5 days')
+    fireEvent.change(screen.getByPlaceholderText('e.g. 500mg'), { target: { value: '2' } })
+    await display()
+    await waitFor(() => expect(showing()).toBe('visit-1'))
+    expect(mockedPrescriptionService.create.mock.calls[0][0].medicines?.[0].dose).toBe('2')
+    expect(mockedPrescriptionService.create.mock.invocationCallOrder[0])
+      .toBeLessThan(mockedPrescriptionService.patientView.mock.invocationCallOrder[0])
+    expect(navigateMock).not.toHaveBeenCalled()
+  })
+
+  it('shows nothing while an allergy warning is unanswered', async () => {
+    mockedPrescriptionService.safetyCheck.mockResolvedValue({ blocking: true, warnings: [{
+      type: 'allergy', severity: 'allergy', blocking: true, item_index: 0, medicine: 'Dolo', other: 'Paracetamol' }] })
+    renderPage()
+    await screen.findByDisplayValue('5 days')
+    fireEvent.change(screen.getByPlaceholderText('e.g. 500mg'), { target: { value: '2' } })
+    await display()
+    await screen.findByRole('dialog', { name: /prescription safety warnings/i })
+    expect(showing()).toBeNull()
+    fireEvent.change(screen.getByLabelText('Reason for Dolo'), { target: { value: 'Tolerated' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Prescribe anyway' }))
+    await waitFor(() => expect(showing()).toBe('visit-1'))
+  })
+
+  it('clears the screen when the doctor completes the consultation or leaves the page', async () => {
+    mockedConsultationService.update.mockResolvedValue({ id: 'c1', visit_id: 'visit-1', status: 'completed' } as never)
+    const page = renderPage()
+    await display()
+    await waitFor(() => expect(showing()).toBe('visit-1'))
+    page.unmount()
+    expect(showing()).toBeNull()
+
+    renderPage()
+    await display()
+    await waitFor(() => expect(showing()).toBe('visit-1'))
+    fireEvent.click(screen.getByRole('button', { name: 'Complete Consultation' }))
+    fireEvent.click(await screen.findByRole('button', { name: /yes, complete consultation/i }))
+    await waitFor(() => expect(showing()).toBeNull())
+  })
+
+  it('says so when the prescription cannot be shown', async () => {
+    mockedPrescriptionService.patientView.mockRejectedValue(new Error('offline'))
+    renderPage()
+    await display()
+    expect((await screen.findByRole('alert')).textContent).toMatch(/could not be shown/)
+    expect(showing()).toBeNull()
   })
 })

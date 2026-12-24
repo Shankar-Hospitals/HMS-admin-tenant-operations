@@ -221,7 +221,7 @@ def test_migration_is_reversible():
     _run(_register(schema))
     try:
         _alembic(schema, "upgrade", "head")
-        _alembic(schema, "downgrade", "0123")
+        _alembic(schema, "downgrade", "0124")
         assert _run(_fetch(schema, "SELECT to_regclass('patient_merges') AS t")) == [{"t": None}]
         cols = _run(_fetch(schema, "SELECT column_name FROM information_schema.columns WHERE table_schema = :s"
                                    " AND table_name = 'patients' AND column_name = 'merged_into_id'", s=schema))

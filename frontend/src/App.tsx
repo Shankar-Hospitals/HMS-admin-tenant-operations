@@ -44,6 +44,7 @@ import AdminDashboard from '@/features/admin/AdminDashboard'
 import TenantsPage from '@/features/super_admin/TenantsPage'
 import RequisitionsPage from '@/features/requisitions/RequisitionsPage'
 import PharmacyAdminPage from '@/features/admin/PharmacyAdminPage'
+import PatientPicturesPage from '@/features/patient-screen/PatientPicturesPage'
 import PatientRoutingPage from '@/features/routing/PatientRoutingPage'
 
 import { useAuthStore } from '@/features/auth/authStore'
@@ -57,6 +58,8 @@ const NURSE = ['nurse', ...ADMIN]
 const LAB = ['lab_technician', ...ADMIN]
 const PHARMACY = ['pharmacist', ...ADMIN]
 const BILLING = ['billing_officer', ...ADMIN]
+// Taking payments at the counter (A-29b): reception too. Refunds, cancellations and approvals stay BILLING.
+const BILLING_COUNTER = ['receptionist', ...BILLING]
 const RECEPTION = ['receptionist', ...ADMIN]
 const CLINICAL = ['receptionist', 'nurse', 'doctor', ...ADMIN]
 const ALL_STAFF = ['hospital_admin', 'receptionist', 'nurse', 'doctor', 'lab_technician', 'pharmacist', 'billing_officer', 'store_manager']
@@ -140,6 +143,7 @@ export default function App() {
             <Route path="/doctor/consultation/:visitId" element={<RoleGuard allowed={DOCTOR}><ConsultationPage /></RoleGuard>} />
             <Route path="/doctor/prescription/:visitId" element={<RoleGuard allowed={DOCTOR}><PrescriptionPage /></RoleGuard>} />
             <Route path="/doctor/lab-results" element={<RoleGuard allowed={DOCTOR}><LabResultsPage /></RoleGuard>} />
+            <Route path="/doctor/pictures" element={<RoleGuard allowed={DOCTOR}><PatientPicturesPage /></RoleGuard>} />
             <Route path="/lab" element={<FeatureGuard feature="lab"><RoleGuard allowed={LAB}><LabPage /></RoleGuard></FeatureGuard>} />
             <Route path="/pharmacy" element={<FeatureGuard feature="pharmacy"><RoleGuard allowed={PHARMACY}><PharmacyPage /></RoleGuard></FeatureGuard>} />
             <Route path="/pharmacy/otc" element={<FeatureGuard feature="pharmacy"><RoleGuard allowed={PHARMACY}><RetailSalePage /></RoleGuard></FeatureGuard>} />
@@ -151,7 +155,7 @@ export default function App() {
             <Route path="/pharmacy/inventory-counts" element={<FeatureGuard feature="pharmacy"><RoleGuard allowed={['pharmacist', 'store_manager', 'hospital_admin', 'auditor', ...OPS]}><InventoryCountPage /></RoleGuard></FeatureGuard>} />
             <Route path="/admin/pharmacy/purchase-orders" element={<RoleGuard allowed={['hospital_admin', 'store_manager', ...OPS]}><PurchaseOrderPage /></RoleGuard>} />
             <Route path="/admin/pharmacy/goods-receipts" element={<RoleGuard allowed={['hospital_admin', 'store_manager', ...OPS]}><GoodsReceiptPage /></RoleGuard>} />
-            <Route path="/billing" element={<FeatureGuard feature="billing"><RoleGuard allowed={BILLING}><BillingPage /></RoleGuard></FeatureGuard>} />
+            <Route path="/billing" element={<FeatureGuard feature="billing"><RoleGuard allowed={BILLING_COUNTER}><BillingPage /></RoleGuard></FeatureGuard>} />
             <Route path="/reports/mis" element={<RoleGuard allowed={['billing_officer', 'operations_manager', ...ADMIN]}><MisReportsPage /></RoleGuard>} />
             <Route path="/cash-shift" element={<RoleGuard allowed={['receptionist', 'billing_officer', 'nurse', 'pharmacist', 'operations_manager', ...ADMIN]}><CashShiftPage /></RoleGuard>} />
             <Route path="/cash-shift" element={<RoleGuard allowed={['receptionist', 'billing_officer', 'nurse', 'pharmacist', ...ADMIN]}><CashShiftPage /></RoleGuard>} />

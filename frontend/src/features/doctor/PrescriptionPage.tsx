@@ -6,7 +6,7 @@
  * then saves → visit moves to prescription_done → billing queue
  */
 import { useParams, useNavigate } from 'react-router-dom'
-import { useState, useEffect } from 'react'
+import { useState, useEffect, useRef } from 'react'
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
 import { useForm, useFieldArray, Controller } from 'react-hook-form'
 import { zodResolver } from '@hookform/resolvers/zod'
@@ -18,6 +18,9 @@ import TemplateBar from './TemplateBar'
 import { templateService, type ClinicalTemplate } from '@/services/templateService'
 import { masterDataService, type FormularyMedicineSearchResult, type LabTestMaster } from '@/services/masterDataService'
 import CompleteConsultationDialog from '@/components/shared/CompleteConsultationDialog'
+import PatientScreenControl from '@/features/patient-screen/PatientScreenControl'
+import { clearPrescription, clearScreen, usePatientScreen } from '@/features/patient-screen/patientScreenStore'
+import { usePatientScreenSetting } from '@/features/patient-screen/usePatientScreenSetting'
 
 function completionErrorMessage(error: unknown): string {
   const response = (error as { response?: { status?: number; data?: { detail?: unknown } } })?.response
@@ -267,10 +270,33 @@ export default function PrescriptionPage() {
         notes: (t.notes as string) ?? '',
       })),
     })
-  }, [existingPrescription, reset])
+    savedForm.current = JSON.stringify(getValues())
+  }, [existingPrescription, reset, getValues])
+
+  // A-58: the patient window only ever shows the saved prescription, and only while this page is open.
+  const savedForm = useRef<string | null>(null)
+  const patientScreen = usePatientScreen()
+  const { active: patientScreenOn } = usePatientScreenSetting()
+  const [displayError, setDisplayError] = useState(false)
+  useEffect(() => clearPrescription, [visitId])
+
+  const showToPatient = async () => {
+    try {
+      patientScreen.showPrescription(await prescriptionService.patientView(visitId!))
+    } catch {
+      setDisplayError(true)
+    }
+  }
+
+  const displayToPatient = () => {
+    setDisplayError(false)
+    if (!patientScreen.open) void patientScreen.openScreen()
+    if (savedForm.current !== null && savedForm.current === JSON.stringify(getValues())) return showToPatient()
+    return handleSubmit(data => submitPrescription(data, true))()
+  }
 
   // A-26: allergy / interaction warnings shown before saving; reasons are per item index.
-  const [safety, setSafety] = useState<{ warnings: SafetyWarning[]; data: RxForm } | null>(null)
+  const [safety, setSafety] = useState<{ warnings: SafetyWarning[]; data: RxForm; display: boolean } | null>(null)
 
   const medicinesPayload = (data: RxForm, reasons: Record<number, string> = {}): MedicineItemCreate[] =>
     data.medicines.map((item, index) => ({
@@ -293,15 +319,20 @@ export default function PrescriptionPage() {
       }))
 
   const { mutate: savePrescription, isPending } = useMutation({
-    mutationFn: ({ data, reasons }: { data: RxForm; reasons?: Record<number, string> }) => prescriptionService.create({
+    mutationFn: ({ data, reasons }: { data: RxForm; reasons?: Record<number, string>; display: boolean }) => prescriptionService.create({
       visit_id: visitId!,
       medicines: medicinesPayload(data, reasons),
       instructions: data.instructions,
       lab_tests: data.lab_tests?.length ? data.lab_tests.map(t => ({ test_id: t.test_id, notes: t.notes?.trim() || undefined })) : undefined,
     }),
-    onSuccess: () => {
+    onSuccess: (_saved, { data, display }) => {
       setSafety(null)
       qc.invalidateQueries({ queryKey: ['visits'] })
+      if (display) {
+        savedForm.current = JSON.stringify(data)
+        void showToPatient()
+        return
+      }
       navigate('/doctor/consultation')
     },
     onError: (error, variables) => {
@@ -309,7 +340,7 @@ export default function PrescriptionPage() {
       const detail = (error as { response?: { data?: { detail?: { code?: string; warnings?: SafetyWarning[] } } } })
         ?.response?.data?.detail
       if (detail && typeof detail === 'object' && detail.code === SAFETY_OVERRIDE_REQUIRED) {
-        setSafety({ warnings: detail.warnings ?? [], data: variables.data })
+        setSafety({ warnings: detail.warnings ?? [], data: variables.data, display: variables.display })
       }
     },
   })
@@ -361,17 +392,17 @@ export default function PrescriptionPage() {
     }
   }
 
-  const submitPrescription = async (data: RxForm) => {
+  const submitPrescription = async (data: RxForm, display = false) => {
     try {
       const check = await prescriptionService.safetyCheck({ visit_id: visitId!, items: medicinesPayload(data) })
       if (check.warnings.length) {
-        setSafety({ warnings: check.warnings, data })
+        setSafety({ warnings: check.warnings, data, display })
         return
       }
     } catch {
       // The pre-check is advisory; the save itself enforces the rules.
     }
-    savePrescription({ data })
+    savePrescription({ data, display })
   }
 
   // Path A: after medicines/Lab orders are finalized, the doctor explicitly completes
@@ -382,6 +413,7 @@ export default function PrescriptionPage() {
       qc.invalidateQueries({ queryKey: ['visits'] })
       qc.invalidateQueries({ queryKey: ['visit', visitId] })
       setShowCompleteDialog(false)
+      clearScreen()
       setCompletionSummary(true)
     },
     onError: (error) => {
@@ -392,6 +424,7 @@ export default function PrescriptionPage() {
         qc.invalidateQueries({ queryKey: ['visits'] })
         qc.invalidateQueries({ queryKey: ['visit', visitId] })
         setShowCompleteDialog(false)
+        clearScreen()
         setCompletionSummary(true)
       }
     },
@@ -629,6 +662,10 @@ export default function PrescriptionPage() {
         </div>
 
         {/* Actions */}
+        <PatientScreenControl visit={visit} />
+        {displayError && (
+          <p role="alert" className="text-sm text-red-700">The prescription could not be shown on the patient screen. Try again.</p>
+        )}
         <div className="flex gap-3">
           <button type="button" onClick={backToConsultation}
             className="border border-gray-300 text-gray-700 px-5 py-2.5 rounded-lg text-sm font-medium hover:bg-gray-50">
@@ -638,6 +675,11 @@ export default function PrescriptionPage() {
             className="bg-primary text-white px-6 py-2.5 rounded-lg text-sm font-medium hover:bg-primary/90 disabled:opacity-60">
             {isPending ? 'Saving…' : 'Save Prescription'}
           </button>
+          {patientScreenOn && <button type="button" disabled={isPending || isCompleting} onClick={() => void displayToPatient()}
+            title="Saves any changes, then shows the prescription on the patient screen"
+            className="border border-primary text-primary px-6 py-2.5 rounded-lg text-sm font-medium hover:bg-primary/5 disabled:opacity-60">
+            Display to patient
+          </button>}
           <button
             type="button"
             disabled={isPending || isCompleting}
@@ -661,7 +703,7 @@ export default function PrescriptionPage() {
           warnings={safety.warnings}
           isSaving={isPending}
           onCancel={() => setSafety(null)}
-          onConfirm={reasons => savePrescription({ data: safety.data, reasons })}
+          onConfirm={reasons => savePrescription({ data: safety.data, reasons, display: safety.display })}
         />
       )}
     </div>

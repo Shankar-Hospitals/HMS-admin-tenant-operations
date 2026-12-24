@@ -7,6 +7,7 @@ import { visitService, vitalsService, consultationService, type ConsultationCrea
 import { patientService } from '@/services/patientService'
 import { patientClinicalService } from '@/services/patientClinicalService'
 import { masterDataService } from '@/services/masterDataService'
+import { usePatientScreen } from '@/features/patient-screen/patientScreenStore'
 import type { Visit } from '@/types/common'
 
 const navigateMock = vi.fn()
@@ -25,10 +26,14 @@ vi.mock('@/services/patientService', () => ({
   patientService: { getHistory: vi.fn() },
 }))
 vi.mock('@/services/patientClinicalService', () => ({
-  patientClinicalService: { banner: vi.fn(), addAllergy: vi.fn(), bookFollowUp: vi.fn() },
+  patientClinicalService: { getPatientScreen: vi.fn(), banner: vi.fn(), addAllergy: vi.fn(), bookFollowUp: vi.fn() },
 }))
+vi.mock('@/hooks/useTenantBranding', () => ({ useTenantBranding: () => ({ hospitalName: 'Test', logoUrl: null }) }))
 vi.mock('@/components/shared/ReferralPanel', () => ({ default: () => null }))
 vi.mock('@/features/certificates/CertificatesPanel', () => ({ default: () => null }))
+vi.mock('@/services/patientPictureService', () => ({
+  patientPictureService: { list: vi.fn().mockResolvedValue([]), image: vi.fn() },
+}))
 vi.mock('@/services/masterDataService', () => ({
   masterDataService: { searchIcd10: vi.fn() },
 }))
@@ -77,6 +82,7 @@ beforeEach(() => {
   mockedPatientService.getHistory.mockResolvedValue([])
   vi.mocked(patientClinicalService.banner).mockResolvedValue({ patient_id: 'p', allergies: [], alerts: [] })
   vi.mocked(masterDataService.searchIcd10).mockResolvedValue([])
+  vi.mocked(patientClinicalService.getPatientScreen).mockResolvedValue({ enabled: false })
   mockedConsultationService.versions.mockResolvedValue([])
 })
 afterEach(cleanup)
@@ -282,5 +288,51 @@ describe('ConsultationPage — A-47 advice, diagnosis and amendments', () => {
     expect(within(history).getByText(/reason: dengue ns1 positive/i)).toBeInTheDocument()
     fireEvent.click(within(history).getByText(/version 1/i))
     expect(within(history).getByText('A01.0 Typhoid fever')).toBeInTheDocument()
+  })
+})
+
+describe('ConsultationPage — A-58 patient screen', () => {
+  const startedAt = '2026-09-07T08:30:00Z'
+  beforeEach(() => {
+    usePatientScreen.setState({ open: true, showing: null, patient: null, roomOff: false })
+    mockedVisitService.updateStatus.mockResolvedValue(
+      { ...visit, status: 'IN_CONSULTATION', consultation_started_at: startedAt } as never)
+  })
+  const onScreen = () => usePatientScreen.getState().patient
+
+  it('Call In shows the name and start time; completing the consultation removes them', async () => {
+    vi.mocked(patientClinicalService.getPatientScreen).mockResolvedValue({ enabled: true })
+    mockedConsultationService.create.mockResolvedValue({ id: 'c1', visit_id: 'visit-1', status: 'completed' } as never)
+    renderPage()
+    await screen.findByRole('region', { name: 'Patient screen' })
+    await callInAndFillChiefComplaint()
+    expect(onScreen()).toEqual({ visit_id: 'visit-1', name: 'Asha Patient', entered_at: startedAt })
+
+    fireEvent.click(screen.getByRole('button', { name: 'Hide name' }))
+    expect(onScreen()).toBeNull()
+    fireEvent.click(screen.getByRole('button', { name: 'Show name and timer' }))
+    expect(onScreen()?.name).toBe('Asha Patient')
+
+    fireEvent.click(screen.getByRole('button', { name: 'Complete Consultation' }))
+    fireEvent.click(await screen.findByRole('button', { name: /yes, complete consultation/i }))
+    await waitFor(() => expect(onScreen()).toBeNull())
+  })
+
+  it('shows nothing when the hospital has not turned it on', async () => {
+    renderPage()
+    await callInAndFillChiefComplaint()
+    expect(screen.queryByRole('region', { name: 'Patient screen' })).toBeNull()
+    expect(onScreen()).toBeNull()
+  })
+
+  it('a room can turn it off and on again on its own computer', async () => {
+    vi.mocked(patientClinicalService.getPatientScreen).mockResolvedValue({ enabled: true })
+    renderPage()
+    fireEvent.click(await screen.findByRole('button', { name: 'Turn off for this room' }))
+    expect(localStorage.getItem('hms-patient-screen-off')).toBe('true')
+    await callInAndFillChiefComplaint()
+    expect(onScreen()).toBeNull()
+    fireEvent.click(screen.getByRole('button', { name: 'Turn on for this room' }))
+    expect(screen.getByRole('button', { name: 'Turn off for this room' })).toBeTruthy()
   })
 })

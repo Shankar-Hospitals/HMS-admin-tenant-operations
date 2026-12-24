@@ -554,6 +554,9 @@ Review document: https://claude.ai/artifact/HqTKTn9bQqjFWprGanEZfw
 | 16 | A-55 AI ambient scribe pilot | after cutover |
 | 17 | A-56 AI patient-friendly visit summary | after cutover |
 | 18 | A-57 AI ICD-10 code suggestion | after cutover |
+| 19 | A-58 Patient screen in OPD rooms: name, timer and prescription | requested 24 Dec |
+| 20 | A-59 Approved picture library for the patient screen | after A-58 |
+| 21 | A-60 Local model that suggests a picture from the notes | after A-59 |
 
 A-24/A-25 (website), A-35 (ABDM), A-30 (insurance) and A-44 (kiosk) keep their existing places. If the hospital
 is empanelled under PM-JAY or a state scheme, A-35 moves up to order 7.
@@ -686,7 +689,7 @@ Direction: admin-only merge of a duplicate UHID into a surviving one;
 all visits, appointments, bills, prescriptions, allergies and documents move; the merged UHID stays as an
 alias that resolves to the survivor; full audit; no un-merge without admin and audit. Uses the A-22 dedup rule.
 
-Done (migration 0124: `patients.merged_into_id`, `merged_at`; table `patient_merges`). Acceptance criteria, covered
+Done (migration 0125: `patients.merged_into_id`, `merged_at`; table `patient_merges`). Acceptance criteria, covered
 by `backend/tests/test_patient_merge_a52.py` and `frontend/src/features/admin/patientMerge.test.tsx`:
 - Hospital admin only (`/api/v1/patient-merges`, screen Administration → People → Merge Duplicate Patients).
   A preview shows how many rows of each kind will move and changes nothing.
@@ -734,6 +737,30 @@ template registry as a document link, never as a free-text message body.
 Needs acceptance criteria written first. Direction: suggest up to 3 ICD-10 codes from the diagnosis text,
 shown beside the existing ICD-10 search; the doctor must pick; accepted vs ignored suggestions are logged
 for quality review.
+
+### [x] A-58 Patient screen in OPD rooms: name, timer and prescription — requested 24 Dec
+**Scope:** an optional patient-facing window on the room PC's second display. It shows the hospital logo; the
+patient's name, time called in and a running timer from Call In; and the saved prescription when the doctor
+presses "Display to patient", in English and the patient's language (A-51). On or off per hospital (setting) and
+per room (that computer's browser). Nothing internal is ever sent to it.
+**Acceptance criteria:** shows only a saved prescription, after allergy warnings are answered; clears on
+completion, next patient, sign-out, expired session and closed tab; the view leaves out reasons, warnings, prices
+and diagnosis; only the visit's doctor or a hospital admin can load it.
+**Out of scope:** pictures (A-59), a rooms master list.
+
+### [x] A-59 Approved picture library for the patient screen — migration 0124
+**Decision 24 Dec:** pictures come from a library approved by the hospital's doctors, never drawn by AI.
+**Scope:** upload with source, licence, credit line and ICD-10 codes; a doctor approves; the consultation page suggests
+approved pictures for the entered diagnosis, or finds them by name; the doctor shows one and draws on it live.
+**Acceptance criteria:** nothing unapproved is suggested or shown; the most specific code match comes first; only
+PNG/JPEG/WEBP, re-encoded without hidden data and not publicly served; picture and prescription never show together;
+the picture clears with the rest of the patient screen (A-58).
+**Out of scope:** the starter pictures themselves (the hospital chooses and uploads them), saving drawings.
+
+### [ ] A-60 Local model that suggests a picture from the notes
+Needs acceptance criteria written first. Decision 24 Dec: when no ICD-10 code matches, a small text model running on
+hospital hardware reads the notes and suggests approved pictures (A-59); notes never leave the hospital and the
+doctor confirms. Runs in the worker, never in a request. **Needed before start:** the server's CPU and memory.
 
 ## Track A — Billing (weeks 3–6)
 
@@ -846,6 +873,12 @@ Website team integrates; API docs and test tenant provided. Done when online boo
   - Mark done needs the bill paid, unless `urgent` with a reason. A cancelled order cannot be billed; a billed order
     cannot be cancelled here (credit note first).
   - Every step is audited and broadcast on `visit:update`. Migration reversible.
+- [x] **A-29b** Receptionists take payments (decision 24 Dec), closing the A-29 gap where reception could add a
+  procedure to the bill but not open the billing screen. The Billing & Payments screen and menu item now include
+  receptionists; the backend already allowed them to create invoices, take payments and open cash shifts.
+  Refunds, cancellations, credit notes, discount approvals and discount limits stay with billing officers and
+  admins (unchanged). Covered by `backend/tests/test_reception_payments_a29b.py` (role contract) and
+  `frontend/src/components/shared/navConfig.test.ts`.
 - [ ] **A-30** Insurance/TPA (pre-auth, claim status, co-pay split) and corporate credit with monthly statements.
 - [ ] **A-31** Health check packages (booked and billed as one item, components tracked).
 - [ ] **A-32** Doctor revenue share rules and monthly payout report.

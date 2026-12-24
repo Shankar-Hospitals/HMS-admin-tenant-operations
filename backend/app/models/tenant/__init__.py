@@ -15,6 +15,7 @@ from app.models.tenant.patient_allergy import HospitalSetting, PatientAllergy
 from app.models.tenant.referral import Referral
 from app.models.tenant.drug_interaction import DrugInteraction
 from app.models.tenant.clinical_template import ClinicalTemplate
+from app.models.tenant.patient_picture import PatientPicture
 from app.models.tenant.privacy import PatientConsent, PrivacyNotice
 from app.models.tenant.certificate import CertificateTemplate, ConsentForm, MedicalCertificate
 from app.models.tenant.translation import DisplayTranslation
@@ -114,6 +115,7 @@ __all__ = [
     "PatientAllergy",
     "DrugInteraction",
     "ClinicalTemplate",
+    "PatientPicture",
     "PatientConsent",
     "PrivacyNotice",
     "HospitalSetting",

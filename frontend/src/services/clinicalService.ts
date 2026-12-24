@@ -1,4 +1,5 @@
 import apiClient from './apiClient'
+import type { PatientPrescriptionView } from '@/features/patient-screen/channel'
 import type { Prescription, Invoice, Doctor, Department, Appointment, AppointmentSlot, CheckInResult } from '@/types/common'
 
 export interface MedicineItemCreate {
@@ -62,6 +63,10 @@ export const prescriptionService = {
 
   get: (visitId: string) =>
     apiClient.get<Prescription>(`/prescriptions/${visitId}`).then(r => r.data),
+
+  /** A-58: the saved prescription with only the fields a patient may see. */
+  patientView: (visitId: string) =>
+    apiClient.get<PatientPrescriptionView>(`/prescriptions/${visitId}/patient-view`).then(r => r.data),
 }
 
 export interface BillingApprovalRequest {

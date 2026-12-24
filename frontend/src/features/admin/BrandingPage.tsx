@@ -6,6 +6,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import ClinicalDocumentSettingsCard from './ClinicalDocumentSettingsCard'
+import PatientScreenSettingsCard from './PatientScreenSettingsCard'
 import PrivacyNoticeCard from './PrivacyNoticeCard'
 import CertificateTemplatesCard from './CertificateTemplatesCard'
 import VitalFlagRangesCard from './VitalFlagRangesCard'
@@ -174,6 +175,7 @@ export default function BrandingPage() {
       </section>
 
       <ClinicalDocumentSettingsCard />
+      <PatientScreenSettingsCard />
       <PrivacyNoticeCard />
       <CertificateTemplatesCard />
       <VitalFlagRangesCard />

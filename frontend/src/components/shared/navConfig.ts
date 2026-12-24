@@ -47,6 +47,7 @@ import {
   Building,
   Palette,
   Workflow,
+  Image,
 } from 'lucide-react'
 import { P34_PERMISSIONS } from '@/services/pharmacyDashboardService'
 
@@ -95,6 +96,8 @@ const NURSE = ['nurse', ...ADMIN]
 const LAB = ['lab_technician', ...ADMIN]
 const PHARMACY = ['pharmacist', ...ADMIN]
 const BILLING = ['billing_officer', ...ADMIN]
+// Taking payments at the counter (A-29b): reception too. Refunds, cancellations and approvals stay BILLING.
+const BILLING_COUNTER = ['receptionist', ...BILLING]
 const RECEPTION = ['receptionist', ...ADMIN]
 const CLINICAL = ['receptionist', 'nurse', 'doctor', ...ADMIN]
 const ALL_STAFF = ['hospital_admin', 'receptionist', 'nurse', 'doctor', 'lab_technician', 'pharmacist', 'billing_officer', 'store_manager']
@@ -154,6 +157,7 @@ export const NAV_TREE: NavEntry[] = [
             matchPaths: ['/doctor/consultation/:visitId', '/doctor/prescription/:visitId'],
           },
           { kind: 'link', id: 'lab-results', label: 'Lab Results', to: '/doctor/lab-results', icon: FileText, roles: DOCTOR },
+          { kind: 'link', id: 'patient-pictures', label: 'Patient Pictures', to: '/doctor/pictures', icon: Image, roles: DOCTOR },
         ],
       },
     ],
@@ -230,7 +234,7 @@ export const NAV_TREE: NavEntry[] = [
     label: 'Billing & Finance',
     icon: CreditCard,
     children: [
-      { kind: 'link', id: 'billing-payments', label: 'Billing & Payments', to: '/billing', icon: CreditCard, roles: BILLING, feature: 'billing' },
+      { kind: 'link', id: 'billing-payments', label: 'Billing & Payments', to: '/billing', icon: CreditCard, roles: BILLING_COUNTER, feature: 'billing' },
       { kind: 'link', id: 'cash-shift', label: 'Cash Shift', to: '/cash-shift', icon: CreditCard, roles: ['receptionist', 'billing_officer', 'nurse', 'pharmacist', 'hospital_admin'] },
       { kind: 'link', id: 'billing-approvals', label: 'Billing Approvals', to: '/billing/approvals', icon: CreditCard, roles: BILLING, feature: 'billing' },
     ],
