@@ -681,10 +681,32 @@ medicine instructions in English plus the second language when the patient's pre
 patient language editable at registration.
 **Out of scope:** free-text advice translation (A-56 covers AI-assisted, doctor-approved text).
 
-### [ ] A-52 Patient merge — before ER — high-risk: patient merge
-Needs acceptance criteria written first. Direction: admin-only merge of a duplicate UHID into a surviving one;
+### [x] A-52 Patient merge — before ER — high-risk: patient merge
+Direction: admin-only merge of a duplicate UHID into a surviving one;
 all visits, appointments, bills, prescriptions, allergies and documents move; the merged UHID stays as an
 alias that resolves to the survivor; full audit; no un-merge without admin and audit. Uses the A-22 dedup rule.
+
+Done (migration 0124: `patients.merged_into_id`, `merged_at`; table `patient_merges`). Acceptance criteria, covered
+by `backend/tests/test_patient_merge_a52.py` and `frontend/src/features/admin/patientMerge.test.tsx`:
+- Hospital admin only (`/api/v1/patient-merges`, screen Administration → People → Merge Duplicate Patients).
+  A preview shows how many rows of each kind will move and changes nothing.
+- Every tenant table with `patient_id` is listed as moved or kept; a test fails when a new table is in neither.
+  Moved: visits, appointments, tokens, vitals, consultations, prescriptions, lab, bills, pharmacy, returns,
+  allergies, alerts, certificates, consent forms, privacy consents, notifications, referrals, routes,
+  procedures. Kept: `audit_logs` (history is never rewritten).
+- A duplicate allergy the kept patient already has is switched off and moved as history.
+- The duplicate becomes inactive with `merged_into_id`; searching its UHID (or previous-system number) finds the
+  kept patient; plain reactivate is refused (409). The kept patient's details are not changed.
+- Refused: same patient, missing patient, either side already merged, kept record inactive, or a visit in
+  progress on the duplicate (409).
+- Both patient rows are locked; two admins merging the same duplicate at once: one wins (PostgreSQL test).
+- Undo (admin, reason) moves back exactly the rows the merge moved, switches the allergies back on, reactivates
+  the duplicate; rows added after the merge stay. Refused if already undone or the kept record was merged since.
+- Merge and undo are audited (MERGE / UNMERGE on the merge record, UPDATE on the duplicate patient), with counts
+  and UHIDs only. Migration reversible.
+
+Not in this task: suggesting duplicates automatically (the A-22 dedup rule is not built yet; the admin enters the
+two UHIDs), and blocking new visits on a merged record from every booking path.
 
 ### [ ] A-53 Follow-up recall list — before ER
 Needs acceptance criteria written first. Direction: daily list of patients whose `follow_up_date` passed
