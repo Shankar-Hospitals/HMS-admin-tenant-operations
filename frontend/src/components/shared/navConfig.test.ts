@@ -85,7 +85,7 @@ describe('navConfig RBAC filtering', () => {
   it('doctor sees Patients, Appointments, Consultation, and Lab Results', () => {
     const tree = filterNavTree(NAV_TREE, ctx({ role: 'doctor' }))
     expect(leafLabels(tree)).toEqual(
-      expect.arrayContaining(['Patients', 'Appointments', 'Consultation', 'Lab Results', 'Indents']),
+      expect.arrayContaining(['Patients', 'Appointments', 'Consultation', 'Lab Results', 'Indents', 'Clinical Reports']),
     )
     expect(leafLabels(tree)).not.toContain('Register Visit')
     expect(leafLabels(tree)).not.toContain('OPD Queue')
