@@ -823,6 +823,10 @@ once the bill is paid, or first when it is urgent (with a reason); reception the
 
 Statuses: `status` ORDERED → DONE \| CANCELLED; `billing_status` UNBILLED → BILLED \| DECLINED.
 
+Taking payment (A-29b): receptionists, billing officers and admins can create invoices and take payments
+(`POST /billing`, `/billing/{id}/pay`, `/billing/{id}/payments`) and use the Billing & Payments screen. Refunds,
+cancellations, credit notes and discount approvals remain billing officer / hospital admin only.
+
 ## Error conventions
 
 - `401`: missing or invalid authentication
