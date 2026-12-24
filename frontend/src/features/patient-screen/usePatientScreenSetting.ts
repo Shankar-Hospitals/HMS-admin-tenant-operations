@@ -9,5 +9,5 @@ export function usePatientScreenSetting() {
   })
   const roomOff = usePatientScreen(s => s.roomOff)
   const hospitalOn = data?.enabled ?? false
-  return { hospitalOn, active: hospitalOn && !roomOff }
+  return { hospitalOn, active: hospitalOn && !roomOff, suggestFromNotes: data?.suggest_from_notes ?? false }
 }

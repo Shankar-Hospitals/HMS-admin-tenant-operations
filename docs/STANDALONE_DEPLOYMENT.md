@@ -146,3 +146,23 @@ target.
   and never log Aadhaar, OTPs or tokens.
 - **Worker queue**: dead outbox events and stuck notifications. The queries are in `docs/GO_LIVE_RUNBOOK.md`,
   section 6.
+
+## 6. Optional: picture suggestions from the notes (A-60)
+
+A small language model on this server suggests patient-screen pictures from the doctor's notes. It needs no internet
+connection and has no cost per use. Budget about 5 GB of memory, 3 GB of disk and, for a few seconds per request, four
+CPU cores.
+
+1. **Program.** Download the Linux x64 CPU build of llama.cpp from its
+   [releases page](https://github.com/ggml-org/llama.cpp/releases) and unpack it so that
+   `/opt/llama.cpp/llama-server` exists. Use this build: generic builds, such as the conda-forge package, don't use the
+   processor's AVX2 instructions and were too slow to use in our test.
+2. **Model.** Put `Qwen3.5-4B-Q4_K_M.gguf` (2.7 GB, Apache 2.0) in `/opt/hms-models/`. The tested file has SHA-256
+   `00fe7986ff5f6b463e62455821146049db6f9313603938a70800d1fb69ef11a4` (Docker Hub `ai/qwen3.5:4b-q4_K_M`).
+3. **Service.** Copy `infra/systemd/hms-picture-model.service` to `/etc/systemd/system/`, then run
+   `sudo systemctl daemon-reload && sudo systemctl enable --now hms-picture-model` and
+   `curl -fsS http://127.0.0.1:8190/health`.
+4. **HMS.** Set `PICTURE_MODEL_URL=http://127.0.0.1:8190` in `.env` and restart `hms-api` and `hms-worker`.
+
+To switch it off, empty `PICTURE_MODEL_URL`, restart both services and run
+`sudo systemctl disable --now hms-picture-model`. Suggestions by diagnosis code keep working.

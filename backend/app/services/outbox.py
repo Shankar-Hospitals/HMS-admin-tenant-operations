@@ -40,6 +40,7 @@ class EventType:
     NOTIFICATION_SMS_FALLBACK = "notification.sms_fallback"
     NOTIFICATION_REPLY_RECEIVED = "notification.reply_received"
     PATIENT_OTP_REQUESTED = "patient.otp_requested"      # A-08; payload: challenge_id only
+    PICTURE_SUGGESTION_REQUESTED = "picture.suggestion_requested"   # A-60; no payload, the id is the aggregate
     VITALS_CRITICAL = "vitals.critical"                  # A-49: completed vitals with abnormal flags
 
 

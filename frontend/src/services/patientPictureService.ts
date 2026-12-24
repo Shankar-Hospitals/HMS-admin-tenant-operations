@@ -15,6 +15,12 @@ export interface PatientPicture {
   created_at: string
 }
 
+export interface PictureSuggestion {
+  id: string
+  status: 'pending' | 'done' | 'failed'
+  pictures: PatientPicture[]
+}
+
 export interface PictureUpload {
   title: string
   icd10_codes: string
@@ -38,6 +44,12 @@ export const patientPictureService = {
 
   approve: (id: string) => apiClient.post<PatientPicture>(`/patient-pictures/${id}/approve`).then(r => r.data),
   retire: (id: string) => apiClient.post<PatientPicture>(`/patient-pictures/${id}/retire`).then(r => r.data),
+
+  /** A-60: asks the hospital's local model which approved pictures fit the notes; poll `suggestion` for the answer. */
+  suggest: (notes: string) =>
+    apiClient.post<PictureSuggestion>('/patient-pictures/suggestions', { notes }).then(r => r.data),
+  suggestion: (id: string) =>
+    apiClient.get<PictureSuggestion>(`/patient-pictures/suggestions/${id}`).then(r => r.data),
 
   /** The image as a data URL: it needs the staff login, which an <img src> and the patient window do not have. */
   image: async (id: string): Promise<string> => {

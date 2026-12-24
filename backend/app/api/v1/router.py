@@ -48,6 +48,7 @@ from app.api.v1.privacy import consents_router, notices_router
 from app.api.v1.translations import router as translations_router
 from app.api.v1.procedure_orders import router as procedure_orders_router
 from app.api.v1.patient_merges import router as patient_merges_router
+from app.api.v1.follow_up_recalls import router as follow_up_recalls_router
 from app.api.v1.certificates import certificates_router, consent_router, templates_router as certificate_templates_router
 from app.core.dependencies import require_tenant_user
 
@@ -102,6 +103,7 @@ api_router.include_router(consent_router, prefix="/consent-forms", tags=["certif
 api_router.include_router(translations_router, prefix="/translations", tags=["translations"], **_tenant_guard)  # A-51
 api_router.include_router(procedure_orders_router, prefix="/procedure-orders", tags=["procedures"], **_tenant_guard)  # A-29
 api_router.include_router(patient_merges_router, prefix="/patient-merges", tags=["patients"], **_tenant_guard)  # A-52
+api_router.include_router(follow_up_recalls_router, prefix="/follow-up-recalls", tags=["appointments"], **_tenant_guard)  # A-53
 api_router.include_router(feedback_router, prefix="/feedback", tags=["feedback"], **_tenant_guard)
 api_router.include_router(nurse_departments_router, prefix="/nurse-departments", tags=["nurse-departments"], **_tenant_guard)
 api_router.include_router(nurse_roster_router, prefix="/nurse-roster", tags=["nurse-roster"], **_tenant_guard)
