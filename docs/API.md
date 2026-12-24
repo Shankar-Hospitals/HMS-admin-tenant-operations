@@ -821,6 +821,24 @@ All `hospital_admin` only; the tenant comes from the caller's token. Create and 
   `POST /api/v1/auth/change-password` and `GET /api/v1/tenants/branding`. Login, refresh and logout keep working.
   The check reads the user row, not the token claim. Staff WebSocket connections are refused in that state.
 
+## Minor procedures (A-29)
+
+The doctor orders; ordering adds no charge. Reception bills it only if the patient wants it. The nurse marks it done
+once the bill is paid, or first when it is urgent (with a reason); reception then bills it afterwards.
+
+| Method | Path | Roles | Notes |
+| --- | --- | --- | --- |
+| GET | `/api/v1/procedure-orders/options?visit_id=` | doctor, nurse, hospital_admin | Active `procedure` services with this visit's price (`null` = not priced, cannot be ordered). |
+| POST | `/api/v1/procedure-orders` | doctor (assigned) | `{visit_id, service_id, qty, notes}` → 201. Price snapshotted. 422 unpriced/inactive/not a procedure; 409 visit closed or cancelled. |
+| GET | `/api/v1/procedure-orders/visit/{visit_id}` | nurse, doctor, receptionist, billing_officer, hospital_admin | Orders on the visit, each with `billing_status` and `paid`. |
+| GET | `/api/v1/procedure-orders/pending?queue=nurse\|billing&facility_id=` | nurse, receptionist, billing_officer, hospital_admin | `nurse`: ordered, not done. `billing`: not billed or declined, not cancelled. Adds `uhid`, `patient_name`, `paid`. |
+| POST | `/api/v1/procedure-orders/{id}/bill` | receptionist, billing_officer, hospital_admin | Adds one line to the visit bill (`source = 'procedure'`). 409 if already billed/declined or cancelled. |
+| POST | `/api/v1/procedure-orders/{id}/decline` | receptionist, billing_officer, hospital_admin | `{reason}`. Never billed; an order not yet done is cancelled. 409 once done or billed. |
+| POST | `/api/v1/procedure-orders/{id}/done` | nurse, doctor (assigned), hospital_admin | `{notes, urgent, urgent_reason}`. 409 "Not paid yet" unless the bill is paid or `urgent` (422 without a reason). |
+| POST | `/api/v1/procedure-orders/{id}/cancel` | nurse, doctor (assigned), hospital_admin | `{reason}`. Only ordered, unbilled orders (409 once billed: credit note first). |
+
+Statuses: `status` ORDERED → DONE \| CANCELLED; `billing_status` UNBILLED → BILLED \| DECLINED.
+
 ## Error conventions
 
 - `401`: missing or invalid authentication

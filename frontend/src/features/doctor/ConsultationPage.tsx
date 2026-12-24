@@ -22,6 +22,7 @@ import BookFollowUpButton from '@/components/shared/BookFollowUpButton'
 import ReferralPanel from '@/components/shared/ReferralPanel'
 import VitalFlags from '@/components/shared/VitalFlags'
 import CertificatesPanel from '@/features/certificates/CertificatesPanel'
+import { ProcedureOrderPanel } from '@/features/procedures/ProcedurePanels'
 import { masterDataService, type ICD10Code } from '@/services/masterDataService'
 import CompleteConsultationDialog from '@/components/shared/CompleteConsultationDialog'
 import ConsultationVersionHistory from './ConsultationVersionHistory'
@@ -626,6 +627,7 @@ export default function ConsultationPage() {
             <ClinicalAlertBanner patientId={selectedVisit.patient_id} canEdit />
             <ReferralPanel visitId={selectedVisit.id} doctorId={selectedVisit.doctor_id} />
             <CertificatesPanel visitId={selectedVisit.id} patientId={selectedVisit.patient_id} canIssue canSign canCancel />
+            <ProcedureOrderPanel visitId={selectedVisit.id} />
             {isConsultationCompleted && (
               <div role="status" className="bg-emerald-50 border border-emerald-200 rounded-xl p-4 text-sm text-emerald-800 space-y-3">
                 <div className="flex items-start justify-between gap-3">

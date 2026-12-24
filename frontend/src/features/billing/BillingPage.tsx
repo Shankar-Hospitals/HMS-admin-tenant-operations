@@ -13,6 +13,7 @@ import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
 import { visitService } from '@/services/visitService'
 import { billingService } from '@/services/clinicalService'
 import type { Invoice } from '@/types/common'
+import { ProceduresToBill } from '@/features/procedures/ProcedurePanels'
 
 const PAYMENT_METHODS = [
   { value: 'cash', label: 'Cash', icon: '💵' },
@@ -143,6 +144,7 @@ export default function BillingPage() {
       <div className="p-6">
         <h1 className="text-2xl font-semibold text-gray-900 mb-4">Billing</h1>
         <p className="text-gray-500">No visit selected. Search for an active visit to process billing.</p>
+        <div className="mt-6"><ProceduresToBill /></div>
       </div>
     )
   }
@@ -192,6 +194,8 @@ export default function BillingPage() {
           </p>
         </div>
       )}
+
+      {step === 'build' && <ProceduresToBill visitId={visitId} />}
 
       {/* Building invoice */}
       {step === 'build' && (
