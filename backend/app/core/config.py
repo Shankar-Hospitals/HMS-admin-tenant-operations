@@ -1,5 +1,8 @@
+from ipaddress import ip_address
 from typing import List
+from urllib.parse import urlsplit
 
+from pydantic import field_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
@@ -73,6 +76,11 @@ class Settings(BaseSettings):
     LOGIN_FAILURE_WINDOW_SECONDS: int = 900
     LOGIN_LOCKOUT_SECONDS: int = 900
 
+    # Local model that suggests patient-screen pictures from the notes (A-60), e.g. http://127.0.0.1:8190.
+    # Empty = the feature is off. Only an address inside the hospital is accepted, because it receives clinical notes.
+    PICTURE_MODEL_URL: str | None = None
+    PICTURE_MODEL_TIMEOUT_SECONDS: float = 45.0
+
     # CORS
     ALLOWED_ORIGINS: List[str] = ["http://localhost:5173", "http://localhost:3000"]
 
@@ -81,6 +89,20 @@ class Settings(BaseSettings):
     INTEGRATION_MASTER_KEY_FILE: str | None = None
     INTEGRATION_MASTER_KEY: str | None = None
     INTEGRATION_MASTER_KEY_TEST_ONLY: bool = False
+
+    @field_validator("PICTURE_MODEL_URL")
+    @classmethod
+    def _model_stays_in_the_hospital(cls, value: str | None) -> str | None:
+        if not value:
+            return None
+        url = urlsplit(value)
+        try:
+            inside = url.hostname == "localhost" or ip_address(url.hostname or "").is_private
+        except ValueError:
+            inside = False
+        if url.scheme not in ("http", "https") or not inside:
+            raise ValueError("PICTURE_MODEL_URL must be localhost or a private IP address: it receives clinical notes")
+        return value
 
     model_config = SettingsConfigDict(
         env_file=".env",

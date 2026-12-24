@@ -94,3 +94,7 @@ class ClinicalDocumentSettings(BaseModel):
 class PatientScreenSettings(BaseModel):
     """A-58: whether consulting rooms may use a patient-facing second display."""
     enabled: bool = False
+
+
+class PatientScreenSettingsRead(PatientScreenSettings):
+    suggest_from_notes: bool   # A-60: this server has a local model

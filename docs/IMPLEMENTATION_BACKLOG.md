@@ -757,10 +757,16 @@ PNG/JPEG/WEBP, re-encoded without hidden data and not publicly served; picture a
 the picture clears with the rest of the patient screen (A-58).
 **Out of scope:** the starter pictures themselves (the hospital chooses and uploads them), saving drawings.
 
-### [ ] A-60 Local model that suggests a picture from the notes
-Needs acceptance criteria written first. Decision 24 Dec: when no ICD-10 code matches, a small text model running on
-hospital hardware reads the notes and suggests approved pictures (A-59); notes never leave the hospital and the
-doctor confirms. Runs in the worker, never in a request. **Needed before start:** the server's CPU and memory.
+### [x] A-60 Local model that suggests a picture from the notes
+**Decision 24 Dec:** when no ICD-10 code matches, a small text model on the hospital's own server reads the notes and
+suggests approved pictures (A-59); notes never leave the hospital and the doctor confirms.
+**Scope:** "Suggest from the notes" on the consultation page; the outbox and worker ask the model
+(llama.cpp server, `PICTURE_MODEL_URL`); off until that address is set. No migration.
+**Acceptance criteria:** the model can only choose approved pictures, or none; nothing reaches the patient until the
+doctor presses Show; the model address must be localhost or a private IP; notes are sent without patient details, are
+encrypted while they wait, deleted when read, and never logged; only the doctor who asked can read the answer; a slow or
+missing model never delays patient messages or the consultation.
+**Out of scope:** installing the model on the server (needs the hospital's go-ahead), suggesting a diagnosis (A-57).
 
 ## Track A — Billing (weeks 3–6)
 

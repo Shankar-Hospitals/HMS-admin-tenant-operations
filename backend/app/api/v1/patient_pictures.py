@@ -9,14 +9,18 @@ from typing import List, Optional
 
 from fastapi import APIRouter, Depends, File, Form, HTTPException, Query, UploadFile, status
 from fastapi.responses import Response
+from redis.exceptions import RedisError
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.dependencies import require_role
+from app.core.rate_limit import hit_rate_limit
 from app.db.engine import get_session
 from app.models.tenant.patient_picture import PatientPicture
-from app.schemas.patient_picture import PatientPictureRead, PictureStatus
-from app.services import patient_pictures as svc
+from app.schemas.patient_picture import (
+    PatientPictureRead, PictureStatus, PictureSuggestionRead, PictureSuggestionRequest,
+)
+from app.services import patient_pictures as svc, picture_suggestions
 from app.services.appointment_status import actor_id
 from app.services.audit_service import record_audit
 
@@ -80,6 +84,42 @@ async def upload_picture(
     await session.commit()
     await session.refresh(picture)
     return picture
+
+
+@router.post("/suggestions", response_model=PictureSuggestionRead, status_code=status.HTTP_202_ACCEPTED)
+async def suggest_pictures(payload: PictureSuggestionRequest, session: AsyncSession = Depends(get_session),
+                           current_user: dict = Depends(require_role("doctor"))):
+    """A-60: ask the hospital's local model which approved pictures fit these notes. The worker does the work."""
+    if not picture_suggestions.available():
+        raise HTTPException(status_code=409, detail="Suggestions from the notes are not set up on this server")
+    notes = payload.notes.strip()[:picture_suggestions.MAX_NOTES_CHARS]
+    if not notes:
+        raise HTTPException(status_code=422, detail="Write some notes first")
+    if not await hit_rate_limit("picture-suggestion", current_user["sub"], limit=10, window_seconds=60):
+        raise HTTPException(status_code=429, detail="Too many requests. Wait a minute and try again.")
+    try:
+        request_id = await picture_suggestions.request_suggestion(
+            session, tenant_schema=current_user["tenant_schema"], user_id=current_user["sub"], notes=notes)
+    except RedisError as exc:
+        raise HTTPException(status_code=503, detail="Suggestions are not available right now") from exc
+    await session.commit()
+    return {"id": request_id, "status": "pending"}
+
+
+@router.get("/suggestions/{request_id}", response_model=PictureSuggestionRead)
+async def read_picture_suggestions(request_id: uuid.UUID, session: AsyncSession = Depends(get_session),
+                                   current_user: dict = Depends(require_role("doctor"))):
+    try:
+        state = await picture_suggestions.read_suggestion(
+            current_user["tenant_schema"], current_user["sub"], request_id)
+    except RedisError as exc:
+        raise HTTPException(status_code=503, detail="Suggestions are not available right now") from exc
+    if state is None:
+        raise HTTPException(status_code=404, detail="Suggestion not found")
+    ids = [uuid.UUID(i) for i in state["picture_ids"]]
+    found = {p.id: p for p in (await session.scalars(select(PatientPicture).where(   # it may have been retired since
+        PatientPicture.id.in_(ids), PatientPicture.status == "APPROVED"))).all()} if ids else {}
+    return {"id": request_id, "status": state["status"], "pictures": [found[i] for i in ids if i in found]}
 
 
 @router.post("/{picture_id}/approve", response_model=PatientPictureRead)
