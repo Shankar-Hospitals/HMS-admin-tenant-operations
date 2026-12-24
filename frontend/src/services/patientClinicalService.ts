@@ -38,6 +38,12 @@ export interface FollowUpEligibility {
   days_since?: number | null
 }
 
+export interface PatientScreenSetting {
+  enabled: boolean
+  /** A-60: this server has a local model that suggests pictures from the notes. */
+  suggest_from_notes?: boolean
+}
+
 export const patientClinicalService = {
   banner: (patientId: string) =>
     apiClient.get<PatientBanner>(`/patient-allergies/banner/patient/${patientId}`).then(r => r.data),
@@ -51,9 +57,9 @@ export const patientClinicalService = {
   bookFollowUp: (visitId: string) =>
     apiClient.post<Appointment>('/follow-ups/book', { visit_id: visitId }).then(r => r.data),
   /** A-58: whether the hospital uses a patient-facing display in consulting rooms. */
-  getPatientScreen: () => apiClient.get<{ enabled: boolean }>('/settings/patient-screen').then(r => r.data),
+  getPatientScreen: () => apiClient.get<PatientScreenSetting>('/settings/patient-screen').then(r => r.data),
   putPatientScreen: (enabled: boolean) =>
-    apiClient.put<{ enabled: boolean }>('/settings/patient-screen', { enabled }).then(r => r.data),
+    apiClient.put<PatientScreenSetting>('/settings/patient-screen', { enabled }).then(r => r.data),
 
   getDocumentSettings: () =>
     apiClient.get<{ show_diagnosis_on_patient_copy: boolean }>('/settings/clinical-documents').then(r => r.data),

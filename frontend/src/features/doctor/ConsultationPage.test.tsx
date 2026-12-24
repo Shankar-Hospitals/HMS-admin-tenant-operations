@@ -7,6 +7,7 @@ import { visitService, vitalsService, consultationService, type ConsultationCrea
 import { patientService } from '@/services/patientService'
 import { patientClinicalService } from '@/services/patientClinicalService'
 import { masterDataService } from '@/services/masterDataService'
+import { patientPictureService } from '@/services/patientPictureService'
 import { usePatientScreen } from '@/features/patient-screen/patientScreenStore'
 import type { Visit } from '@/types/common'
 
@@ -32,7 +33,7 @@ vi.mock('@/hooks/useTenantBranding', () => ({ useTenantBranding: () => ({ hospit
 vi.mock('@/components/shared/ReferralPanel', () => ({ default: () => null }))
 vi.mock('@/features/certificates/CertificatesPanel', () => ({ default: () => null }))
 vi.mock('@/services/patientPictureService', () => ({
-  patientPictureService: { list: vi.fn().mockResolvedValue([]), image: vi.fn() },
+  patientPictureService: { list: vi.fn().mockResolvedValue([]), image: vi.fn(), suggest: vi.fn() },
 }))
 vi.mock('@/services/masterDataService', () => ({
   masterDataService: { searchIcd10: vi.fn() },
@@ -334,5 +335,14 @@ describe('ConsultationPage — A-58 patient screen', () => {
     expect(onScreen()).toBeNull()
     fireEvent.click(screen.getByRole('button', { name: 'Turn on for this room' }))
     expect(screen.getByRole('button', { name: 'Turn off for this room' })).toBeTruthy()
+  })
+
+  it('sends the local model the notes from the form, without the patient', async () => {
+    vi.mocked(patientClinicalService.getPatientScreen).mockResolvedValue({ enabled: true, suggest_from_notes: true })
+    vi.mocked(patientPictureService.suggest).mockResolvedValue({ id: 's1', status: 'done', pictures: [] })
+    renderPage()
+    await callInAndFillChiefComplaint('Ear ache')
+    fireEvent.click(await screen.findByRole('button', { name: 'Suggest from the notes' }))
+    await waitFor(() => expect(patientPictureService.suggest).toHaveBeenCalledWith('Chief complaint: Ear ache'))
   })
 })

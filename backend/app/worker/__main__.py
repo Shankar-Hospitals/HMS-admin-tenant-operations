@@ -15,6 +15,7 @@ async def _serve(once: bool) -> int:
     worker = Worker()
     if once:
         await worker.run_cycle()
+        await worker.suggester.drain()
         return 0
     stop = asyncio.Event()
     loop = asyncio.get_running_loop()
