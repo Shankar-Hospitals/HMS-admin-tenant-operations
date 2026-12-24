@@ -122,6 +122,7 @@ export const NAV_TREE: NavEntry[] = [
       { kind: 'link', id: 'patients', label: 'Patients', to: '/patients', icon: Users, roles: [...CLINICAL, ...OPS] },
       { kind: 'link', id: 'register-visit', label: 'Register Visit', to: '/register-visit', icon: UserPlus, roles: RECEPTION },
       { kind: 'link', id: 'appointments', label: 'Appointments', to: '/appointments', icon: CalendarClock, roles: [...RECEPTION, 'nurse', 'doctor', ...OPS], feature: 'appointments' },
+      { kind: 'link', id: 'follow-up-recall', label: 'Follow-up Recall', to: '/appointments/follow-up-recall', icon: CalendarClock, roles: RECEPTION, feature: 'appointments' },
       { kind: 'link', id: 'doctor-disruptions', label: 'Doctor Disruptions', to: '/appointments/disruptions', icon: CalendarX2, roles: [...RECEPTION, ...OPS], feature: 'appointments' },
       { kind: 'link', id: 'opd-queue', label: 'OPD Queue', to: '/queue', icon: ListOrdered, roles: [...RECEPTION, 'nurse', ...OPS], feature: 'opd_queue' },
       { kind: 'link', id: 'patient-routing', label: 'Patient Routing', to: '/routing', icon: Workflow, roles: [...ALL_STAFF, ...OPS] },
