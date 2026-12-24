@@ -141,6 +141,18 @@ async def undo(session: AsyncSession, record: PatientMerge, *, by: uuid.UUID, re
     return record
 
 
+async def refuse_if_merged(session: AsyncSession, patient_id: uuid.UUID) -> None:
+    """New visits and bookings must not land on a merged record (that would split the history again).
+
+    Takes a share lock on the patient row, so it waits for a merge in progress and then sees its result."""
+    row = (await session.execute(select(Patient.merged_into_id).where(Patient.id == patient_id)
+                                 .with_for_update(read=True))).first()
+    if row is None or row.merged_into_id is None:
+        return
+    kept = await resolve(session, await session.get(Patient, patient_id))
+    raise MergeError(f"This record was merged into UHID {kept.uhid}: use that record")
+
+
 async def resolve(session: AsyncSession, patient: Patient) -> Patient:
     """Follow ``merged_into_id`` to the record in use (at most a few hops)."""
     seen = set()
@@ -154,4 +166,4 @@ async def resolve(session: AsyncSession, patient: Patient) -> Patient:
 
 
 __all__ = ["ALLERGIES_OFF", "KEPT_TABLES", "MOVED_TABLES", "MergeError", "MergeInvalid", "merge", "preview",
-           "resolve", "undo"]
+           "refuse_if_merged", "resolve", "undo"]

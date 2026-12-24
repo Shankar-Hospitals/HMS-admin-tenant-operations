@@ -229,3 +229,24 @@ def test_migration_is_reversible():
         _alembic(schema, "upgrade", "head")
     finally:
         _run(_drop(schema))
+
+
+def test_no_new_visit_or_booking_on_a_merged_record(tenant):
+    source, _ = _patient(tenant)
+    target, target_uhid = _patient(tenant)
+    _merge(tenant, source, target)
+    doctor_id = uuid.uuid4()
+    _run(_exec(tenant, "INSERT INTO doctors (id, user_id, full_name, specialization, consultation_fee)"
+                       " VALUES (:d, :u, 'Dr After', 'GM', 0)", d=doctor_id, u=uuid.uuid4()))
+    with pytest.raises(HTTPException) as exc:
+        _call(tenant, lambda s: issue_token(QueueTokenCreate(patient_id=source, doctor_id=doctor_id,
+                                                             queue_type="registration"),
+                                            session=s, current_user=_user(tenant, "receptionist")))
+    assert exc.value.status_code == 409 and target_uhid in exc.value.detail
+    assert _run(_fetch(tenant, "SELECT count(*) AS n FROM visits WHERE patient_id = :s", s=source)) == [{"n": 0}]
+
+    async def direct(s):   # the same guard used by appointment booking, check-in and POST /visits
+        with pytest.raises(svc.MergeError):
+            await svc.refuse_if_merged(s, source)
+        await svc.refuse_if_merged(s, target)
+    _call(tenant, direct)
