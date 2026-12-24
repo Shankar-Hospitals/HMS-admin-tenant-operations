@@ -8,9 +8,10 @@ import { clearScreen, usePatientScreen } from './patientScreenStore'
 import { useAuthStore } from '@/features/auth/authStore'
 import { patientPictureService, type PatientPicture } from '@/services/patientPictureService'
 
-vi.mock('./usePatientScreenSetting', () => ({ usePatientScreenSetting: () => ({ hospitalOn: true, active: true }) }))
+const setting = vi.hoisted(() => ({ suggestFromNotes: false }))
+vi.mock('./usePatientScreenSetting', () => ({ usePatientScreenSetting: () => ({ hospitalOn: true, active: true, suggestFromNotes: setting.suggestFromNotes }) }))
 vi.mock('@/services/patientPictureService', () => ({
-  patientPictureService: { list: vi.fn(), image: vi.fn(), upload: vi.fn(), approve: vi.fn(), retire: vi.fn() },
+  patientPictureService: { list: vi.fn(), image: vi.fn(), upload: vi.fn(), approve: vi.fn(), retire: vi.fn(), suggest: vi.fn(), suggestion: vi.fn() },
 }))
 const service = vi.mocked(patientPictureService)
 
@@ -25,6 +26,7 @@ const wrap = (ui: React.ReactNode) => render(
 
 beforeEach(() => {
   vi.clearAllMocks()
+  setting.suggestFromNotes = false
   act(() => { clearScreen(); usePatientScreen.setState({ open: true, showing: null, patient: null }) })
   service.list.mockImplementation(async ({ codes }) => (codes ? [knee] : [knee, ear]))
   service.image.mockResolvedValue('data:image/png;base64,AAAA')
@@ -33,7 +35,7 @@ afterEach(cleanup)
 
 describe('A-59 pictures on the patient screen', () => {
   it('suggests by diagnosis code, shows the picked picture and copies the drawing', async () => {
-    wrap(<><PicturePanel codes={['M17.1']} /><PatientScreenPage /></>)
+    wrap(<><PicturePanel codes={['M17.1']} getNotes={() => ''} /><PatientScreenPage /></>)
     const show = await screen.findByRole('button', { name: 'Show Knee arthritis' })
     expect(service.list).toHaveBeenCalledWith({ codes: ['M17.1'] })
     expect(screen.queryByRole('button', { name: 'Show Middle ear' })).toBeNull()
@@ -58,7 +60,7 @@ describe('A-59 pictures on the patient screen', () => {
   })
 
   it('finds any approved picture by name', async () => {
-    wrap(<PicturePanel codes={[]} />)
+    wrap(<PicturePanel codes={[]} getNotes={() => ''} />)
     fireEvent.change(await screen.findByLabelText('Search pictures'), { target: { value: 'ear' } })
     expect(await screen.findByRole('button', { name: 'Show Middle ear' })).toBeTruthy()
     expect(service.list).not.toHaveBeenCalledWith(expect.objectContaining({ codes: expect.anything() }))
@@ -77,6 +79,52 @@ describe('A-59 pictures on the patient screen', () => {
     expect(usePatientScreen.getState().showing).toBeNull()
     act(clearScreen)
     await screen.findByRole('heading', { name: 'Welcome' })
+  })
+})
+
+describe('A-60 suggestions from the notes', () => {
+  const ask = () => fireEvent.click(screen.getByRole('button', { name: 'Suggest from the notes' }))
+
+  it('waits for the answer and shows nothing to the patient until the doctor picks', async () => {
+    setting.suggestFromNotes = true
+    service.suggest.mockResolvedValue({ id: 's1', status: 'pending', pictures: [] })
+    service.suggestion.mockResolvedValue({ id: 's1', status: 'done', pictures: [ear] })
+    wrap(<PicturePanel codes={[]} getNotes={() => 'Chief complaint: ear ache'} />)
+    ask()
+    expect(await screen.findByRole('button', { name: 'Show Middle ear' }, { timeout: 4000 })).toBeTruthy()
+    expect(service.suggest).toHaveBeenCalledWith('Chief complaint: ear ache')
+    expect(service.suggestion).toHaveBeenCalledWith('s1')
+    expect(screen.getByText(/Check that the picture fits/)).toBeTruthy()
+    expect(usePatientScreen.getState().picture).toBeNull()
+    fireEvent.click(screen.getByRole('button', { name: 'Show Middle ear' }))
+    await waitFor(() => expect(usePatientScreen.getState().picture?.title).toBe('Middle ear'))
+  })
+
+  it('says so when nothing fits, when it fails and when there are no notes', async () => {
+    setting.suggestFromNotes = true
+    let notes = ''
+    wrap(<PicturePanel codes={[]} getNotes={() => notes} />)
+    ask()
+    expect(await screen.findByText('Write some notes first.')).toBeTruthy()
+    expect(service.suggest).not.toHaveBeenCalled()
+    notes = 'Chief complaint: rash'
+    service.suggest.mockResolvedValueOnce({ id: 's1', status: 'done', pictures: [] })
+    ask()
+    expect(await screen.findByText(/No approved picture fits the notes/)).toBeTruthy()
+    service.suggest.mockResolvedValueOnce({ id: 's2', status: 'failed', pictures: [] })
+    ask()
+    expect(await screen.findByText(/No suggestion this time/)).toBeTruthy()
+  })
+
+  it('is offered only with a local model and when no code matches', async () => {
+    const first = wrap(<PicturePanel codes={[]} getNotes={() => 'x'} />)
+    expect(await screen.findByLabelText('Search pictures')).toBeTruthy()
+    expect(screen.queryByRole('button', { name: 'Suggest from the notes' })).toBeNull()
+    first.unmount()
+    setting.suggestFromNotes = true
+    wrap(<PicturePanel codes={['M17.1']} getNotes={() => 'x'} />)
+    await screen.findByRole('button', { name: 'Show Knee arthritis' })
+    expect(screen.queryByRole('button', { name: 'Suggest from the notes' })).toBeNull()
   })
 })
 

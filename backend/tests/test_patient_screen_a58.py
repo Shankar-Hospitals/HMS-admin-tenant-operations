@@ -112,9 +112,10 @@ async def test_route_is_limited_to_prescribers():
 async def test_hospital_turns_the_screen_on(ctx):  # noqa: F811
     s = ctx["session"]
     admin = {**DOCTOR, "role": "hospital_admin"}
-    assert await get_patient_screen_settings(session=s, _=DOCTOR) == {"enabled": False}   # off until chosen
+    assert await get_patient_screen_settings(session=s, _=DOCTOR) == {
+        "enabled": False, "suggest_from_notes": False}   # off until chosen
     await put_patient_screen_settings(PatientScreenSettings(enabled=True), session=s, current_user=admin)
-    assert await get_patient_screen_settings(session=s, _=DOCTOR) == {"enabled": True}
+    assert (await get_patient_screen_settings(session=s, _=DOCTOR))["enabled"] is True
     audit = (await s.execute(select(AuditLog).where(AuditLog.resource_type == "hospital_setting"))).scalar_one()
     assert (audit.old_value, audit.new_value) == ({"value": False}, {"value": True})
 

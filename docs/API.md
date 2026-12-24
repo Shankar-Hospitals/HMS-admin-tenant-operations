@@ -313,7 +313,7 @@ An optional window on the consulting room PC's second display. The doctor's tab 
 browser (`/patient-screen`, BroadcastChannel); it calls no API, needs no login and stores nothing.
 
 - `GET|PUT /api/v1/settings/patient-screen` `{enabled}` (GET: doctor, hospital_admin; PUT: hospital_admin, audited;
-  default **false**). A room without a second display turns it off on its own computer (kept in that browser).
+  default **false**). Both also return `suggest_from_notes`: whether this server has a local model (A-60). A room without a second display turns it off on its own computer (kept in that browser).
 - `GET /api/v1/prescriptions/{visit_id}/patient-view` (the visit's doctor, hospital_admin; 404 until a prescription is
   saved) → `{visit_id, patient_name, doctor_name, medicines: [{medicine, strength, dose, frequency, timing, route,
   duration, instructions, translation}], lab_tests: [{test_name, notes}], instructions, language}`. Leaves out
@@ -338,6 +338,20 @@ There is no edit: retire a picture and upload it again, so that every change is 
 - `GET /api/v1/patient-pictures/{id}/image` (doctor, hospital_admin).
 
 The doctor's browser passes the chosen picture and the drawing to the patient window; the drawing is not stored.
+
+### Suggestions from the notes (A-60)
+
+For notes without a matching ICD-10 code. A model on the hospital's own server (`PICTURE_MODEL_URL`, localhost or a
+private IP only) picks from the approved pictures; the doctor decides what to show.
+
+- `POST /api/v1/patient-pictures/suggestions` `{notes}` (doctor) → 202 `{id, status: "pending", pictures: []}`. 409 when no
+  model is set up, 422 without notes, 429 after 10 requests a minute, 503 when Redis is down. Only the first 4,000
+  characters are used.
+- `GET /api/v1/patient-pictures/suggestions/{id}` (the doctor who asked; otherwise 404) → `status` `pending`, `done` or
+  `failed`, and up to three approved `pictures`, best first (empty when none fits). Gone after 3 minutes (404).
+
+The notes wait encrypted in Redis, without a patient or visit id, until the worker handles
+`picture.suggestion_requested` (empty payload), which deletes them. Nothing is kept in PostgreSQL except the event.
 
 ## Prescribing safety: drug allergies (A-26)
 
@@ -875,16 +889,12 @@ number. `PatientRead` gains `merged_into_id`. `POST /patients/{id}/reactivate` r
 New tokens/walk-ins, appointment bookings and holds, appointment check-in and `POST /visits` return 409
 "This record was merged into UHID …" for a merged record.
 
-## Clinical reports (A-54)
+## Follow-up recall (A-53)
 
-Hospital admin and doctor. A doctor is always limited to their own visits: passing another `doctor_id` returns 403.
-Periods are tenant-local days (`start_date`, `end_date`; default this month to date; 1–366 days, else 422).
-
-| Method | Path | Notes |
-| --- | --- | --- |
-| GET | `/api/v1/reports/clinical/top-diagnoses?start_date=&end_date=&limit=&group_by=department\|doctor&doctor_id=&department_id=&facility_id=` | `{completed_consultations, rows: [{group_id, group_name, code, description, consultations, patients, rank}]}` from final ICD-10 on completed consultations. |
-| GET | `/api/v1/reports/clinical/chronic-register?condition=diabetes\|hypertension&doctor_id=&department_id=` | `{condition, icd10_blocks, patients, rows: [{patient_id, uhid, patient_name, phone, first_diagnosed_at, last_diagnosed_at, last_visit_at, diagnosed_visits, codes}]}`. Active, unmerged patients. Audited (READ). |
-| GET | `/api/v1/reports/clinical/opd-quality?start_date=&end_date=&doctor_id=&department_id=&facility_id=` | `{visits, waiting_time, consultation_time, return_within_72h: {returns, visits, rate_percent}}`; times as `{count, mean_minutes, median_minutes, p90_minutes}`. |
+| Method | Path | Roles | Notes |
+| --- | --- | --- | --- |
+| GET | `/api/v1/follow-up-recalls?date_from=&date_to=&doctor_id=&department_id=&include_closed=` | receptionist, hospital_admin | Completed consultations whose follow-up date passed with no later visit or booked appointment. Default: last 30 days, open only (none recorded, NO_ANSWER, CALLED). 422 if `date_to` < `date_from`. |
+| POST | `/api/v1/follow-up-recalls/{consultation_id}` | receptionist, hospital_admin | `{status: NO_ANSWER\|CALLED\|BOOKED\|DECLINED, note, appointment_id}`. Counts attempts; audited. 422 unknown consultation or another patient's appointment; 409 no follow-up date. |
 
 ## Error conventions
 

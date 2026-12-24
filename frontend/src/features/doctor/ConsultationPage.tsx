@@ -253,6 +253,7 @@ export default function ConsultationPage() {
     control,
     reset,
     setValue,
+    getValues,
     watch,
     formState: { errors },
   } = useForm<ConsultForm>({ resolver: zodResolver(consultSchema) })
@@ -364,6 +365,14 @@ export default function ConsultationPage() {
   useEffect(() => clearPicture, [selectedVisit?.id])
   const diagnosisCodes = [...new Set([...(watch('diagnoses') ?? []), ...(watch('provisional_diagnoses') ?? [])]
     .filter(d => d.code && !d.free_text).map(d => d.code))]
+
+  // A-60: what the local model reads: the notes and the diagnosis wording, no patient details.
+  const notesForPictures = () => [
+    ...([['Chief complaint', 'chief_complaint'], ['History', 'history'], ['Examination', 'examination'], ['Notes', 'notes']] as const)
+      .map(([label, field]) => [label, getValues(field)?.trim()]),
+    ['Diagnosis', [...(getValues('provisional_diagnoses') ?? []), ...(getValues('diagnoses') ?? [])]
+      .map(d => d.description).filter(Boolean).join(', ')],
+  ].filter(([, value]) => value).map(([label, value]) => `${label}: ${value}`).join('\n')
 
   const callIn = async (v: Visit) => {
     setCallingIn(v.id)
@@ -798,7 +807,7 @@ export default function ConsultationPage() {
               )}
               </fieldset>
             </form>
-            {!isConsultationCompleted && <PicturePanel codes={diagnosisCodes} />}
+            {!isConsultationCompleted && <PicturePanel key={selectedVisit.id} codes={diagnosisCodes} getNotes={notesForPictures} />}
             <CompleteConsultationDialog
               open={showCompleteDialog}
               isSubmitting={isCompleting}

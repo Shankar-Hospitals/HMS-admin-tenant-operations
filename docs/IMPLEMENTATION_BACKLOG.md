@@ -711,13 +711,28 @@ by `backend/tests/test_patient_merge_a52.py` and `frontend/src/features/admin/pa
 Not in this task: suggesting duplicates automatically (the A-22 dedup rule is not built yet; the admin enters the
 two UHIDs), and blocking new visits on a merged record from every booking path.
 
-### [ ] A-53 Follow-up recall list — before ER
-Needs acceptance criteria written first. Direction: daily list of patients whose `follow_up_date` passed
+### [x] A-53 Follow-up recall list — before ER
+Direction: daily list of patients whose `follow_up_date` passed
 without a visit, by doctor and department; reception marks called/booked/declined; optional reminder through
 the template registry and outbox.
 
-### [x] A-54 Clinical reports — before ER
-Direction: top diagnoses by period, department and doctor (final
+Done (migration 0126, `follow_up_recalls`). Acceptance criteria, covered by
+`backend/tests/test_follow_up_recalls_a53.py` and `frontend/src/features/appointments/followUpRecall.test.tsx`:
+- Due = a completed consultation whose `follow_up_date` is before the tenant's today, and the patient has no later
+  (non-cancelled) visit and no held/scheduled/confirmed appointment made since. Draft consultations, cancelled
+  visits, inactive and merged patient records are left out. Default window: the last 30 days; filters for
+  date range, doctor and department.
+- Reception (receptionist, admin) records NO_ANSWER or CALLED (stays on the list,
+  attempts counted) or BOOKED / DECLINED (drops off; `include_closed` shows them). BOOKED may link an appointment,
+  which must be the same patient's. Every outcome is audited (old and new status).
+- Screen: Front Office → Follow-up Recall, with a call link, note and one-tap outcomes.
+- `follow_up_recalls` is moved by patient merge (A-52). Migration reversible.
+
+Not in this task: the optional patient reminder message (needs a registered vendor template; add it when the
+hospital registers a follow-up template).
+
+### [ ] A-54 Clinical reports — before ER
+Needs acceptance criteria written first. Direction: top diagnoses by period, department and doctor (final
 ICD-10); chronic-disease registers (diabetes, hypertension) built from diagnoses; NABH OPD quality indicators
 (waiting time, consultation time, return-within-72-hours).
 
@@ -771,10 +786,16 @@ PNG/JPEG/WEBP, re-encoded without hidden data and not publicly served; picture a
 the picture clears with the rest of the patient screen (A-58).
 **Out of scope:** the starter pictures themselves (the hospital chooses and uploads them), saving drawings.
 
-### [ ] A-60 Local model that suggests a picture from the notes
-Needs acceptance criteria written first. Decision 24 Dec: when no ICD-10 code matches, a small text model running on
-hospital hardware reads the notes and suggests approved pictures (A-59); notes never leave the hospital and the
-doctor confirms. Runs in the worker, never in a request. **Needed before start:** the server's CPU and memory.
+### [x] A-60 Local model that suggests a picture from the notes
+**Decision 24 Dec:** when no ICD-10 code matches, a small text model on the hospital's own server reads the notes and
+suggests approved pictures (A-59); notes never leave the hospital and the doctor confirms.
+**Scope:** "Suggest from the notes" on the consultation page; the outbox and worker ask the model
+(llama.cpp server, `PICTURE_MODEL_URL`); off until that address is set. No migration.
+**Acceptance criteria:** the model can only choose approved pictures, or none; nothing reaches the patient until the
+doctor presses Show; the model address must be localhost or a private IP; notes are sent without patient details, are
+encrypted while they wait, deleted when read, and never logged; only the doctor who asked can read the answer; a slow or
+missing model never delays patient messages or the consultation.
+**Out of scope:** installing the model on the server (needs the hospital's go-ahead), suggesting a diagnosis (A-57).
 
 ## Track A — Billing (weeks 3–6)
 

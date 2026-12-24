@@ -1,0 +1,31 @@
+# Local language model for patient-screen picture suggestions (A-60). Optional: without it, or while
+# PICTURE_MODEL_URL is empty in .env, doctors still get pictures by diagnosis code and by name.
+# Setup: docs/STANDALONE_DEPLOYMENT.md, section 6. Logs: journalctl -u hms-picture-model
+#
+# The limits protect the insurance app on the same server. The model reads clinical notes, so it can only be
+# reached from this machine and cannot open connections to anywhere else.
+
+[Unit]
+Description=HMS picture suggestion model (llama.cpp, 127.0.0.1:8190)
+After=network.target
+
+[Service]
+Type=simple
+User=devuser
+ExecStart=/opt/llama.cpp/llama-server --model /opt/hms-models/Qwen3.5-4B-Q4_K_M.gguf \
+    --host 127.0.0.1 --port 8190 --threads 4 --ctx-size 8192 --parallel 1 \
+    --offline --no-ui --no-slots --cache-ram 0
+Restart=on-failure
+RestartSec=30
+CPUQuota=400%
+Nice=10
+MemoryMax=7G
+IPAddressDeny=any
+IPAddressAllow=localhost
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+ProtectHome=true
+
+[Install]
+WantedBy=multi-user.target

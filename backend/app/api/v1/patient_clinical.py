@@ -19,8 +19,9 @@ from app.schemas.appointment import AppointmentCreate, AppointmentRead
 from app.schemas.patient_allergy import (
     AllergyCreate, AllergyInactivate, AllergyRead, AllergyUpdate, ClinicalDocumentSettings, FollowUpBook,
     FollowUpEligibility, PatientBanner, PatientScreenSettings,
+    PatientScreenSettingsRead,
 )
-from app.services import follow_up, hospital_settings, patient_allergies
+from app.services import follow_up, hospital_settings, patient_allergies, picture_suggestions
 from app.services.appointment_status import actor_id
 from app.services.audit_service import record_audit
 from app.services.doctor_availability_service import first_free_slot
@@ -194,13 +195,14 @@ async def put_clinical_document_settings(payload: ClinicalDocumentSettings,
 
 # ── Patient screen in the consulting room (A-58) ─────────────────────────────
 
-@settings_router.get("/patient-screen", response_model=PatientScreenSettings)
+@settings_router.get("/patient-screen", response_model=PatientScreenSettingsRead)
 async def get_patient_screen_settings(session: AsyncSession = Depends(get_session),
                                       _: dict = Depends(require_role("hospital_admin", "doctor"))):
-    return {"enabled": bool(await hospital_settings.get_setting(session, hospital_settings.PATIENT_SCREEN_ENABLED))}
+    return {"enabled": bool(await hospital_settings.get_setting(session, hospital_settings.PATIENT_SCREEN_ENABLED)),
+            "suggest_from_notes": picture_suggestions.available()}
 
 
-@settings_router.put("/patient-screen", response_model=PatientScreenSettings)
+@settings_router.put("/patient-screen", response_model=PatientScreenSettingsRead)
 async def put_patient_screen_settings(payload: PatientScreenSettings, session: AsyncSession = Depends(get_session),
                                       current_user: dict = Depends(require_role("hospital_admin"))):
     old = await hospital_settings.get_setting(session, hospital_settings.PATIENT_SCREEN_ENABLED)
@@ -210,4 +212,4 @@ async def put_patient_screen_settings(payload: PatientScreenSettings, session: A
                  resource_id=hospital_settings.PATIENT_SCREEN_ENABLED,
                  old_value={"value": old}, new_value={"value": payload.enabled})
     await session.commit()
-    return payload
+    return {"enabled": payload.enabled, "suggest_from_notes": picture_suggestions.available()}
