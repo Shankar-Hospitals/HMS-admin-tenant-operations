@@ -140,6 +140,25 @@ Stock deduction occurs only for quantities actually dispensed.
 
 ---
 
+## Minor procedure order state (A-29)
+
+Two independent fields on `procedure_orders`. Ordering adds no charge; reception bills only if the patient wants it.
+
+```mermaid
+stateDiagram-v2
+    state "status" as S {
+        [*] --> ORDERED: doctor orders
+        ORDERED --> DONE: nurse, bill paid
+        ORDERED --> DONE: urgent (reason), bill later
+        ORDERED --> CANCELLED: cancel (unbilled) or patient declines
+    }
+    state "billing_status" as B {
+        [*] --> UNBILLED
+        UNBILLED --> BILLED: reception adds to bill
+        UNBILLED --> DECLINED: patient declines (not once done)
+    }
+```
+
 ## Outbox event state (A-03)
 
 Every business event is written to the tenant table `outbox_events` by `emit_event()` in the same
