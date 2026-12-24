@@ -23,6 +23,7 @@ import { useWebSocket } from '@/hooks/useWebSocket'
 import { printPrescription } from '@/utils/printPrescription'
 import type { Visit } from '@/types/common'
 import ClinicalAlertBanner from '@/components/shared/ClinicalAlertBanner'
+import { ProcedureNurseQueue } from '@/features/procedures/ProcedurePanels'
 
 function PriorityBadge({ priority }: { priority?: string }) {
   if (!priority || priority === 'normal') return null
@@ -630,6 +631,7 @@ export default function NurseVitalsPage() {
 
         {/* RIGHT: Dispatch Queue + Completed */}
         <div className="space-y-4">
+          <ProcedureNurseQueue />
           <div className="px-1 flex items-center justify-between">
             <h2 className="text-sm font-semibold text-gray-700">Dispatch Queue ({dispatchVisits.length})</h2>
           </div>

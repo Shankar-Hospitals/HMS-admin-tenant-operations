@@ -809,7 +809,21 @@ Website team integrates; API docs and test tenant provided. Done when online boo
 - [ ] **A-26** Drug–allergy and drug–drug interaction warnings at prescribing; override reason recorded. Detailed and moved earlier: see "OPD readiness before cutover".
 - [ ] **A-27** Medical certificates (sick leave, fitness) and consent forms; PDF, stored per visit. Detailed and moved earlier: see "OPD readiness before cutover".
 - [ ] **A-28** Specialty templates and doctor favourites (Rx sets, diagnoses, order sets). Detailed and moved earlier: see "OPD readiness before cutover".
-- [ ] **A-29** Minor procedure orders billed via tariff.
+- [x] **A-29** Minor procedure orders billed via tariff. Migration 0123 (`procedure_orders`).
+  Flow (decision 24 Dec): the doctor's order adds no charge; the patient goes to reception, which bills it only if
+  they want it; a patient who declines, or just leaves, pays nothing. The nurse does it once the bill is paid, or
+  first when staff mark it urgent (with a reason), and reception bills it afterwards.
+  Acceptance criteria, all covered by `backend/tests/test_procedure_orders_a29.py` and
+  `frontend/src/features/procedures/procedures.test.tsx`:
+  - Only the visit's assigned doctor orders; only active tariff services of category `procedure` with a price on the
+    visit's rate plan (or the general plan) can be ordered; the price is snapshotted at ordering.
+  - Ordering and doing the procedure add no bill line. Billing (receptionist, billing officer, admin) adds exactly one
+    line to the visit's consolidated bill at the snapshotted price with the service's GST and SAC
+    (`source = 'procedure'`); concurrent billing adds it once (PostgreSQL test); a paid bill reopens with the balance.
+  - Decline (with a reason) leaves it never billed and cancels an order not yet done; a done order cannot be declined.
+  - Mark done needs the bill paid, unless `urgent` with a reason. A cancelled order cannot be billed; a billed order
+    cannot be cancelled here (credit note first).
+  - Every step is audited and broadcast on `visit:update`. Migration reversible.
 - [ ] **A-30** Insurance/TPA (pre-auth, claim status, co-pay split) and corporate credit with monthly statements.
 - [ ] **A-31** Health check packages (booked and billed as one item, components tracked).
 - [ ] **A-32** Doctor revenue share rules and monthly payout report.

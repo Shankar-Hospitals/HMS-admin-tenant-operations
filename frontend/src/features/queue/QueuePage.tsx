@@ -12,6 +12,8 @@ import { issueErrorFrom, type IssueError } from './issueError'
 import { useViewOnly } from '@/hooks/useViewOnly'
 import { ViewOnlyBanner } from '@/components/shared/ViewOnlyBanner'
 import PatientConsentPanel from '@/features/privacy/PatientConsentPanel'
+import { ProceduresToBill } from '@/features/procedures/ProcedurePanels'
+import { useAuthStore } from '@/features/auth/authStore'
 
 const PRIORITY_BADGE: Record<string, string> = {
   emergency: 'bg-red-100 text-red-700',
@@ -30,6 +32,8 @@ const STATUS_BADGE: Record<string, string> = {
 
 export default function QueuePage() {
   const viewOnly = useViewOnly()
+  const role = useAuthStore(s => s.user?.role) ?? ''
+  const canBillProcedures = !viewOnly && ['receptionist', 'billing_officer', 'hospital_admin'].includes(role)
   const [searchParams, setSearchParams] = useSearchParams()
   const [issueForm, setIssueForm] = useState(false)
   const [issueStep, setIssueStep] = useState<'form' | 'confirm'>('form')
@@ -251,6 +255,7 @@ export default function QueuePage() {
         </button>}
       </div>
       <ViewOnlyBanner />
+      {canBillProcedures && <ProceduresToBill />}
 
       {/* Department filter */}
       {departments.length > 0 && (
