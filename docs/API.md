@@ -307,6 +307,22 @@ Endpoints:
   (snapshots taken from A-46 on) and on the external referral letter. Fills `prescriber_registration_number`
   for OPD rows of the Schedule H/H1/X register (blank when the doctor has none).
 
+## Patient screen in the consulting room (A-58)
+
+An optional window on the consulting room PC's second display. The doctor's tab sends it everything inside the
+browser (`/patient-screen`, BroadcastChannel); it calls no API, needs no login and stores nothing.
+
+- `GET|PUT /api/v1/settings/patient-screen` `{enabled}` (GET: doctor, hospital_admin; PUT: hospital_admin, audited;
+  default **false**). A room without a second display turns it off on its own computer (kept in that browser).
+- `GET /api/v1/prescriptions/{visit_id}/patient-view` (the visit's doctor, hospital_admin; 404 until a prescription is
+  saved) → `{visit_id, patient_name, doctor_name, medicines: [{medicine, strength, dose, frequency, timing, route,
+  duration, instructions, translation}], lab_tests: [{test_name, notes}], instructions, language}`. Leaves out
+  safety warnings, override and free-text reasons, prices and the diagnosis. `translation` holds the A-51 wording when
+  the patient's language is the hospital's second language, with `null` for missing parts.
+- Visit reads add `consultation_started_at`, set when the doctor presses **Call In**. The patient's name, this time and
+  a running timer show from then until the consultation is completed or the next patient is called in.
+- The window returns to the hospital logo when the doctor signs out, the session expires, or the HMS tab closes.
+
 ## Prescribing safety: drug allergies (A-26)
 
 - `POST /api/v1/prescriptions` and `PATCH /api/v1/prescriptions/{visit_id}` check every item against the patient's

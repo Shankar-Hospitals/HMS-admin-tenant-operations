@@ -25,6 +25,7 @@ class VisitRead(BaseModel):
     status: VisitStatus
     created_at: datetime
     closed_at: Optional[datetime] = None
+    consultation_started_at: Optional[datetime] = None   # when the doctor called the patient in
     # Joined display fields
     patient_name: Optional[str] = None
     doctor_name: Optional[str] = None

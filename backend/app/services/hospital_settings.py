@@ -9,7 +9,8 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.models.tenant.patient_allergy import HospitalSetting
 
 SHOW_DIAGNOSIS_ON_PATIENT_COPY = "show_diagnosis_on_patient_copy"
-DEFAULTS: dict[str, Any] = {SHOW_DIAGNOSIS_ON_PATIENT_COPY: True}
+PATIENT_SCREEN_ENABLED = "patient_screen_enabled"   # A-58
+DEFAULTS: dict[str, Any] = {SHOW_DIAGNOSIS_ON_PATIENT_COPY: True, PATIENT_SCREEN_ENABLED: False}
 
 
 async def get_setting(session: AsyncSession, key: str) -> Any:

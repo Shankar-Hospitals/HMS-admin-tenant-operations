@@ -554,6 +554,9 @@ Review document: https://claude.ai/artifact/HqTKTn9bQqjFWprGanEZfw
 | 16 | A-55 AI ambient scribe pilot | after cutover |
 | 17 | A-56 AI patient-friendly visit summary | after cutover |
 | 18 | A-57 AI ICD-10 code suggestion | after cutover |
+| 19 | A-58 Patient screen in OPD rooms: name, timer and prescription | requested 24 Dec |
+| 20 | A-59 Approved picture library for the patient screen | after A-58 |
+| 21 | A-60 Local model that suggests a picture from the notes | after A-59 |
 
 A-24/A-25 (website), A-35 (ABDM), A-30 (insurance) and A-44 (kiosk) keep their existing places. If the hospital
 is empanelled under PM-JAY or a state scheme, A-35 moves up to order 7.
@@ -712,6 +715,26 @@ template registry as a document link, never as a free-text message body.
 Needs acceptance criteria written first. Direction: suggest up to 3 ICD-10 codes from the diagnosis text,
 shown beside the existing ICD-10 search; the doctor must pick; accepted vs ignored suggestions are logged
 for quality review.
+
+### [x] A-58 Patient screen in OPD rooms: name, timer and prescription — requested 24 Dec
+**Scope:** an optional patient-facing window on the room PC's second display. It shows the hospital logo; the
+patient's name, time called in and a running timer from Call In; and the saved prescription when the doctor
+presses "Display to patient", in English and the patient's language (A-51). On or off per hospital (setting) and
+per room (that computer's browser). Nothing internal is ever sent to it.
+**Acceptance criteria:** shows only a saved prescription, after allergy warnings are answered; clears on
+completion, next patient, sign-out, expired session and closed tab; the view leaves out reasons, warnings, prices
+and diagnosis; only the visit's doctor or a hospital admin can load it.
+**Out of scope:** pictures (A-59), a rooms master list.
+
+### [ ] A-59 Approved picture library for the patient screen
+Needs acceptance criteria written first. Decision 24 Dec: pictures come from a library approved by the hospital's
+doctors, never drawn by AI. Direction: upload with source, licence and credit line; a doctor approves; linked to
+ICD-10 codes; the doctor picks a suggested picture, can point or draw on it, and shows it.
+
+### [ ] A-60 Local model that suggests a picture from the notes
+Needs acceptance criteria written first. Decision 24 Dec: when no ICD-10 code matches, a small text model running on
+hospital hardware reads the notes and suggests approved pictures (A-59); notes never leave the hospital and the
+doctor confirms. Runs in the worker, never in a request. **Needed before start:** the server's CPU and memory.
 
 ## Track A — Billing (weeks 3–6)
 

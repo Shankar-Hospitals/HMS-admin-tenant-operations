@@ -50,6 +50,11 @@ export const patientClinicalService = {
       .then(r => r.data),
   bookFollowUp: (visitId: string) =>
     apiClient.post<Appointment>('/follow-ups/book', { visit_id: visitId }).then(r => r.data),
+  /** A-58: whether the hospital uses a patient-facing display in consulting rooms. */
+  getPatientScreen: () => apiClient.get<{ enabled: boolean }>('/settings/patient-screen').then(r => r.data),
+  putPatientScreen: (enabled: boolean) =>
+    apiClient.put<{ enabled: boolean }>('/settings/patient-screen', { enabled }).then(r => r.data),
+
   getDocumentSettings: () =>
     apiClient.get<{ show_diagnosis_on_patient_copy: boolean }>('/settings/clinical-documents').then(r => r.data),
   putDocumentSettings: (show: boolean) =>

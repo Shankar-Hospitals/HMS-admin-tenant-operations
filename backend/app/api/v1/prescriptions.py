@@ -14,6 +14,7 @@ from sqlalchemy.orm import selectinload
 from app.api.dependencies import get_facility_id
 from app.core.dependencies import require_role
 from app.db.engine import get_session
+from app.models.tenant.doctor import Doctor
 from app.models.tenant.document import DOCUMENT_TYPE_PRESCRIPTION
 from app.models.tenant.lab_order import LabOrder
 from app.models.tenant.patient import Patient
@@ -26,6 +27,9 @@ from app.models.tenant.medicine_product import MedicineProduct
 from app.models.tenant.route import Route
 from app.schemas.document import DocumentVersionRead
 from app.schemas.prescription import (
+    PatientLabTestView,
+    PatientMedicineView,
+    PatientPrescriptionView,
     PrescriptionCreate,
     PrescriptionRead,
     PrescriptionSafetyCheck,
@@ -46,6 +50,7 @@ from app.services.prescription_document import (
 )
 from app.services.clinical_visit_access import authorized_clinical_visit
 from app.services.audit_service import record_audit
+from app.services.translations import translation_section
 from app.websocket.manager import ws_manager
 
 router = APIRouter()
@@ -455,6 +460,45 @@ async def get_prescription(
     data = PrescriptionRead.model_validate(rx)
     data.lab_tests = lab_order.tests if lab_order else None
     return data
+
+
+@router.get("/{visit_id}/patient-view", response_model=PatientPrescriptionView)
+async def get_patient_prescription_view(
+    visit_id: uuid.UUID,
+    session: AsyncSession = Depends(get_session),
+    current_user: dict = Depends(require_role("doctor", "hospital_admin")),
+    facility_id: uuid.UUID = Depends(get_facility_id),
+):
+    """A-58: the saved prescription as shown to the patient on the consulting room's second display.
+
+    Leaves out everything internal: safety warnings, override and free-text reasons, prices, diagnosis.
+    """
+    visit = await authorized_clinical_visit(
+        session, visit_id=visit_id, current_user=current_user, facility_id=facility_id)
+    rx = await session.scalar(select(Prescription).where(Prescription.visit_id == visit_id))
+    if not rx:
+        raise HTTPException(status_code=404, detail="Prescription not found for this visit")
+    patient = await session.get(Patient, visit.patient_id)
+    doctor = await session.get(Doctor, visit.doctor_id) if visit.doctor_id else None
+    lab_tests = await session.scalar(select(LabOrder.tests).where(LabOrder.visit_id == visit_id).limit(1))
+
+    medicines = rx.medicines or []   # keeps the order the doctor entered
+    translation = await translation_section(session, patient, medicines)
+    translated = translation["medicines"] if translation else [None] * len(medicines)
+    return PatientPrescriptionView(
+        visit_id=visit_id,
+        patient_name=f"{patient.first_name} {patient.last_name}".strip(),
+        doctor_name=doctor.full_name if doctor else None,
+        medicines=[PatientMedicineView(
+            medicine=m["medicine"], strength=m.get("strength"), dose=m.get("dose"), frequency=m.get("frequency"),
+            timing=m.get("timing_relative_to_food"), route=m.get("route"), duration=m.get("duration"),
+            instructions=m.get("instructions"), translation=words,
+        ) for m, words in zip(medicines, translated)],
+        lab_tests=[PatientLabTestView(test_name=t["test_name"], notes=t.get("notes"))
+                   for t in lab_tests or [] if t.get("test_name")],
+        instructions=rx.instructions,
+        language=translation["language"] if translation else None,
+    )
 
 
 @router.post("/{visit_id}/documents/finalize", response_model=DocumentVersionRead, status_code=status.HTTP_201_CREATED)

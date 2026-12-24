@@ -89,3 +89,8 @@ class FollowUpBook(BaseModel):
 
 class ClinicalDocumentSettings(BaseModel):
     show_diagnosis_on_patient_copy: bool = True
+
+
+class PatientScreenSettings(BaseModel):
+    """A-58: whether consulting rooms may use a patient-facing second display."""
+    enabled: bool = False
