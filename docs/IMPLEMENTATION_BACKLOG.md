@@ -731,8 +731,8 @@ Done (migration 0126, `follow_up_recalls`). Acceptance criteria, covered by
 Not in this task: the optional patient reminder message (needs a registered vendor template; add it when the
 hospital registers a follow-up template).
 
-### [ ] A-54 Clinical reports — before ER
-Needs acceptance criteria written first. Direction: top diagnoses by period, department and doctor (final
+### [x] A-54 Clinical reports — before ER
+Direction: top diagnoses by period, department and doctor (final
 ICD-10); chronic-disease registers (diabetes, hypertension) built from diagnoses; NABH OPD quality indicators
 (waiting time, consultation time, return-within-72-hours).
 
