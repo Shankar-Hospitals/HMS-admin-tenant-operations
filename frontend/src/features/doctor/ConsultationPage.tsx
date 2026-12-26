@@ -2,15 +2,15 @@
  * Doctor Consultation Page
  *
  * Shows: patient info, vitals summary, SOAP notes form, ICD-10 diagnosis
- * Handles visits with status "vitals_done" → moves to "in_consultation" when opened
+ * Handles visits in WAITING_FOR_DOCTOR → "Call In" moves them to IN_CONSULTATION
  */
-import { useState, useCallback, useEffect } from 'react'
+import { Fragment, useState, useCallback, useEffect, useRef } from 'react'
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
 import { useNavigate, useLocation } from 'react-router-dom'
 import { useForm, useFieldArray } from 'react-hook-form'
 import TemplateBar from './TemplateBar'
 import type { ClinicalTemplate } from '@/services/templateService'
-import { zodResolver } from '@hookform/resolvers/zod'
+import { zodFormResolver } from '@/lib/zodFormResolver'
 import { z } from 'zod'
 import { visitService, vitalsService, consultationService } from '@/services/visitService'
 import { patientService } from '@/services/patientService'
@@ -119,6 +119,11 @@ function consultationErrorMessage(error: unknown): string {
   return response?.status ? `${message} (HTTP ${response.status})` : message
 }
 
+function callInErrorMessage(error: unknown): string {
+  const detail = (error as { response?: { data?: { detail?: unknown } } })?.response?.data?.detail
+  return typeof detail === 'string' ? detail : 'the server did not accept it'
+}
+
 /**
  * A completed consultation cannot be re-completed; the backend rejects the
  * replay with 400. Treat this specific case as an idempotent success so a
@@ -203,7 +208,7 @@ export default function ConsultationPage() {
     refetchInterval: 30_000,
   })
 
-  // Visits where consultation is saved but prescription not yet written (doctor abandoned mid-flow)
+  // Patients already with the doctor: called in, or consultation saved but not yet completed
   const { data: inConsultationVisits = [], refetch: refetchInConsultation } = useQuery({
     queryKey: ['visits', 'in_consultation'],
     queryFn: () => visitService.list({ status: 'in_consultation' }),
@@ -256,7 +261,7 @@ export default function ConsultationPage() {
     getValues,
     watch,
     formState: { errors },
-  } = useForm<ConsultForm>({ resolver: zodResolver(consultSchema) })
+  } = useForm<ConsultForm>({ resolver: zodFormResolver(consultSchema) })
 
   const { fields: diagFields, append: appendDiag, remove: removeDiag } = useFieldArray({
     control,
@@ -292,44 +297,51 @@ export default function ConsultationPage() {
     return Object.values(content).some(Boolean) ? content : 'Write at least one section before saving a template.'
   }
 
-  const selectVisit = async (v: Visit) => {
+  // The visit on screen. Data that arrives late for another visit is dropped, never shown on this one.
+  const openVisitId = useRef<string | null>(null)
+
+  // Everything belonging to the previous patient is cleared before the next one opens.
+  const openVisit = (v: Visit) => {
+    openVisitId.current = v.id
     setSelectedVisit(v)
     setExistingConsultation(null)
+    setVitals(null)
     setAmending(false)
+    setAmendReason('')
     setActiveTab('consultation')
-    reset()
-    try {
-      const vData = await vitalsService.get(v.id)
-      setVitals(vData)
-    } catch {
-      setVitals(null)
-    }
+    resetSaveError()
+    resetFrom(null)
+  }
+
+  const selectVisit = async (v: Visit) => {
+    openVisit(v)
+    setLoadingSaved(false)
+    const vData = await vitalsService.get(v.id).catch(() => null)
+    if (openVisitId.current === v.id) setVitals(vData)
   }
 
   // Resume editing an already-saved consultation (coming back from PrescriptionPage)
   const resumeVisit = async (v: Visit) => {
-    setSelectedVisit(v)
-    setActiveTab('consultation')
-    setAmending(false)
-    setAmendReason('')
-    setLoadingSaved(true)
-    try {
-      const [vData, consult] = await Promise.all([
-        vitalsService.get(v.id).catch(() => null),
-        consultationService.get(v.id).catch(() => null),
-      ])
-      setVitals(vData)
-      setExistingConsultation(consult)
-      resetFrom(consult)
-    } catch {
-      setVitals(null)
-      setExistingConsultation(null)
-      reset()
-    } finally {
-      setLoadingSaved(false)
+    setCallInError(null)
+    // Already open: reloading would discard what the doctor has typed.
+    if (selectedVisit?.id === v.id) {
+      setActiveTab('consultation')
+      return
     }
+    openVisit(v)
+    setLoadingSaved(true)
+    const [vData, consult] = await Promise.all([
+      vitalsService.get(v.id).catch(() => null),
+      consultationService.get(v.id).catch(() => null),
+    ])
+    if (openVisitId.current !== v.id) return
+    setVitals(vData)
+    setExistingConsultation(consult)
+    resetFrom(consult)
+    setLoadingSaved(false)
   }
 
+  // Always resets to explicit values: a bare reset() would restore the last consultation loaded here.
   function resetFrom(consult: Consultation | null) {
     const asForm = (list?: Consultation['diagnosis_icd10']) =>
       (list ?? []).map(d => ({ code: d.code ?? '', description: d.description, master_id: d.master_id ?? '', free_text: !!d.free_text }))
@@ -347,19 +359,22 @@ export default function ConsultationPage() {
   }
 
   // Auto-resume when navigated back from PrescriptionPage
+  const resumedFor = useRef<string | null>(null)
   useEffect(() => {
     const resumeId = (location.state as { resumeVisitId?: string } | null)?.resumeVisitId
-    if (!resumeId) return
-    // Find the visit in in_consultation list (already saved consultation, pending prescription)
+    // Once per navigation: the lists refresh often, and must not pull the doctor back to this patient.
+    if (!resumeId || resumedFor.current === location.key) return
     const match = inConsultationVisits.find(v => v.id === resumeId)
     if (!match) return
-    // Clear navigation state so we don't retrigger on re-render
+    resumedFor.current = location.key
+    // Clear navigation state so a page reload does not resume again
     window.history.replaceState({}, '')
     resumeVisit(match)
   // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [inConsultationVisits, location.state])
+  }, [inConsultationVisits, location.state, location.key])
 
   const [callingIn, setCallingIn] = useState<string | null>(null)
+  const [callInError, setCallInError] = useState<string | null>(null)
   const { active: patientScreenOn } = usePatientScreenSetting()
   const showPatient = usePatientScreen(s => s.showPatient)
   useEffect(() => clearPicture, [selectedVisit?.id])
@@ -376,21 +391,25 @@ export default function ConsultationPage() {
 
   const callIn = async (v: Visit) => {
     setCallingIn(v.id)
+    setCallInError(null)
     clearScreen()   // the previous patient's name never stays up for the next one
     let current = v
     try {
-      const { status, consultation_started_at } = await visitService.updateStatus(v.id, 'in_consultation')
+      const { status, consultation_started_at } = await visitService.updateStatus(v.id, 'IN_CONSULTATION')
       current = { ...v, status, consultation_started_at }
       if (patientScreenOn && consultation_started_at) {
         showPatient({ visit_id: v.id, name: v.patient_name ?? '', entered_at: consultation_started_at })
       }
       qc.invalidateQueries({ queryKey: ['visits'] })
-    } catch { /* ignore — form still opens */ }
+    } catch (error) {
+      // The form still opens, so care is not blocked, but the doctor must know the patient still shows as waiting.
+      setCallInError(`Call In for ${v.patient_name ?? 'this patient'} was not registered: ${callInErrorMessage(error)}. The patient may still show as waiting.`)
+    }
     setCallingIn(null)
     await selectVisit(current)
   }
 
-  const { mutate: saveConsultation, isPending, error: saveError } = useMutation({
+  const { mutate: saveConsultation, isPending, error: saveError, reset: resetSaveError } = useMutation({
     mutationFn: (data: ConsultForm) => {
       const payload = { visit_id: selectedVisit!.id, ...consultationPayload(data) }
       // Use PATCH if consultation already exists (editing), POST if new
@@ -420,7 +439,7 @@ export default function ConsultationPage() {
       clearScreen()
       setSelectedVisit(null)
       setExistingConsultation(null)
-      reset()
+      resetFrom(null)
     },
     onError: (error) => {
       if (isAlreadyCompletedReplay(error)) {
@@ -431,7 +450,7 @@ export default function ConsultationPage() {
         clearScreen()
         setSelectedVisit(null)
         setExistingConsultation(null)
-        reset()
+        resetFrom(null)
       }
     },
   })
@@ -449,13 +468,16 @@ export default function ConsultationPage() {
     },
   })
 
+  // No switching patients while a save or call-in is on its way: its result belongs to the patient on screen.
+  const queueLocked = isPending || isCompleting || isAmending || callingIn !== null
+
   const isConsultationCompleted = existingConsultation?.status === 'completed' || existingConsultation?.status === 'amended'
   const isAmended = existingConsultation?.status === 'amended'
 
   return (
     <div className="p-6 space-y-6 flex gap-6">
       {/* Left: patient queue */}
-      <div className="w-72 shrink-0 space-y-3">
+      <fieldset disabled={queueLocked} aria-label="Patient lists" className="w-72 min-w-0 shrink-0 space-y-3">
         <div>
           <h2 className="text-sm font-semibold text-gray-700">
             Patients for Consultation
@@ -514,14 +536,14 @@ export default function ConsultationPage() {
           </div>
         </div>
 
-        {/* Resume Prescription — consultation saved but prescription not yet written */}
+        {/* In Consultation — called in, or consultation saved but not yet completed */}
         {inConsultationVisits.length > 0 && (
           <div className="bg-white rounded-xl border border-amber-200 overflow-hidden">
             <div className="px-4 py-2.5 bg-amber-50 border-b border-amber-200 flex items-center gap-2">
               <svg className="w-3.5 h-3.5 text-amber-500" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                 <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M12 9v2m0 4h.01M10.29 3.86L1.82 18a2 2 0 001.71 3h16.94a2 2 0 001.71-3L13.71 3.86a2 2 0 00-3.42 0z" />
               </svg>
-              <span className="text-xs font-semibold text-amber-700">Resume Prescription</span>
+              <span className="text-xs font-semibold text-amber-700">In Consultation</span>
               <span className="ml-auto text-xs bg-amber-100 text-amber-700 px-1.5 py-0.5 rounded-full font-medium">{inConsultationVisits.length}</span>
             </div>
             <div className="divide-y divide-amber-100">
@@ -541,7 +563,7 @@ export default function ConsultationPage() {
                     <PriorityBadge priority={v.priority} />
                     <VitalFlags flags={v.vital_flags} compact />
                   </div>
-                  <p className="text-xs text-amber-600 mt-0.5">Consultation saved — click to edit &amp; write prescription</p>
+                  <p className="text-xs text-amber-600 mt-0.5">In consultation — click to continue</p>
                 </button>
               ))}
             </div>
@@ -584,11 +606,14 @@ export default function ConsultationPage() {
             </div>
           )}
         </div>
-      </div>
+      </fieldset>
 
       {/* Right: consultation form */}
       <div className="flex-1 space-y-5">
         <PatientScreenControl visit={selectedVisit} />
+        {callInError && (
+          <p role="alert" className="text-sm text-red-700 bg-red-50 border border-red-200 rounded-lg px-3 py-2">{callInError}</p>
+        )}
         <div className="flex items-center justify-between">
           <h1 className="text-2xl font-semibold text-gray-900">
             {selectedVisit ? `Consultation — ${selectedVisit.patient_name}` : 'Doctor Consultation'}
@@ -636,7 +661,7 @@ export default function ConsultationPage() {
         ) : activeTab === 'history' ? (
           <PatientHistoryPanel history={patientHistory} loading={historyLoading} />
         ) : (
-          <>
+          <Fragment key={selectedVisit.id}>
             <ClinicalAlertBanner patientId={selectedVisit.patient_id} canEdit />
             <ReferralPanel visitId={selectedVisit.id} doctorId={selectedVisit.doctor_id} />
             <CertificatesPanel visitId={selectedVisit.id} patientId={selectedVisit.patient_id} canIssue canSign canCancel />
@@ -787,7 +812,7 @@ export default function ConsultationPage() {
                 </div>
               ) : !isConsultationCompleted && (
               <div className="flex gap-3 pt-2 border-t border-gray-100">
-                  <button type="button" onClick={() => setSelectedVisit(null)}
+                  <button type="button" onClick={() => { setCallInError(null); setSelectedVisit(null) }}
                     className="border border-gray-300 text-gray-700 px-5 py-2.5 rounded-lg text-sm font-medium hover:bg-gray-50">
                     Cancel
                   </button>
@@ -815,7 +840,7 @@ export default function ConsultationPage() {
               onCancel={() => { if (!isCompleting) setShowCompleteDialog(false) }}
               onConfirm={handleSubmit(d => completeConsultation(d))}
             />
-          </>
+          </Fragment>
         )}
       </div>
     </div>

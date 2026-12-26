@@ -9,7 +9,7 @@ import { useParams, useNavigate } from 'react-router-dom'
 import { useState, useEffect, useRef } from 'react'
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
 import { useForm, useFieldArray, Controller } from 'react-hook-form'
-import { zodResolver } from '@hookform/resolvers/zod'
+import { zodFormResolver } from '@/lib/zodFormResolver'
 import { z } from 'zod'
 import { visitService, consultationService } from '@/services/visitService'
 import { prescriptionService, SAFETY_OVERRIDE_REQUIRED, type MedicineItemCreate, type SafetyWarning } from '@/services/clinicalService'
@@ -22,12 +22,17 @@ import PatientScreenControl from '@/features/patient-screen/PatientScreenControl
 import { clearPrescription, clearScreen, usePatientScreen } from '@/features/patient-screen/patientScreenStore'
 import { usePatientScreenSetting } from '@/features/patient-screen/usePatientScreenSetting'
 
-function completionErrorMessage(error: unknown): string {
+type AfterSave = 'leave' | 'display' | 'complete'
+
+function errorMessage(error: unknown, fallback: string): string {
   const response = (error as { response?: { status?: number; data?: { detail?: unknown } } })?.response
   const detail = response?.data?.detail
-  const message = typeof detail === 'string' ? detail : 'Consultation could not be completed.'
+  const message = typeof detail === 'string' ? detail : fallback
   return response?.status ? `${message} (HTTP ${response.status})` : message
 }
+
+const saveErrorMessage = (error: unknown) => errorMessage(error, 'Prescription could not be saved.')
+const completionErrorMessage = (error: unknown) => errorMessage(error, 'Consultation could not be completed.')
 
 const PRESET_FREQUENCIES: { value: string; label: string }[] = [
   { value: 'OD',  label: 'OD — Once Daily' },
@@ -211,7 +216,7 @@ export default function PrescriptionPage() {
   const backToConsultation = () => navigate('/doctor/consultation', { state: { resumeVisitId: visitId } })
   const qc = useQueryClient()
   const [showCompleteDialog, setShowCompleteDialog] = useState(false)
-  const [completionSummary, setCompletionSummary] = useState(false)
+  const [completionSummary, setCompletionSummary] = useState<string | null>(null)
 
   const { data: visit } = useQuery({
     queryKey: ['visit', visitId],
@@ -229,17 +234,20 @@ export default function PrescriptionPage() {
     getValues,
     formState: { errors },
   } = useForm<RxForm>({
-    resolver: zodResolver(rxSchema),
+    resolver: zodFormResolver(rxSchema),
     defaultValues: { medicines: [], lab_tests: [] },
   })
 
   const { fields, append, remove } = useFieldArray({ control, name: 'medicines' })
   const { fields: labFields, append: appendLab, remove: removeLab } = useFieldArray({ control, name: 'lab_tests' })
 
-  const { data: existingPrescription } = useQuery({
+  const { data: existingPrescription, isSuccess: prescriptionLoaded, error: prescriptionLoadError } = useQuery({
     queryKey: ['prescription', visitId],
     queryFn: () => prescriptionService.get(visitId!),
     enabled: !!visitId,
+    // Loaded fresh each time the page opens, then never again: a refetch would reset the form over unsaved medicines.
+    staleTime: Infinity,
+    gcTime: 0,
   })
 
   useEffect(() => {
@@ -280,6 +288,12 @@ export default function PrescriptionPage() {
   const [displayError, setDisplayError] = useState(false)
   useEffect(() => clearPrescription, [visitId])
 
+  const hasUnsavedChanges = () => {
+    if (savedForm.current !== null) return savedForm.current !== JSON.stringify(getValues())
+    const { medicines, lab_tests, instructions } = getValues()
+    return medicines.length > 0 || lab_tests.length > 0 || !!instructions?.trim()
+  }
+
   const showToPatient = async () => {
     try {
       patientScreen.showPrescription(await prescriptionService.patientView(visitId!))
@@ -291,12 +305,12 @@ export default function PrescriptionPage() {
   const displayToPatient = () => {
     setDisplayError(false)
     if (!patientScreen.open) void patientScreen.openScreen()
-    if (savedForm.current !== null && savedForm.current === JSON.stringify(getValues())) return showToPatient()
-    return handleSubmit(data => submitPrescription(data, true))()
+    if (savedForm.current !== null && !hasUnsavedChanges()) return showToPatient()
+    return handleSubmit(data => submitPrescription(data, 'display'))()
   }
 
   // A-26: allergy / interaction warnings shown before saving; reasons are per item index.
-  const [safety, setSafety] = useState<{ warnings: SafetyWarning[]; data: RxForm; display: boolean } | null>(null)
+  const [safety, setSafety] = useState<{ warnings: SafetyWarning[]; data: RxForm; after: AfterSave; snapshot: string } | null>(null)
 
   const medicinesPayload = (data: RxForm, reasons: Record<number, string> = {}): MedicineItemCreate[] =>
     data.medicines.map((item, index) => ({
@@ -318,18 +332,25 @@ export default function PrescriptionPage() {
         safety_override_reason: reasons[index]?.trim() || undefined,
       }))
 
-  const { mutate: savePrescription, isPending } = useMutation({
-    mutationFn: ({ data, reasons }: { data: RxForm; reasons?: Record<number, string>; display: boolean }) => prescriptionService.create({
+  // True from "Yes, Complete" until the save starts, while the form is validated and safety-checked.
+  const [preparing, setPreparing] = useState(false)
+
+  const { mutate: savePrescription, isPending, error: saveError, reset: resetSaveError } = useMutation({
+    mutationFn: ({ data, reasons }: { data: RxForm; reasons?: Record<number, string>; after: AfterSave; snapshot: string }) => prescriptionService.create({
       visit_id: visitId!,
       medicines: medicinesPayload(data, reasons),
       instructions: data.instructions,
       lab_tests: data.lab_tests?.length ? data.lab_tests.map(t => ({ test_id: t.test_id, notes: t.notes?.trim() || undefined })) : undefined,
     }),
-    onSuccess: (_saved, { data, display }) => {
+    onSuccess: (_saved, { after, snapshot }) => {
       setSafety(null)
+      savedForm.current = snapshot
       qc.invalidateQueries({ queryKey: ['visits'] })
-      if (display) {
-        savedForm.current = JSON.stringify(data)
+      if (after === 'complete') {
+        completeConsultation()
+        return
+      }
+      if (after === 'display') {
         void showToPatient()
         return
       }
@@ -340,7 +361,10 @@ export default function PrescriptionPage() {
       const detail = (error as { response?: { data?: { detail?: { code?: string; warnings?: SafetyWarning[] } } } })
         ?.response?.data?.detail
       if (detail && typeof detail === 'object' && detail.code === SAFETY_OVERRIDE_REQUIRED) {
-        setSafety({ warnings: detail.warnings ?? [], data: variables.data, display: variables.display })
+        setShowCompleteDialog(false)
+        setSafety({ warnings: detail.warnings ?? [], data: variables.data, after: variables.after, snapshot: variables.snapshot })
+      } else {
+        setSafety(null)
       }
     },
   })
@@ -392,17 +416,30 @@ export default function PrescriptionPage() {
     }
   }
 
-  const submitPrescription = async (data: RxForm, display = false) => {
+  const submitPrescription = async (data: RxForm, after: AfterSave = 'leave') => {
+    resetSaveError()
+    const snapshot = JSON.stringify(getValues())   // what is being saved; anything typed after this is still unsaved
     try {
       const check = await prescriptionService.safetyCheck({ visit_id: visitId!, items: medicinesPayload(data) })
       if (check.warnings.length) {
-        setSafety({ warnings: check.warnings, data, display })
+        setShowCompleteDialog(false)
+        setSafety({ warnings: check.warnings, data, after, snapshot })
         return
       }
     } catch {
       // The pre-check is advisory; the save itself enforces the rules.
     }
-    savePrescription({ data, display })
+    savePrescription({ data, after, snapshot })
+  }
+
+  // What was really saved, so the summary never claims a prescription that does not exist.
+  const savedSummary = () => {
+    const { medicines, lab_tests } = getValues()
+    if (medicines.length) return 'Prescription finalized — document generation pending; available for reception printing when generated.'
+    // If the saved prescription could not be loaded, an empty form proves nothing.
+    const noneSaved = prescriptionLoaded || (prescriptionLoadError as { response?: { status?: number } } | null)?.response?.status === 404
+    if (!noneSaved && savedForm.current === null) return 'Check the prescription in the patient history: it could not be loaded here.'
+    return lab_tests.length ? 'Lab tests ordered. No medicines were prescribed.' : 'No medicines were prescribed.'
   }
 
   // Path A: after medicines/Lab orders are finalized, the doctor explicitly completes
@@ -414,7 +451,7 @@ export default function PrescriptionPage() {
       qc.invalidateQueries({ queryKey: ['visit', visitId] })
       setShowCompleteDialog(false)
       clearScreen()
-      setCompletionSummary(true)
+      setCompletionSummary(savedSummary())
     },
     onError: (error) => {
       const response = (error as { response?: { status?: number; data?: { detail?: unknown } } })?.response
@@ -425,10 +462,31 @@ export default function PrescriptionPage() {
         qc.invalidateQueries({ queryKey: ['visit', visitId] })
         setShowCompleteDialog(false)
         clearScreen()
-        setCompletionSummary(true)
+        setCompletionSummary(savedSummary())
       }
     },
   })
+
+  const startCompletion = () => {
+    resetCompleteError()
+    resetSaveError()
+    // Unsaved medicines are validated first, so the doctor sees what is missing before confirming.
+    if (hasUnsavedChanges()) return void handleSubmit(() => setShowCompleteDialog(true))()
+    setShowCompleteDialog(true)
+  }
+
+  // Unsaved medicines are saved, with their safety checks, before the consultation closes.
+  const confirmCompletion = async () => {
+    if (!hasUnsavedChanges()) return completeConsultation()
+    setPreparing(true)
+    try {
+      await handleSubmit(data => submitPrescription(data, 'complete'))()
+    } finally {
+      setPreparing(false)
+    }
+  }
+
+  const busy = preparing || isPending || isCompleting
 
   return (
     completionSummary ? (
@@ -439,7 +497,7 @@ export default function PrescriptionPage() {
             <li>Consultation completed{visit ? ` for ${visit.patient_name}` : ''}.</li>
             <li>OPD Visit closed.</li>
             <li>Patient routing created.</li>
-            <li>Prescription finalized — document generation pending; available for reception printing when generated.</li>
+            <li>{completionSummary}</li>
           </ul>
           <button
             type="button"
@@ -472,9 +530,6 @@ export default function PrescriptionPage() {
       <form onSubmit={handleSubmit(d => submitPrescription(d))} className="space-y-5">
         <TemplateBar kinds={['rx_set', 'order_set']} label="Rx sets & order sets" onInsert={insertTemplate}
           saveKind="rx_set" saveLabel="Save medicines as Rx set" buildContent={currentRxSet} />
-        {(errors as any)._form && (
-          <p className="text-sm text-red-600 font-medium">{(errors as any)._form.message}</p>
-        )}
         <div className="bg-white rounded-xl border border-gray-200 overflow-hidden">
           <div className="px-5 py-3 bg-gray-50 border-b border-gray-200 flex items-center justify-between">
             <h2 className="text-sm font-semibold text-gray-700">Medicines</h2>
@@ -501,13 +556,11 @@ export default function PrescriptionPage() {
               <div key={field.id} className="px-5 py-4 space-y-3">
                 <div className="flex items-center justify-between">
                   <span className="text-xs font-semibold text-gray-400 uppercase">Medicine {i + 1}</span>
-                  {fields.length > 1 && (
-                    <button type="button" onClick={() => remove(i)} className="text-gray-400 hover:text-red-500">
-                      <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                        <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16" />
-                      </svg>
-                    </button>
-                  )}
+                  <button type="button" onClick={() => remove(i)} aria-label={`Remove medicine ${i + 1}`} className="text-gray-400 hover:text-red-500">
+                    <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                      <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16" />
+                    </svg>
+                  </button>
                 </div>
 
                 <div className="grid grid-cols-2 gap-3">
@@ -666,24 +719,35 @@ export default function PrescriptionPage() {
         {displayError && (
           <p role="alert" className="text-sm text-red-700">The prescription could not be shown on the patient screen. Try again.</p>
         )}
+        {Object.keys(errors).length > 0 && (
+          <p role="alert" className="text-sm text-red-700 bg-red-50 border border-red-200 rounded-lg px-3 py-2">
+            {(errors as any)._form?.message ?? 'Not saved. Complete or remove the medicines and lab tests marked in red first.'}
+          </p>
+        )}
+        {saveError && !safety && !showCompleteDialog && (
+          <p role="alert" className="text-sm text-red-700 bg-red-50 border border-red-200 rounded-lg px-3 py-2">{saveErrorMessage(saveError)}</p>
+        )}
+        {completeError && !showCompleteDialog && !completionSummary && (
+          <p role="alert" className="text-sm text-red-700 bg-red-50 border border-red-200 rounded-lg px-3 py-2">{completionErrorMessage(completeError)}</p>
+        )}
         <div className="flex gap-3">
           <button type="button" onClick={backToConsultation}
             className="border border-gray-300 text-gray-700 px-5 py-2.5 rounded-lg text-sm font-medium hover:bg-gray-50">
             Back
           </button>
-          <button type="submit" disabled={isPending || isCompleting}
+          <button type="submit" disabled={busy}
             className="bg-primary text-white px-6 py-2.5 rounded-lg text-sm font-medium hover:bg-primary/90 disabled:opacity-60">
             {isPending ? 'Saving…' : 'Save Prescription'}
           </button>
-          {patientScreenOn && <button type="button" disabled={isPending || isCompleting} onClick={() => void displayToPatient()}
+          {patientScreenOn && <button type="button" disabled={busy} onClick={() => void displayToPatient()}
             title="Saves any changes, then shows the prescription on the patient screen"
             className="border border-primary text-primary px-6 py-2.5 rounded-lg text-sm font-medium hover:bg-primary/5 disabled:opacity-60">
             Display to patient
           </button>}
           <button
             type="button"
-            disabled={isPending || isCompleting}
-            onClick={() => { resetCompleteError(); setShowCompleteDialog(true) }}
+            disabled={busy}
+            onClick={startCompletion}
             className="bg-emerald-700 text-white px-6 py-2.5 rounded-lg text-sm font-medium hover:bg-emerald-800 disabled:opacity-60"
           >
             Complete Consultation
@@ -692,10 +756,10 @@ export default function PrescriptionPage() {
       </form>
       <CompleteConsultationDialog
         open={showCompleteDialog}
-        isSubmitting={isCompleting}
-        errorMessage={completeError ? completionErrorMessage(completeError) : undefined}
-        onCancel={() => { if (!isCompleting) setShowCompleteDialog(false) }}
-        onConfirm={() => completeConsultation()}
+        isSubmitting={busy}
+        errorMessage={saveError ? saveErrorMessage(saveError) : completeError ? completionErrorMessage(completeError) : undefined}
+        onCancel={() => { if (!busy) setShowCompleteDialog(false) }}
+        onConfirm={() => void confirmCompletion()}
       />
       {safety && (
         <SafetyWarningsDialog
@@ -703,7 +767,7 @@ export default function PrescriptionPage() {
           warnings={safety.warnings}
           isSaving={isPending}
           onCancel={() => setSafety(null)}
-          onConfirm={reasons => savePrescription({ data: safety.data, reasons, display: safety.display })}
+          onConfirm={reasons => savePrescription({ data: safety.data, reasons, after: safety.after, snapshot: safety.snapshot })}
         />
       )}
     </div>
