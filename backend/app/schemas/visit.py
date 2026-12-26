@@ -2,7 +2,7 @@ import uuid
 from datetime import datetime
 from typing import Any, Dict, List, Literal, Optional
 
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 
 from app.models.tenant.visit import VisitStatus
 from app.schemas.patient_allergy import AllergyRead
@@ -13,6 +13,25 @@ class VisitCreate(BaseModel):
     doctor_id: Optional[uuid.UUID] = None
     appointment_id: Optional[uuid.UUID] = None
     department_id: Optional[uuid.UUID] = None
+
+
+class SendForTest(BaseModel):
+    """A-61: ``note`` names a test that is not ordered in HMS, or adds a remark."""
+    note: Optional[str] = Field(None, max_length=200)
+
+
+class WaitingTest(BaseModel):
+    name: str
+    done: bool
+
+
+class VisitTestWaitRead(BaseModel):
+    """A-61: the patient is away for a test. ``back`` once every test ordered in HMS is finished."""
+    sent_at: datetime
+    note: Optional[str] = None
+    tests: List[WaitingTest] = []
+    back: bool = False
+    back_at: Optional[datetime] = None
 
 
 class VisitRead(BaseModel):
@@ -38,6 +57,7 @@ class VisitRead(BaseModel):
     has_lab_order: Optional[bool] = None  # True if a LabOrder exists for this visit
     # A-49: advisory abnormal-vitals flags from this visit's recorded vitals (empty when none)
     vital_flags: List[Dict[str, Any]] = []
+    test_wait: Optional[VisitTestWaitRead] = None   # A-61: set while the patient is away for a test (GET /visits)
     # A-17: banner data (GET /visits/{id}); a free follow-up names the paid visit it followed
     follow_up_of_visit_id: Optional[uuid.UUID] = None
     allergies: Optional[List[AllergyRead]] = None
