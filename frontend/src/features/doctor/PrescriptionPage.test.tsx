@@ -95,9 +95,13 @@ describe('PrescriptionPage — PF-1 completion workflow', () => {
   })
 
   it('shows a completion summary without claiming electronic delivery, then navigates to the queue', async () => {
+    mockedPrescriptionService.get.mockResolvedValue({
+      id: 'rx-1', visit_id: 'visit-1', instructions: '', lab_tests: [], medicines: [{}],
+      items: [{ medicine: 'Dolo', medicine_product_id: 'p1', dose: '1', frequency: 'BD', duration: '5 days', route: 'oral' }],
+    } as never)
     mockedConsultationService.update.mockResolvedValue({ id: 'c1', visit_id: 'visit-1', status: 'completed' } as never)
     renderPage()
-    await screen.findByText('Prescription Builder')
+    await screen.findByDisplayValue('5 days')
     fireEvent.click(screen.getByRole('button', { name: 'Complete Consultation' }))
     fireEvent.click(await screen.findByRole('button', { name: /yes, complete consultation/i }))
     const summary = await screen.findByRole('status')
@@ -248,5 +252,115 @@ describe('PrescriptionPage — A-58 Display to patient', () => {
     await display()
     expect((await screen.findByRole('alert')).textContent).toMatch(/could not be shown/)
     expect(showing()).toBeNull()
+  })
+})
+
+describe('PrescriptionPage — completing with unsaved medicines', () => {
+  const saved = { id: 'rx-1', visit_id: 'visit-1', medicines: [{}], items: [] }
+  const allergy = {
+    type: 'allergy', severity: 'allergy', blocking: true, item_index: 0, medicine: 'Dolo 650', other: 'Paracetamol',
+  } as const
+
+  async function addMedicine(dose = '1 tab') {
+    vi.mocked(templateService.list).mockResolvedValue([
+      { id: 't1', kind: 'rx_set', name: 'Viral fever', scope: 'own', content: {}, is_active: true },
+    ])
+    vi.mocked(templateService.apply).mockResolvedValue({
+      items: [{ medicine: 'Dolo 650', medicine_product_id: 'p1', dose, frequency: '1-0-1-0', duration: '3 days', route: 'oral' }],
+      skipped: [], follow_up_days: null,
+    } as never)
+    renderPage()
+    await screen.findByRole('option', { name: /Viral fever/ })
+    fireEvent.change(screen.getByLabelText('Rx sets & order sets'), { target: { value: 't1' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Insert' }))
+    await screen.findByDisplayValue('Dolo 650')
+  }
+  const complete = async () => {
+    fireEvent.click(screen.getByRole('button', { name: 'Complete Consultation' }))
+    fireEvent.click(await screen.findByRole('button', { name: /yes, complete consultation/i }))
+  }
+
+  beforeEach(() => {
+    mockedPrescriptionService.create.mockResolvedValue(saved as never)
+    mockedConsultationService.update.mockResolvedValue({ id: 'c1', visit_id: 'visit-1', status: 'completed' } as never)
+  })
+
+  it('saves the medicines first, then completes', async () => {
+    await addMedicine()
+    await complete()
+    expect((await screen.findByText(/prescription finalized/i))).toBeInTheDocument()
+    expect(mockedPrescriptionService.create).toHaveBeenCalledTimes(1)
+    expect(mockedPrescriptionService.create.mock.calls[0][0].medicines?.[0].medicine).toBe('Dolo 650')
+    expect(mockedPrescriptionService.create.mock.invocationCallOrder[0])
+      .toBeLessThan(mockedConsultationService.update.mock.invocationCallOrder[0])
+    expect(navigateMock).not.toHaveBeenCalled()
+  })
+
+  it('does not complete when the save fails, and shows why', async () => {
+    mockedPrescriptionService.create.mockRejectedValue({ response: { status: 422, data: { detail: 'Medicine is inactive' } } })
+    await addMedicine()
+    await complete()
+    expect(await screen.findByRole('alert')).toHaveTextContent('Medicine is inactive')
+    expect(mockedConsultationService.update).not.toHaveBeenCalled()
+    expect(screen.getByDisplayValue('Dolo 650')).toBeInTheDocument()
+  })
+
+  it('does not complete until an allergy warning is answered', async () => {
+    mockedPrescriptionService.safetyCheck.mockResolvedValue({ warnings: [allergy], blocking: true })
+    await addMedicine()
+    await complete()
+    await screen.findByRole('dialog', { name: /prescription safety warnings/i })
+    expect(screen.queryByRole('dialog', { name: /complete consultation/i })).toBeNull()
+    expect(mockedPrescriptionService.create).not.toHaveBeenCalled()
+    expect(mockedConsultationService.update).not.toHaveBeenCalled()
+
+    fireEvent.change(screen.getByLabelText('Reason for Dolo 650'), { target: { value: 'Tolerated' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Prescribe anyway' }))
+    await waitFor(() => expect(mockedConsultationService.update).toHaveBeenCalledWith('visit-1', { status: 'completed' }))
+    expect(mockedPrescriptionService.create.mock.calls[0][0].medicines?.[0].safety_override_reason).toBe('Tolerated')
+  })
+
+  it('shows what is missing instead of completing with a half-filled medicine', async () => {
+    await addMedicine('')
+    fireEvent.click(screen.getByRole('button', { name: 'Complete Consultation' }))
+    expect(await screen.findByRole('alert')).toHaveTextContent(/not saved.*marked in red/i)
+    expect(screen.queryByRole('dialog')).toBeNull()
+    expect(mockedConsultationService.update).not.toHaveBeenCalled()
+
+    // A medicine added by mistake can be removed, even when it is the only one.
+    fireEvent.click(screen.getByRole('button', { name: 'Remove medicine 1' }))
+    await complete()
+    expect(await screen.findByText(/no medicines were prescribed/i)).toBeInTheDocument()
+    expect(mockedPrescriptionService.create).not.toHaveBeenCalled()
+  })
+
+  it('does not ask for the allergy reason or save again after the prescription was saved for display', async () => {
+    usePatientScreen.setState({ open: true, showing: null })
+    mockedPrescriptionService.patientView.mockResolvedValue({ visit_id: 'visit-1', patient_name: 'Asha Patient', medicines: [], lab_tests: [] })
+    await addMedicine()
+    fireEvent.click(await screen.findByRole('button', { name: 'Display to patient' }))
+    await waitFor(() => expect(usePatientScreen.getState().showing).toBe('visit-1'))
+    await complete()
+    expect(await screen.findByText(/prescription finalized/i)).toBeInTheDocument()
+    expect(mockedPrescriptionService.create).toHaveBeenCalledTimes(1)
+  })
+
+  it('says no medicines were prescribed when there are none', async () => {
+    mockedPrescriptionService.get.mockRejectedValue({ response: { status: 404 } })
+    renderPage()
+    await screen.findByText('Prescription Builder')
+    await complete()
+    const summary = await screen.findByRole('status')
+    expect(summary).toHaveTextContent(/no medicines were prescribed/i)
+    expect(summary).not.toHaveTextContent(/prescription finalized/i)
+    expect(mockedPrescriptionService.create).not.toHaveBeenCalled()
+  })
+
+  it('shows an error when Save Prescription fails', async () => {
+    mockedPrescriptionService.create.mockRejectedValue({ response: { status: 500, data: {} } })
+    await addMedicine()
+    fireEvent.click(screen.getByRole('button', { name: 'Save Prescription' }))
+    expect(await screen.findByRole('alert')).toHaveTextContent(/prescription could not be saved/i)
+    expect(navigateMock).not.toHaveBeenCalled()
   })
 })
