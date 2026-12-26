@@ -25,6 +25,7 @@ import CertificatesPanel from '@/features/certificates/CertificatesPanel'
 import { ProcedureOrderPanel } from '@/features/procedures/ProcedurePanels'
 import { masterDataService, type ICD10Code } from '@/services/masterDataService'
 import CompleteConsultationDialog from '@/components/shared/CompleteConsultationDialog'
+import { SendForTest, WaitingForTestList } from './WaitingForTest'
 import ConsultationVersionHistory from './ConsultationVersionHistory'
 import PatientScreenControl from '@/features/patient-screen/PatientScreenControl'
 import PicturePanel from '@/features/patient-screen/PicturePanel'
@@ -310,6 +311,8 @@ export default function ConsultationPage() {
     setAmendReason('')
     setActiveTab('consultation')
     resetSaveError()
+    resetSendError()
+    setSentNotice(null)
     resetFrom(null)
   }
 
@@ -409,6 +412,50 @@ export default function ConsultationPage() {
     await selectVisit(current)
   }
 
+  // A-61: the patient is back from a test. The saved notes open again.
+  const callBackIn = async (v: Visit) => {
+    setCallingIn(v.id)
+    setCallInError(null)
+    setSentNotice(null)
+    clearScreen()
+    try {
+      await visitService.callBackIn(v.id)
+      if (patientScreenOn) {
+        showPatient({ visit_id: v.id, name: v.patient_name ?? '', entered_at: new Date().toISOString() })
+      }
+      qc.invalidateQueries({ queryKey: ['visits'] })
+      await resumeVisit(v)
+    } catch (error) {
+      setCallInError(`${v.patient_name ?? 'The patient'} was not called back in: ${callInErrorMessage(error)}.`)
+    }
+    setCallingIn(null)
+  }
+
+  // A-61: saves whatever is written so far (a chief complaint is not required yet), then frees the room.
+  const [sentNotice, setSentNotice] = useState<string | null>(null)
+  const { mutate: sendForTest, isPending: isSending, error: sendError, reset: resetSendError } = useMutation({
+    mutationFn: async (note: string) => {
+      const visitId = selectedVisit!.id
+      const notes = consultationPayload(getValues())
+      if (existingConsultation) {
+        await consultationService.update(visitId, notes)
+      } else if (Object.values(notes).some(Boolean)) {
+        // Kept, so that a retry after a failed send updates these notes instead of creating them twice.
+        setExistingConsultation(await consultationService.create({ visit_id: visitId, ...notes }))
+      }
+      await visitService.sendForTest(visitId, note)
+    },
+    onSuccess: () => {
+      setSentNotice(`${selectedVisit?.patient_name ?? 'The patient'} is waiting for a test. The notes are saved; you can call the next patient.`)
+      clearScreen()
+      openVisitId.current = null
+      setSelectedVisit(null)
+      setExistingConsultation(null)
+      resetFrom(null)
+      qc.invalidateQueries({ queryKey: ['visits'] })
+    },
+  })
+
   const { mutate: saveConsultation, isPending, error: saveError, reset: resetSaveError } = useMutation({
     mutationFn: (data: ConsultForm) => {
       const payload = { visit_id: selectedVisit!.id, ...consultationPayload(data) }
@@ -469,10 +516,12 @@ export default function ConsultationPage() {
   })
 
   // No switching patients while a save or call-in is on its way: its result belongs to the patient on screen.
-  const queueLocked = isPending || isCompleting || isAmending || callingIn !== null
+  const queueLocked = isPending || isCompleting || isAmending || isSending || callingIn !== null
 
   const isConsultationCompleted = existingConsultation?.status === 'completed' || existingConsultation?.status === 'amended'
   const isAmended = existingConsultation?.status === 'amended'
+
+  const withDoctor = inConsultationVisits.filter(v => !v.test_wait)
 
   return (
     <div className="p-6 space-y-6 flex gap-6">
@@ -536,18 +585,20 @@ export default function ConsultationPage() {
           </div>
         </div>
 
+        <WaitingForTestList visits={inConsultationVisits} selectedId={selectedVisit?.id} onOpen={resumeVisit} onCallBackIn={callBackIn} />
+
         {/* In Consultation — called in, or consultation saved but not yet completed */}
-        {inConsultationVisits.length > 0 && (
+        {withDoctor.length > 0 && (
           <div className="bg-white rounded-xl border border-amber-200 overflow-hidden">
             <div className="px-4 py-2.5 bg-amber-50 border-b border-amber-200 flex items-center gap-2">
               <svg className="w-3.5 h-3.5 text-amber-500" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                 <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M12 9v2m0 4h.01M10.29 3.86L1.82 18a2 2 0 001.71 3h16.94a2 2 0 001.71-3L13.71 3.86a2 2 0 00-3.42 0z" />
               </svg>
               <span className="text-xs font-semibold text-amber-700">In Consultation</span>
-              <span className="ml-auto text-xs bg-amber-100 text-amber-700 px-1.5 py-0.5 rounded-full font-medium">{inConsultationVisits.length}</span>
+              <span className="ml-auto text-xs bg-amber-100 text-amber-700 px-1.5 py-0.5 rounded-full font-medium">{withDoctor.length}</span>
             </div>
             <div className="divide-y divide-amber-100">
-              {inConsultationVisits.map(v => (
+              {withDoctor.map(v => (
                 <button
                   key={v.id}
                   onClick={() => resumeVisit(v)}
@@ -656,7 +707,7 @@ export default function ConsultationPage() {
           </div>
         ) : !selectedVisit ? (
           <div className="bg-white rounded-xl border border-gray-200 p-12 text-center text-gray-400">
-            Select a patient from the list to begin consultation
+            {sentNotice ? <p role="status" className="text-violet-800">{sentNotice}</p> : 'Select a patient from the list to begin consultation'}
           </div>
         ) : activeTab === 'history' ? (
           <PatientHistoryPanel history={patientHistory} loading={historyLoading} />
@@ -816,19 +867,25 @@ export default function ConsultationPage() {
                     className="border border-gray-300 text-gray-700 px-5 py-2.5 rounded-lg text-sm font-medium hover:bg-gray-50">
                     Cancel
                   </button>
-                  <button type="submit" disabled={isPending || isCompleting}
+                  <button type="submit" disabled={isPending || isCompleting || isSending}
                     className="bg-primary text-white px-6 py-2.5 rounded-lg text-sm font-medium hover:bg-primary/90 disabled:opacity-60">
                     {isPending ? 'Saving…' : 'Save & Write Prescription →'}
                   </button>
                   <button
                     type="button"
-                    disabled={isPending || isCompleting}
+                    disabled={isPending || isCompleting || isSending}
                     onClick={handleSubmit(() => { resetCompleteError(); setShowCompleteDialog(true) })}
                     className="bg-emerald-700 text-white px-6 py-2.5 rounded-lg text-sm font-medium hover:bg-emerald-800 disabled:opacity-60"
                   >
                     Complete Consultation
                   </button>
                 </div>
+              )}
+              {!isConsultationCompleted && (
+                <>
+                  {sendError && <p role="alert" className="text-sm text-red-700 bg-red-50 border border-red-200 rounded-lg px-3 py-2">{consultationErrorMessage(sendError)}</p>}
+                  <SendForTest disabled={isPending || isCompleting} sending={isSending} onSend={sendForTest} />
+                </>
               )}
               </fieldset>
             </form>

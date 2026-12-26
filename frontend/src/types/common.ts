@@ -170,6 +170,15 @@ export interface QueueSummary {
   waiting_for_doctor: QueueStageSummary
 }
 
+/** A-61: the patient is away for a test mid-consultation. */
+export interface VisitTestWait {
+  sent_at: string
+  note?: string | null
+  tests: { name: string; done: boolean }[]
+  back: boolean   // every test ordered in HMS is finished
+  back_at?: string | null
+}
+
 export interface Visit {
   id: UUID
   patient_id: UUID
@@ -190,6 +199,7 @@ export interface Visit {
   token_no?: number
   has_lab_order?: boolean
   vital_flags?: VitalFlag[]
+  test_wait?: VisitTestWait | null
 }
 
 export interface Vitals {
