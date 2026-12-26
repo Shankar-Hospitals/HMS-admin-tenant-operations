@@ -557,6 +557,7 @@ Review document: https://claude.ai/artifact/HqTKTn9bQqjFWprGanEZfw
 | 19 | A-58 Patient screen in OPD rooms: name, timer and prescription | requested 24 Dec |
 | 20 | A-59 Approved picture library for the patient screen | after A-58 |
 | 21 | A-60 Local model that suggests a picture from the notes | after A-59 |
+| 22 | A-61 Waiting for test during a consultation | requested 26 Dec |
 
 A-24/A-25 (website), A-35 (ABDM), A-30 (insurance) and A-44 (kiosk) keep their existing places. If the hospital
 is empanelled under PM-JAY or a state scheme, A-35 moves up to order 7.
@@ -796,6 +797,18 @@ doctor presses Show; the model address must be localhost or a private IP; notes 
 encrypted while they wait, deleted when read, and never logged; only the doctor who asked can read the answer; a slow or
 missing model never delays patient messages or the consultation.
 **Out of scope:** installing the model on the server (needs the hospital's go-ahead), suggesting a diagnosis (A-57).
+
+### [x] A-61 Waiting for test during a consultation — migration 0127
+**Decision 26 Dec:** a patient sent for an ECG or other immediate test stays in consultation and moves to a "Waiting for
+test" list, so the doctor can call the next patient.
+**Scope:** "Send for test" on the consultation and prescription pages (saves first); the list with each test's progress
+and a "Back" mark; "Call back in". Re-saving a prescription no longer restarts lab work.
+**Acceptance criteria:** unfinished notes are saved before the patient leaves; the visit status does not change; "Back"
+shows only when every test ordered in HMS is finished (lab: verified); only the visit's doctor or a hospital admin can
+send or call back; a started lab order keeps its status and result when the prescription is saved again, also when the
+lab updates it at the same moment.
+**Out of scope:** storing the ECG tracing, a nurse or display-board view of waiting patients, taking the waiting time out
+of consultation-time reports.
 
 ## Track A — Billing (weeks 3–6)
 
