@@ -889,6 +889,24 @@ number. `PatientRead` gains `merged_into_id`. `POST /patients/{id}/reactivate` r
 New tokens/walk-ins, appointment bookings and holds, appointment check-in and `POST /visits` return 409
 "This record was merged into UHID …" for a merged record.
 
+## Waiting for test (A-61)
+
+A patient sent for an ECG, lab test or other test mid-consultation. The visit stays `IN_CONSULTATION`.
+
+| Method | Path | Roles | Notes |
+| --- | --- | --- | --- |
+| POST | `/api/v1/visits/{id}/send-for-test` | the visit's doctor, hospital_admin | `{note?}` (max 200). Returns `test_wait`. Sending again restarts the wait. 409 unless the visit is in consultation; audited. |
+| POST | `/api/v1/visits/{id}/call-back-in` | the visit's doctor, hospital_admin | 204. Allowed before the tests are finished. 409 if the patient is not waiting; audited. |
+
+`GET /api/v1/visits` adds `test_wait`: `null`, or `{sent_at, note, tests: [{name, done}], back, back_at}`. `back` is true
+once every procedure on the visit is done or cancelled and every lab order is verified; tests finished before the
+patient was sent are left out. Both calls, and lab verification, send `visit:update`.
+
+`POST /api/v1/prescriptions` no longer resets lab work that has started: a test whose sample was taken (or later) keeps
+its order, status and result even if it is taken off the form. Other tests go on the visit's unstarted order (`ordered`,
+`sample_pending`), or on a new one. `GET /prescriptions/{visit_id}` and `/patient-view` list the tests of all the
+visit's lab orders.
+
 ## Follow-up recall (A-53)
 
 | Method | Path | Roles | Notes |

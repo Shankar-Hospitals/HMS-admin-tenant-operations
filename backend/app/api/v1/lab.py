@@ -356,6 +356,11 @@ async def verify_lab_results(
 
     await session.commit()
     await session.refresh(order)
+    # A-61: the doctor's "Waiting for test" list marks the patient back once results are verified
+    await ws_manager.broadcast(current_user.get("tenant_schema", "public"), "visit:update", {
+        "event": "lab_results_verified",
+        "visit_id": str(order.visit_id),
+    })
     return await _enrich_order(order, session)
 
 

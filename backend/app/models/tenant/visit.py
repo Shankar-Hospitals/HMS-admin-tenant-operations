@@ -70,6 +70,9 @@ class Visit(Base, TimestampMixin):
     consultation_completed_at: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True))
     billing_started_at: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True))
     billing_completed_at: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True))
+    # A-61: set while the patient is away for a test mid-consultation; the status stays IN_CONSULTATION
+    sent_for_test_at: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True))
+    sent_for_test_note: Mapped[Optional[str]] = mapped_column(String(200))
     # A-13: rate plan this encounter is priced under (the patient's plan at registration, else the default).
     rate_plan_id: Mapped[Optional[uuid.UUID]] = mapped_column(ForeignKey("rate_plans.id"))
     # A-17: set when this visit is a free follow-up of an earlier paid visit (fee waived by the doctor's rule)

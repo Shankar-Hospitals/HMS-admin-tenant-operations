@@ -16,7 +16,7 @@ vi.mock('react-router-dom', async () => {
   return { ...actual, useNavigate: () => navigateMock }
 })
 vi.mock('@/services/visitService', () => ({
-  visitService: { get: vi.fn() },
+  visitService: { get: vi.fn(), sendForTest: vi.fn() },
   consultationService: { update: vi.fn() },
 }))
 vi.mock('@/services/clinicalService', () => ({
@@ -362,5 +362,33 @@ describe('PrescriptionPage — completing with unsaved medicines', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Save Prescription' }))
     expect(await screen.findByRole('alert')).toHaveTextContent(/prescription could not be saved/i)
     expect(navigateMock).not.toHaveBeenCalled()
+  })
+})
+
+describe('PrescriptionPage — save and send for test (A-61)', () => {
+  const saved = { id: 'rx-1', visit_id: 'visit-1', medicines: [], items: [], lab_tests: [{ test_id: 't1', test_name: 'Troponin' }] }
+
+  it('saves changed tests before the patient is sent, then returns to the queue', async () => {
+    mockedPrescriptionService.get.mockResolvedValue(saved as never)
+    mockedPrescriptionService.create.mockResolvedValue(saved as never)
+    mockedVisitService.sendForTest.mockResolvedValue({} as never)
+    renderPage()
+    await screen.findByDisplayValue('Troponin')
+    fireEvent.change(document.querySelector('textarea[name="instructions"]')!, { target: { value: 'Come back with the report' } })
+    fireEvent.click(await screen.findByRole('button', { name: 'Save & send for test' }))
+    await waitFor(() => expect(navigateMock).toHaveBeenCalledWith('/doctor/consultation'))
+    expect(mockedPrescriptionService.create.mock.invocationCallOrder[0]).toBeLessThan(mockedVisitService.sendForTest.mock.invocationCallOrder[0])
+    expect(mockedVisitService.sendForTest).toHaveBeenCalledWith('visit-1')
+  })
+
+  it('stays on the page and says why when sending fails', async () => {
+    mockedPrescriptionService.get.mockResolvedValue(saved as never)
+    mockedVisitService.sendForTest.mockRejectedValue({ response: { status: 409, data: { detail: 'Only a patient in consultation can be sent for a test' } } })
+    renderPage()
+    await screen.findByDisplayValue('Troponin')
+    fireEvent.click(await screen.findByRole('button', { name: 'Save & send for test' }))
+    expect(await screen.findByText(/Only a patient in consultation/)).toBeInTheDocument()
+    expect(navigateMock).not.toHaveBeenCalled()
+    expect(mockedPrescriptionService.create).not.toHaveBeenCalled()   // nothing had changed
   })
 })

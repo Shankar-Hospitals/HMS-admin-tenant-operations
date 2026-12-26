@@ -22,7 +22,7 @@ import PatientScreenControl from '@/features/patient-screen/PatientScreenControl
 import { clearPrescription, clearScreen, usePatientScreen } from '@/features/patient-screen/patientScreenStore'
 import { usePatientScreenSetting } from '@/features/patient-screen/usePatientScreenSetting'
 
-type AfterSave = 'leave' | 'display' | 'complete'
+type AfterSave = 'leave' | 'display' | 'complete' | 'test'
 
 function errorMessage(error: unknown, fallback: string): string {
   const response = (error as { response?: { status?: number; data?: { detail?: unknown } } })?.response
@@ -332,6 +332,21 @@ export default function PrescriptionPage() {
         safety_override_reason: reasons[index]?.trim() || undefined,
       }))
 
+  // A-61: the tests are saved first, then the patient leaves for them and the next one can be called.
+  const { mutate: sendForTest, isPending: isSending, error: sendError, reset: resetSendError } = useMutation({
+    mutationFn: () => visitService.sendForTest(visitId!),
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: ['visits'] })
+      clearScreen()
+      navigate('/doctor/consultation')
+    },
+  })
+  const saveAndSendForTest = () => {
+    resetSendError()
+    if (savedForm.current !== null && !hasUnsavedChanges()) return sendForTest()
+    return void handleSubmit(data => submitPrescription(data, 'test'))()
+  }
+
   // True from "Yes, Complete" until the save starts, while the form is validated and safety-checked.
   const [preparing, setPreparing] = useState(false)
 
@@ -348,6 +363,10 @@ export default function PrescriptionPage() {
       qc.invalidateQueries({ queryKey: ['visits'] })
       if (after === 'complete') {
         completeConsultation()
+        return
+      }
+      if (after === 'test') {
+        sendForTest()
         return
       }
       if (after === 'display') {
@@ -486,7 +505,7 @@ export default function PrescriptionPage() {
     }
   }
 
-  const busy = preparing || isPending || isCompleting
+  const busy = preparing || isPending || isCompleting || isSending
 
   return (
     completionSummary ? (
@@ -730,6 +749,9 @@ export default function PrescriptionPage() {
         {completeError && !showCompleteDialog && !completionSummary && (
           <p role="alert" className="text-sm text-red-700 bg-red-50 border border-red-200 rounded-lg px-3 py-2">{completionErrorMessage(completeError)}</p>
         )}
+        {sendError && (
+          <p role="alert" className="text-sm text-red-700 bg-red-50 border border-red-200 rounded-lg px-3 py-2">{errorMessage(sendError, 'The patient could not be sent for the test.')}</p>
+        )}
         <div className="flex gap-3">
           <button type="button" onClick={backToConsultation}
             className="border border-gray-300 text-gray-700 px-5 py-2.5 rounded-lg text-sm font-medium hover:bg-gray-50">
@@ -739,6 +761,11 @@ export default function PrescriptionPage() {
             className="bg-primary text-white px-6 py-2.5 rounded-lg text-sm font-medium hover:bg-primary/90 disabled:opacity-60">
             {isPending ? 'Saving…' : 'Save Prescription'}
           </button>
+          {visit?.status === 'IN_CONSULTATION' && <button type="button" disabled={busy} onClick={saveAndSendForTest}
+            title="Saves the lab tests, then moves the patient to Waiting for test so you can call the next one"
+            className="border border-violet-600 text-violet-800 px-6 py-2.5 rounded-lg text-sm font-medium hover:bg-violet-50 disabled:opacity-60">
+            {isSending ? 'Sending…' : 'Save & send for test'}
+          </button>}
           {patientScreenOn && <button type="button" disabled={busy} onClick={() => void displayToPatient()}
             title="Saves any changes, then shows the prescription on the patient screen"
             className="border border-primary text-primary px-6 py-2.5 rounded-lg text-sm font-medium hover:bg-primary/5 disabled:opacity-60">

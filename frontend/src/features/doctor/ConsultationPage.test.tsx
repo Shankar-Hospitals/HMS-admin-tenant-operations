@@ -20,7 +20,7 @@ vi.mock('react-router-dom', async () => {
 })
 vi.mock('@/hooks/useWebSocket', () => ({ useWebSocket: vi.fn() }))
 vi.mock('@/services/visitService', () => ({
-  visitService: { list: vi.fn(), updateStatus: vi.fn() },
+  visitService: { list: vi.fn(), updateStatus: vi.fn(), sendForTest: vi.fn(), callBackIn: vi.fn() },
   vitalsService: { get: vi.fn() },
   consultationService: { create: vi.fn(), update: vi.fn(), get: vi.fn(), versions: vi.fn() },
 }))
@@ -444,5 +444,70 @@ describe('ConsultationPage — missing chief complaint', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Complete Consultation' }))
     expect(await screen.findByText('Required')).toBeInTheDocument()
     expect(screen.queryByRole('dialog')).toBeNull()
+  })
+})
+
+describe('ConsultationPage — waiting for test (A-61)', () => {
+  const away = (id: string, name: string, back: boolean) => ({
+    ...visit, id, patient_name: name, status: 'IN_CONSULTATION',
+    test_wait: { sent_at: new Date(Date.now() - 12 * 60_000).toISOString(), note: null, tests: [{ name: 'ECG', done: back }], back },
+  })
+  const listAway = (...visits: unknown[]) => mockedVisitService.list.mockImplementation(({ status }: { status?: string } = {}) =>
+    Promise.resolve((status === 'in_consultation' ? visits : []) as Visit[]))
+
+  it('saves unfinished notes, sends the patient and frees the form for the next one', async () => {
+    mockedConsultationService.create.mockResolvedValue({ id: 'c1', visit_id: 'visit-1', status: 'draft' } as never)
+    mockedVisitService.sendForTest.mockResolvedValue({} as never)
+    renderPage()
+    await screen.findByText('Asha Patient')
+    fireEvent.click(screen.getByRole('button', { name: /call in/i }))
+    // No chief complaint yet: only the history is written.
+    fireEvent.change(await screen.findByPlaceholderText(/onset, duration/i), { target: { value: 'Chest pain for 2 hours' } })
+    fireEvent.change(screen.getByLabelText('Test name or remark'), { target: { value: 'ECG' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Send for test' }))
+    expect(await screen.findByText(/Asha Patient is waiting for a test/)).toBeInTheDocument()
+    expect(mockedConsultationService.create.mock.calls[0][0]).toMatchObject({ visit_id: 'visit-1', history: 'Chest pain for 2 hours' })
+    expect(mockedConsultationService.create.mock.calls[0][0].status).toBeUndefined()
+    expect(mockedVisitService.sendForTest).toHaveBeenCalledWith('visit-1', 'ECG')
+    expect(mockedConsultationService.create.mock.invocationCallOrder[0]).toBeLessThan(mockedVisitService.sendForTest.mock.invocationCallOrder[0])
+  })
+
+  it('does not send when the notes cannot be saved, and a retry after a failed send does not create them twice', async () => {
+    mockedConsultationService.create.mockRejectedValueOnce({ response: { status: 500, data: { detail: 'Not saved' } } })
+    renderPage()
+    await callInAndFillChiefComplaint()
+    const send = screen.getByRole('button', { name: 'Send for test' })
+    fireEvent.click(send)
+    expect(await screen.findByText(/Not saved/)).toBeInTheDocument()
+    expect(mockedVisitService.sendForTest).not.toHaveBeenCalled()
+    expect(screen.getByPlaceholderText(/what brings the patient in today/i)).toHaveValue('Fever and cough')
+
+    mockedConsultationService.create.mockResolvedValue({ id: 'c1', visit_id: 'visit-1', status: 'draft' } as never)
+    mockedVisitService.sendForTest.mockRejectedValueOnce({ response: { status: 409, data: { detail: 'Not possible' } } })
+    fireEvent.click(send)
+    expect(await screen.findByText(/Not possible/)).toBeInTheDocument()
+    mockedVisitService.sendForTest.mockResolvedValue({} as never)
+    fireEvent.click(send)
+    expect(await screen.findByText(/is waiting for a test/)).toBeInTheDocument()
+    expect(mockedConsultationService.create).toHaveBeenCalledTimes(2)
+    expect(mockedConsultationService.update).toHaveBeenCalledTimes(1)
+  })
+
+  it('lists patients who are back first, apart from patients in the room, and calls one back in with the saved notes', async () => {
+    listAway(away('v-away', 'Still Away', false), away('v-back', 'Now Back', true),
+      { ...visit, id: 'v-room', patient_name: 'In Room', status: 'IN_CONSULTATION' })
+    mockedVisitService.callBackIn.mockResolvedValue(undefined)
+    mockedConsultationService.get.mockResolvedValue({ id: 'c1', visit_id: 'v-back', status: 'draft', chief_complaint: 'Chest pain' } as never)
+    renderPage()
+    const list = await screen.findByRole('region', { name: 'Waiting for test' })
+    const rows = within(list).getAllByRole('listitem')
+    expect(rows).toHaveLength(2)
+    expect(rows[0]).toHaveTextContent(/Now Back.*Back.*ECG: finished/)
+    expect(rows[1]).toHaveTextContent(/Still Away.*ECG: pending.*Sent 12 min ago/)
+    expect(list).not.toHaveTextContent('In Room')
+
+    fireEvent.click(within(rows[0]).getByRole('button', { name: 'Call back in' }))
+    await waitFor(() => expect(screen.getByPlaceholderText(/what brings the patient in today/i)).toHaveValue('Chest pain'))
+    expect(mockedVisitService.callBackIn).toHaveBeenCalledWith('v-back')
   })
 })

@@ -16,7 +16,6 @@ from app.core.dependencies import require_role
 from app.db.engine import get_session
 from app.models.tenant.doctor import Doctor
 from app.models.tenant.document import DOCUMENT_TYPE_PRESCRIPTION
-from app.models.tenant.lab_order import LabOrder
 from app.models.tenant.patient import Patient
 from app.models.tenant.prescription import Prescription, PrescriptionItem
 from app.models.tenant.visit import Visit, VisitStatus
@@ -50,6 +49,7 @@ from app.services.prescription_document import (
 )
 from app.services.clinical_visit_access import authorized_clinical_visit
 from app.services.audit_service import record_audit
+from app.services.lab_order_service import save_prescribed_lab_tests, visit_lab_tests
 from app.services.translations import translation_section
 from app.websocket.manager import ws_manager
 
@@ -322,39 +322,9 @@ async def create_prescription(
         prescription.items = [_prescription_item_from_data(item, medicines_data[i]) for i, item in enumerate(item_source or [])]
         session.add(prescription)
 
-    # If doctor included lab tests, upsert a LabOrder alongside the prescription
-    # Every test must reference an active Lab Test Master entry — the server
-    # snapshots code/name/category/sample_type/unit/reference_range/price;
-    # client-supplied values for those fields are never authoritative.
+    # Lab tests are kept on the visit's lab orders; tests the lab has already started are never reset (A-61).
     if payload.lab_tests:
-        from app.services.lab_order_service import reject_duplicate_test_ids, snapshot_lab_test
-
-        reject_duplicate_test_ids([item.test_id for item in payload.lab_tests])
-        snapshotted_tests = [
-            await snapshot_lab_test(session, item.test_id, notes=item.notes,
-                                    rate_plan_id=visit.rate_plan_id, facility_id=visit.facility_id)
-            for item in payload.lab_tests
-        ]
-        existing_order = (await session.execute(
-            select(LabOrder).where(
-                LabOrder.visit_id == payload.visit_id,
-                LabOrder.facility_id == visit.facility_id,
-            ).limit(1)
-        )).scalar_one_or_none()
-        if existing_order:
-            existing_order.tests = snapshotted_tests
-            existing_order.status = "ordered"
-            existing_order.facility_id = visit.facility_id
-        else:
-            lab_order = LabOrder(
-                id=uuid.uuid4(),
-                visit_id=payload.visit_id,
-                facility_id=visit.facility_id,
-                uhid=uhid,
-                tests=snapshotted_tests,
-                status="ordered",
-            )
-            session.add(lab_order)
+        await save_prescribed_lab_tests(session, visit, uhid, payload.lab_tests)
 
     record_audit(
         session,
@@ -452,13 +422,9 @@ async def get_prescription(
     if not rx:
         raise HTTPException(status_code=404, detail="Prescription not found for this visit")
 
-    # Fetch lab tests from the linked LabOrder (they are stored there, not on the prescription)
-    lab_order = (await session.execute(
-        select(LabOrder).where(LabOrder.visit_id == visit_id)
-    )).scalar_one_or_none()
-
+    # Lab tests are stored on the visit's lab orders, not on the prescription
     data = PrescriptionRead.model_validate(rx)
-    data.lab_tests = lab_order.tests if lab_order else None
+    data.lab_tests = await visit_lab_tests(session, visit_id) or None
     return data
 
 
@@ -480,7 +446,7 @@ async def get_patient_prescription_view(
         raise HTTPException(status_code=404, detail="Prescription not found for this visit")
     patient = await session.get(Patient, visit.patient_id)
     doctor = await session.get(Doctor, visit.doctor_id) if visit.doctor_id else None
-    lab_tests = await session.scalar(select(LabOrder.tests).where(LabOrder.visit_id == visit_id).limit(1))
+    lab_tests = await visit_lab_tests(session, visit_id)
 
     medicines = rx.medicines or []   # keeps the order the doctor entered
     translation = await translation_section(session, patient, medicines)
@@ -495,7 +461,7 @@ async def get_patient_prescription_view(
             instructions=m.get("instructions"), translation=words,
         ) for m, words in zip(medicines, translated)],
         lab_tests=[PatientLabTestView(test_name=t["test_name"], notes=t.get("notes"))
-                   for t in lab_tests or [] if t.get("test_name")],
+                   for t in lab_tests if t.get("test_name")],
         instructions=rx.instructions,
         language=translation["language"] if translation else None,
     )

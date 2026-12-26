@@ -17,6 +17,19 @@ stateDiagram-v2
     IN_CONSULTATION --> CANCELLED
 ```
 
+### Waiting for test (A-61)
+
+Not a visit status: `visits.sent_for_test_at` is set while the visit stays `IN_CONSULTATION`.
+
+```mermaid
+stateDiagram-v2
+    [*] --> WithDoctor: IN_CONSULTATION
+    WithDoctor --> Waiting: POST /visits/{id}/send-for-test
+    Waiting --> Back: every ordered procedure done or cancelled, every lab order verified
+    Waiting --> WithDoctor: POST /visits/{id}/call-back-in
+    Back --> WithDoctor: POST /visits/{id}/call-back-in
+```
+
 ## Appointment status (A-07, A-10)
 
 Every change is recorded in `appointment_status_history` (from, to, actor, reason, at) and writes an outbox

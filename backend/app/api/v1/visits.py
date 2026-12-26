@@ -22,9 +22,11 @@ from app.models.tenant.prescription import Prescription
 from app.models.tenant.nurse_department import NurseDepartment
 from app.models.tenant.queue_token import QueueToken
 from app.models.tenant.visit import Visit, VisitStatus
-from app.schemas.visit import VisitCreate, VisitDispatch, VisitRead, VisitStatusUpdate
+from app.schemas.visit import SendForTest, VisitCreate, VisitDispatch, VisitRead, VisitStatusUpdate, VisitTestWaitRead
 from app.schemas.tat import VisitTATRead
-from app.services import patient_allergies, patient_merge, tariff, vital_flags
+from app.services import patient_allergies, patient_merge, tariff, visit_test_wait, vital_flags
+from app.services.audit_service import record_audit
+from app.services.clinical_visit_access import authorized_clinical_visit
 from app.schemas.patient_allergy import AllergyRead
 from app.services.tat import build_visit_tat
 from app.services.visit_workflow import VisitTransitionSource, VisitWorkflowService
@@ -216,11 +218,13 @@ async def list_visits(
         lab_visit_ids = set(lab_rows)
 
     flags_by_visit = await vital_flags.flags_for_visits(session, [v.id for v in rows])   # A-49
+    waits = await visit_test_wait.waits_for_visits(session, rows)   # A-61
 
     items = []
     for v in rows:
         item = VisitRead.model_validate(v)
         item.vital_flags = flags_by_visit.get(v.id, [])
+        item.test_wait = VisitTestWaitRead(**waits[v.id]) if v.id in waits else None
         patient = await session.get(Patient, v.patient_id)
         doctor = await session.get(Doctor, v.doctor_id) if v.doctor_id else None
         dept = await session.get(Department, v.department_id) if v.department_id else None
@@ -343,6 +347,55 @@ async def transition_visit_status(
     result.department_name = dept.name if dept else None
     result.doctor_consultation_fee = await _prefill_fee(session, visit, doctor)
     return result
+
+
+async def _change_test_wait(session: AsyncSession, visit_id: uuid.UUID, current_user: dict, facility_id: uuid.UUID,
+                            event: str, change) -> Visit:
+    """Apply ``change`` to the locked visit, audit it and refresh the open screens (A-61)."""
+    visit = await authorized_clinical_visit(session, visit_id=visit_id, current_user=current_user,
+                                            facility_id=facility_id)
+    await session.refresh(visit, with_for_update=True)
+    old_sent_at = visit.sent_for_test_at
+    try:
+        change(visit)
+    except visit_test_wait.VisitTestWaitError as exc:
+        await session.rollback()
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
+    record_audit(session, current_user=current_user, action="UPDATE", resource_type="visit_test_wait",
+                 resource_id=visit.id, patient_id=visit.patient_id, visit_id=visit.id,
+                 old_value={"sent_for_test_at": old_sent_at.isoformat() if old_sent_at else None},
+                 new_value={"event": event,
+                            "sent_for_test_at": visit.sent_for_test_at.isoformat() if visit.sent_for_test_at else None})
+    await session.commit()
+    await ws_manager.broadcast(current_user.get("tenant_schema", "public"), "visit:update",
+                               {"event": event, "visit_id": str(visit.id)})
+    return visit
+
+
+@router.post("/{visit_id}/send-for-test", response_model=VisitTestWaitRead)
+async def send_for_test(
+    visit_id: uuid.UUID,
+    payload: SendForTest,
+    session: AsyncSession = Depends(get_session),
+    current_user: dict = Depends(require_role("doctor", "hospital_admin")),
+    facility_id: uuid.UUID = Depends(get_facility_id),
+):
+    """A-61: the patient leaves the room for a test; the visit stays IN_CONSULTATION and the next can be called."""
+    visit = await _change_test_wait(session, visit_id, current_user, facility_id, "sent_for_test",
+                                    lambda v: visit_test_wait.send(v, payload.note))
+    return (await visit_test_wait.waits_for_visits(session, [visit]))[visit.id]
+
+
+@router.post("/{visit_id}/call-back-in", status_code=status.HTTP_204_NO_CONTENT)
+async def call_back_from_test(
+    visit_id: uuid.UUID,
+    session: AsyncSession = Depends(get_session),
+    current_user: dict = Depends(require_role("doctor", "hospital_admin")),
+    facility_id: uuid.UUID = Depends(get_facility_id),
+) -> None:
+    """A-61: the patient is with the doctor again. Allowed before every test is finished."""
+    await _change_test_wait(session, visit_id, current_user, facility_id, "called_back_from_test",
+                            visit_test_wait.call_back)
 
 
 @router.post("/{visit_id}/dispatch", response_model=VisitRead, deprecated=True)

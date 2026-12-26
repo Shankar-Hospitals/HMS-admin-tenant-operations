@@ -8,8 +8,10 @@ import uuid
 from datetime import date
 
 from fastapi import HTTPException
+from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.models.tenant.lab_order import LabOrder
 from app.models.tenant.lab_test_master import LabTestMaster
 from app.services import tariff
 
@@ -52,3 +54,46 @@ def reject_duplicate_test_ids(test_ids: list[uuid.UUID]) -> None:
         if key in seen:
             raise HTTPException(status_code=400, detail="Duplicate lab test selected within one order")
         seen.add(key)
+
+
+# No sample taken yet: the doctor can still change what is on the order.
+EDITABLE_STATUSES = ("ordered", "sample_pending")
+
+
+async def save_prescribed_lab_tests(session: AsyncSession, visit, uhid: str | None, requested: list) -> None:
+    """Make the visit's lab orders match the tests on the prescription form, without touching started work (A-61).
+
+    A test on an order the lab has started (sample taken, or later) stays there with its status and result, also when
+    it is no longer on the form. The other tests go on the visit's unstarted order, or on a new one. The orders are
+    locked, so a sample collected at the same moment is not overwritten.
+    """
+    reject_duplicate_test_ids([item.test_id for item in requested])
+    orders = (await session.scalars(
+        select(LabOrder).where(LabOrder.visit_id == visit.id, LabOrder.facility_id == visit.facility_id)
+        .order_by(LabOrder.ordered_at).with_for_update()
+    )).all()
+    editable = [order for order in orders if order.status in EDITABLE_STATUSES]
+    started = {str(test.get("test_id")) for order in orders if order not in editable for test in order.tests or []}
+    tests = [
+        await snapshot_lab_test(session, item.test_id, notes=item.notes,
+                                rate_plan_id=visit.rate_plan_id, facility_id=visit.facility_id)
+        for item in requested if str(item.test_id) not in started
+    ]
+    if tests and not editable:
+        session.add(LabOrder(id=uuid.uuid4(), visit_id=visit.id, facility_id=visit.facility_id, uhid=uhid,
+                             tests=tests, status="ordered"))
+    elif tests:
+        editable[0].tests = tests
+    for order in editable[1:] if tests else editable:   # every test left on it was taken off the form
+        await session.delete(order)
+
+
+async def visit_lab_tests(session: AsyncSession, visit_id: uuid.UUID) -> list[dict]:
+    """The tests on all of the visit's lab orders, oldest order first, each test once."""
+    orders = (await session.scalars(select(LabOrder).where(LabOrder.visit_id == visit_id)
+                                    .order_by(LabOrder.ordered_at))).all()
+    unique: dict[str, dict] = {}
+    for order in orders:
+        for test in order.tests or []:
+            unique.setdefault(str(test.get("test_id") or test.get("test_name") or test.get("test")), test)
+    return list(unique.values())
