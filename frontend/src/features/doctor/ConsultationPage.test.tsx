@@ -1,5 +1,5 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
-import { MemoryRouter } from 'react-router-dom'
+import { MemoryRouter, type MemoryRouterProps } from 'react-router-dom'
 import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import ConsultationPage from './ConsultationPage'
@@ -11,6 +11,7 @@ import { patientPictureService } from '@/services/patientPictureService'
 import { usePatientScreen } from '@/features/patient-screen/patientScreenStore'
 import type { Visit } from '@/types/common'
 
+type InitialEntry = NonNullable<MemoryRouterProps['initialEntries']>[number]
 const navigateMock = vi.fn()
 
 vi.mock('react-router-dom', async () => {
@@ -54,10 +55,10 @@ const visit = {
   token_no: 12,
 }
 
-function renderPage() {
+function renderPage(initialEntries: InitialEntry[] = ['/']) {
   return render(
     <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
-      <MemoryRouter>
+      <MemoryRouter initialEntries={initialEntries}>
         <ConsultationPage />
       </MemoryRouter>
     </QueryClientProvider>,
@@ -344,5 +345,104 @@ describe('ConsultationPage — A-58 patient screen', () => {
     await callInAndFillChiefComplaint('Ear ache')
     fireEvent.click(await screen.findByRole('button', { name: 'Suggest from the notes' }))
     await waitFor(() => expect(patientPictureService.suggest).toHaveBeenCalledWith('Chief complaint: Ear ache'))
+  })
+})
+
+describe('ConsultationPage — switching between patients', () => {
+  const asha = { ...visit, id: 'visit-asha', patient_id: 'patient-asha', status: 'IN_CONSULTATION', patient_name: 'Asha Saved' }
+  const ravi = { ...visit, id: 'visit-ravi', patient_id: 'patient-ravi', patient_name: 'Ravi Waiting' }
+  const ashaNotes = {
+    id: 'c-asha', visit_id: 'visit-asha', status: 'draft', chief_complaint: 'Chest pain since morning',
+    history: 'Smoker', examination: 'BP high', notes: 'Review ECG', advice: 'Rest', follow_up_date: '2026-12-30',
+    diagnosis_icd10: [{ code: 'I20', description: 'Angina', master_id: 'icd-1', free_text: false }],
+    created_at: '2026-12-14T08:00:00Z',
+  }
+  const complaint = () => screen.getByPlaceholderText(/what brings the patient in today/i)
+
+  function expectBlankForm() {
+    expect(complaint()).toHaveValue('')
+    expect(screen.getByPlaceholderText(/onset, duration/i)).toHaveValue('')
+    expect(screen.getByPlaceholderText(/physical examination/i)).toHaveValue('')
+    expect(screen.getByPlaceholderText(/diet, rest, warning signs/i)).toHaveValue('')
+    expect(screen.getByPlaceholderText(/additional notes/i)).toHaveValue('')
+    expect(screen.queryByPlaceholderText(/search icd-10/i)).toBeNull()
+  }
+
+  beforeEach(() => {
+    mockedVisitService.list.mockImplementation(({ status }: { status?: string } = {}) =>
+      Promise.resolve((status === 'vitals_done' ? [ravi] : status === 'in_consultation' ? [asha] : []) as unknown as Visit[]))
+    mockedVisitService.updateStatus.mockResolvedValue({ ...ravi, status: 'IN_CONSULTATION' } as never)
+    mockedConsultationService.get.mockResolvedValue(ashaNotes as never)
+  })
+
+  it('calling in the next patient opens a blank form after a saved consultation was open', async () => {
+    renderPage()
+    fireEvent.click(await screen.findByRole('button', { name: /asha saved/i }))
+    await waitFor(() => expect(complaint()).toHaveValue('Chest pain since morning'))
+
+    fireEvent.click(screen.getByRole('button', { name: /call in/i }))
+    await screen.findByRole('heading', { name: 'Consultation — Ravi Waiting' })
+    expectBlankForm()
+  })
+
+  it('a slow load of the previous patient never fills the next patient\'s form', async () => {
+    let resolveAsha: (value: unknown) => void = () => {}
+    mockedConsultationService.get.mockImplementation(() => new Promise(resolve => { resolveAsha = resolve }) as never)
+    renderPage()
+    fireEvent.click(await screen.findByRole('button', { name: /asha saved/i }))
+    fireEvent.click(screen.getByRole('button', { name: /call in/i }))
+    await screen.findByRole('heading', { name: 'Consultation — Ravi Waiting' })
+    resolveAsha(ashaNotes)
+    await waitFor(() => expect(complaint()).not.toBeDisabled())
+    await new Promise(resolve => setTimeout(resolve, 0))
+    expectBlankForm()
+  })
+
+  it('returning from the prescription page resumes that patient once, not again when the lists refresh', async () => {
+    let inConsultation = [asha]
+    mockedVisitService.list.mockImplementation(({ status }: { status?: string } = {}) =>
+      Promise.resolve((status === 'vitals_done' ? [ravi] : status === 'in_consultation' ? inConsultation : []) as unknown as Visit[]))
+    mockedVisitService.updateStatus.mockImplementation(async () => {
+      inConsultation = [asha, { ...ravi, status: 'IN_CONSULTATION' }]
+      return { ...ravi, status: 'IN_CONSULTATION' } as never
+    })
+    renderPage([{ pathname: '/', state: { resumeVisitId: 'visit-asha' } }])
+    await waitFor(() => expect(complaint()).toHaveValue('Chest pain since morning'))
+
+    fireEvent.click(screen.getByRole('button', { name: /call in/i }))
+    await screen.findByRole('button', { name: /ravi waiting.*in consultation/i })
+    expect(screen.getByRole('heading', { name: 'Consultation — Ravi Waiting' })).toBeInTheDocument()
+
+    // Clicking the patient who is already open must not reload over what the doctor has typed.
+    fireEvent.change(complaint(), { target: { value: 'Knee pain' } })
+    fireEvent.click(screen.getByRole('button', { name: /ravi waiting.*in consultation/i }))
+    await new Promise(resolve => setTimeout(resolve, 0))
+    expect(complaint()).toHaveValue('Knee pain')
+  })
+})
+
+describe('ConsultationPage — Call In', () => {
+  it('sends the status the server accepts', async () => {
+    renderPage()
+    await callInAndFillChiefComplaint()
+    expect(mockedVisitService.updateStatus).toHaveBeenCalledWith('visit-1', 'IN_CONSULTATION')
+    expect(screen.queryByRole('alert')).toBeNull()
+  })
+
+  it('tells the doctor when the call-in was rejected, and still opens the form', async () => {
+    mockedVisitService.updateStatus.mockRejectedValue({ response: { status: 400, data: { detail: 'Invalid visit transition' } } })
+    renderPage()
+    await callInAndFillChiefComplaint()
+    expect(await screen.findByRole('alert')).toHaveTextContent(/asha patient.*was not registered.*invalid visit transition/i)
+  })
+})
+
+describe('ConsultationPage — missing chief complaint', () => {
+  it('says the field is required instead of doing nothing', async () => {
+    renderPage()
+    await callInAndFillChiefComplaint('')
+    fireEvent.click(screen.getByRole('button', { name: 'Complete Consultation' }))
+    expect(await screen.findByText('Required')).toBeInTheDocument()
+    expect(screen.queryByRole('dialog')).toBeNull()
   })
 })

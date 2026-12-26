@@ -262,7 +262,13 @@ test.describe.serial('Release A deterministic OPD chain', () => {
     await login(page, doctor)
     await page.goto('/doctor/consultation')
     await expect(page.getByText('RA5 Chain Patient', { exact: true })).toBeVisible()
+    const callInResponse = page.waitForResponse(response =>
+      response.url().endsWith(`/api/v1/visits/${visitId}/status`) && response.request().method() === 'PATCH',
+    )
     await page.getByRole('button', { name: /call in/i }).click()
+    const calledIn = await callInResponse
+    expect(calledIn.ok(), await calledIn.text()).toBeTruthy()
+    expect((await calledIn.json()).status).toBe('IN_CONSULTATION')
     await expect(page.getByPlaceholder(/what brings the patient in today/i)).toBeVisible()
     await page.getByPlaceholder(/what brings the patient in today/i).fill('RA-5 fever and cough consultation')
     await page.getByRole('button', { name: /add diagnosis/i }).click()

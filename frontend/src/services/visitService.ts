@@ -1,5 +1,5 @@
 import apiClient from './apiClient'
-import type { Visit, Vitals, Consultation } from '@/types/common'
+import type { Visit, VisitStatus, Vitals, Consultation } from '@/types/common'
 
 export interface VisitCreate {
   patient_id: string
@@ -82,7 +82,8 @@ export const visitService = {
   create: (data: VisitCreate) =>
     apiClient.post<Visit>('/visits', data).then(r => r.data),
 
-  updateStatus: (id: string, status: string) =>
+  /** The server accepts only the canonical upper-case names here, not the legacy lower-case ones. */
+  updateStatus: (id: string, status: Extract<VisitStatus, Uppercase<string>>) =>
     apiClient.patch<Visit>(`/visits/${id}/status`, { status }).then(r => r.data),
 
   dispatch: (id: string, action: 'close' | 'billing' | 'pharmacy' | 'lab') =>
