@@ -558,6 +558,7 @@ Review document: https://claude.ai/artifact/HqTKTn9bQqjFWprGanEZfw
 | 20 | A-59 Approved picture library for the patient screen | after A-58 |
 | 21 | A-60 Local model that suggests a picture from the notes | after A-59 |
 | 22 | A-61 Waiting for test during a consultation | requested 26 Dec |
+| 23 | A-62 Keep typed notes when the doctor switches patients | requested 27 Dec |
 
 A-24/A-25 (website), A-35 (ABDM), A-30 (insurance) and A-44 (kiosk) keep their existing places. If the hospital
 is empanelled under PM-JAY or a state scheme, A-35 moves up to order 7.
@@ -809,6 +810,14 @@ send or call back; a started lab order keeps its status and result when the pres
 lab updates it at the same moment.
 **Out of scope:** storing the ECG tracing, a nurse or display-board view of waiting patients, taking the waiting time out
 of consultation-time reports.
+
+### [x] A-62 Keep typed notes when the doctor switches patients
+**Scope:** on the consultation page, typed notes are saved as a draft before another patient is called in, called back in
+or opened. No API change, no migration.
+**Acceptance criteria:** nothing is required to save the draft; nothing is saved when nothing changed; if saving fails,
+the patient stays open with the text and the reason, and the next one is not called; an unfinished amendment is never
+saved by itself, because it needs a reason; pressing Call In again after it failed keeps the text.
+**Out of scope:** leaving the page through the menu, closing the browser, and Cancel, which discards on purpose.
 
 ## Track A — Billing (weeks 3–6)
 

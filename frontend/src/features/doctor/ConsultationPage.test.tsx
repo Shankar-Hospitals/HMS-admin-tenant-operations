@@ -511,3 +511,92 @@ describe('ConsultationPage — waiting for test (A-61)', () => {
     expect(mockedVisitService.callBackIn).toHaveBeenCalledWith('v-back')
   })
 })
+
+describe('ConsultationPage — typed notes are kept when switching patients (A-62)', () => {
+  const second = { ...visit, id: 'visit-2', patient_name: 'Ravi Patient', token_no: 13 }
+  const inRoom = { ...visit, id: 'visit-3', patient_name: 'Meena Patient', status: 'IN_CONSULTATION', token_no: 14 }
+  const complaint = () => screen.getByPlaceholderText(/what brings the patient in today/i)
+  const callInRow = (name: string) => fireEvent.click(within(screen.getByText(name).closest('div.px-4') as HTMLElement).getByRole('button', { name: /call in/i }))
+  const openFirst = async () => {
+    await screen.findByText('Ravi Patient')
+    callInRow('Asha Patient')
+    await screen.findByRole('heading', { name: /Consultation — Asha Patient/ })
+    await waitFor(() => expect(screen.getByRole('group', { name: 'Patient lists' })).toBeEnabled())
+  }
+
+  beforeEach(() => {
+    mockedVisitService.list.mockImplementation(({ status }: { status?: string } = {}) => Promise.resolve(
+      (status === 'vitals_done' ? [visit, second] : status === 'in_consultation' ? [inRoom] : []) as unknown as Visit[]))
+    mockedConsultationService.create.mockResolvedValue({ id: 'c1', visit_id: 'visit-1', status: 'draft' } as never)
+  })
+
+  it('saves unfinished notes as a draft before the next patient is called in', async () => {
+    renderPage()
+    await openFirst()
+    fireEvent.change(screen.getByPlaceholderText(/onset, duration/i), { target: { value: 'Chest pain' } })
+    callInRow('Ravi Patient')
+    await screen.findByRole('heading', { name: /Consultation — Ravi Patient/ })
+    expect(mockedConsultationService.create).toHaveBeenCalledTimes(1)
+    const payload = mockedConsultationService.create.mock.calls[0][0]
+    expect(payload).toMatchObject({ visit_id: 'visit-1', history: 'Chest pain' })
+    expect(payload.status).toBeUndefined()
+    expect(mockedConsultationService.create.mock.invocationCallOrder[0]).toBeLessThan(mockedVisitService.updateStatus.mock.invocationCallOrder[1])
+    expect(screen.getByPlaceholderText(/onset, duration/i)).toHaveValue('')
+    expect(screen.getByText("Asha Patient's notes were saved.")).toBeInTheDocument()
+  })
+
+  it('updates a saved consultation when another patient is opened, and only if something changed', async () => {
+    mockedConsultationService.get.mockImplementation((id: string) => Promise.resolve({ id: `c-${id}`, visit_id: id, status: 'draft', chief_complaint: `Saved ${id}` } as never))
+    mockedVisitService.list.mockImplementation(({ status }: { status?: string } = {}) => Promise.resolve(
+      (status === 'in_consultation' ? [inRoom, { ...inRoom, id: 'visit-4', patient_name: 'Kiran Patient' }] : []) as unknown as Visit[]))
+    renderPage()
+    fireEvent.click(await screen.findByText('Meena Patient'))
+    await waitFor(() => expect(complaint()).toHaveValue('Saved visit-3'))
+    fireEvent.click(screen.getByText('Kiran Patient'))
+    await waitFor(() => expect(complaint()).toHaveValue('Saved visit-4'))
+    expect(mockedConsultationService.update).not.toHaveBeenCalled()
+
+    fireEvent.change(complaint(), { target: { value: 'Changed' } })
+    fireEvent.click(screen.getByText('Meena Patient'))
+    await waitFor(() => expect(complaint()).toHaveValue('Saved visit-3'))
+    expect(mockedConsultationService.update).toHaveBeenCalledTimes(1)
+    expect(mockedConsultationService.update).toHaveBeenCalledWith('visit-4', expect.objectContaining({ chief_complaint: 'Changed' }))
+    expect(mockedConsultationService.create).not.toHaveBeenCalled()
+  })
+
+  it('stays with the patient and says why when the notes cannot be saved', async () => {
+    mockedConsultationService.create.mockRejectedValue({ response: { status: 422, data: { detail: 'Select an active ICD-10 diagnosis' } } })
+    renderPage()
+    await openFirst()
+    fireEvent.change(complaint(), { target: { value: 'Fever' } })
+    callInRow('Ravi Patient')
+    expect(await screen.findByText(/Asha Patient's notes could not be saved, so they are still open.*Select an active ICD-10 diagnosis/)).toBeInTheDocument()
+    expect(complaint()).toHaveValue('Fever')
+    expect(mockedVisitService.updateStatus).toHaveBeenCalledTimes(1)   // Ravi was not called
+  })
+
+  it('keeps an unfinished amendment open: it needs a reason, so it is never saved by itself', async () => {
+    mockedConsultationService.get.mockResolvedValue({ id: 'c3', visit_id: 'visit-3', status: 'completed', chief_complaint: 'Fever' } as never)
+    renderPage()
+    fireEvent.click(await screen.findByText('Meena Patient'))
+    fireEvent.click(await screen.findByRole('button', { name: 'Amend' }))
+    fireEvent.change(complaint(), { target: { value: 'Dengue fever' } })
+    callInRow('Ravi Patient')
+    expect(await screen.findByText(/Save or cancel the amendment/)).toBeInTheDocument()
+    expect(complaint()).toHaveValue('Dengue fever')
+    expect(mockedConsultationService.update).not.toHaveBeenCalled()
+    expect(mockedVisitService.updateStatus).not.toHaveBeenCalled()
+  })
+
+  it('repeating a failed Call In for the open patient keeps what was typed', async () => {
+    mockedVisitService.updateStatus.mockRejectedValueOnce({ response: { status: 500, data: {} } })
+    renderPage()
+    await openFirst()
+    fireEvent.change(complaint(), { target: { value: 'Fever' } })
+    callInRow('Asha Patient')
+    await waitFor(() => expect(mockedVisitService.updateStatus).toHaveBeenCalledTimes(2))
+    await waitFor(() => expect(screen.queryByText(/was not registered/)).not.toBeInTheDocument())
+    expect(complaint()).toHaveValue('Fever')
+    expect(mockedConsultationService.create).not.toHaveBeenCalled()
+  })
+})
