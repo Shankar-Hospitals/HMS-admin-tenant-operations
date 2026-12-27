@@ -154,7 +154,7 @@ async def start_pharmacy_dispense(
     pharmacy_location_id: uuid.UUID,
     started_by: uuid.UUID,
 ) -> PharmacyDispense:
-    queue = await session.get(PharmacyQueue, queue_id)
+    queue = await session.get(PharmacyQueue, queue_id, with_for_update=True)  # an order being cancelled is not started
     if queue is None:
         raise ValueError("Pharmacy queue item not found")
     if queue.status in {"cancelled", "dispensed", "out_of_stock"}:

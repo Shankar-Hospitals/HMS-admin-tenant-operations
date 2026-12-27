@@ -26,7 +26,7 @@ from app.models.tenant.goods_receipt import GoodsReceipt, GoodsReceiptItem
 from app.models.tenant.hospital_formulary import HospitalFormulary
 from app.models.tenant.invoice import Invoice
 from app.services.invoice_lines import add_lines, pharmacy_line_inputs
-from app.services.billing_controls import refund_channel
+from app.services.billing_controls import BillingControlError, mark_cancelled, refund_channel
 from app.services.cash_shifts import ShiftError, require_open_shift
 from app.services.invoice_payments import PaymentRejected, apply_payment
 from app.models.tenant.patient import Patient
@@ -1046,6 +1046,36 @@ async def list_pharmacy_queue(
     return items
 
 
+async def _live_dispense(session: AsyncSession, pq_id: uuid.UUID, current_user: dict) -> Optional[PharmacyDispense]:
+    return await session.scalar(select(PharmacyDispense).where(
+        PharmacyDispense.pharmacy_queue_id == pq_id,
+        PharmacyDispense.tenant_id == _current_tenant_id(current_user),
+        PharmacyDispense.status.not_in(("CANCELLED", "EXPIRED")),
+    ))
+
+
+async def _cancel_order(session: AsyncSession, pq: PharmacyQueue, reason: str, current_user: dict) -> str:
+    """End whatever stands behind a queue item before it is cancelled. Returns the status it had."""
+    dispense = await _live_dispense(session, pq.id, current_user)
+    if dispense is not None:
+        old_status = pq.status
+        await require_permission("PHARMACY_BILLING_CANCEL")(current_user=current_user, session=session)
+        try:
+            await _cancel_dispense(session, dispense.id, dispense.facility_id, reason, current_user)
+        except ValueError as exc:
+            await session.rollback()
+            raise HTTPException(status_code=409, detail=str(exc)) from exc
+        return old_status
+    # The dispense is locked before the queue row everywhere, so the queue row is locked only when there is none.
+    # start_pharmacy_dispense takes the same lock: a dispense started meanwhile is seen here.
+    await session.refresh(pq, with_for_update=True)
+    if pq.status in ("dispensed", "partially_dispensed"):
+        raise HTTPException(status_code=409, detail="Medicine has already been dispensed. Use patient return workflow.")
+    if await _live_dispense(session, pq.id, current_user) is not None:
+        raise HTTPException(status_code=409, detail="Dispensing has just started on this order. Refresh and try again.")
+    return pq.status
+
+
 @router.patch("/{pq_id}/status", response_model=PharmacyQueueRead)
 async def update_pharmacy_status(
     pq_id: uuid.UUID,
@@ -1062,6 +1092,8 @@ async def update_pharmacy_status(
         raise HTTPException(status_code=400, detail=f"Unsupported pharmacy status: {payload.status}")
 
     old_status = pq.status
+    if payload.status == "cancelled":
+        old_status = await _cancel_order(session, pq, (payload.notes or "").strip() or "Pharmacy order cancelled", current_user)
     now = datetime.now(timezone.utc)
     pq.status = payload.status
     if payload.status == "called":
@@ -1318,6 +1350,43 @@ async def _cancel_refund_shift(session: AsyncSession, dispense_id: uuid.UUID, cu
         raise HTTPException(status_code=exc.status_code, detail="Open a cash shift before refunding at the counter") from exc
 
 
+async def _cancel_dispense(session: AsyncSession, dispense_id: uuid.UUID, facility_id: uuid.UUID, reason: str,
+                           current_user: dict) -> PharmacyDispense:
+    """Cancel a dispense: held stock is released, a paid bill is refunded and an unpaid one cancelled.
+    Raises ValueError when it cannot be cancelled; the caller rolls back or commits."""
+    user_id, tenant_id = uuid.UUID(str(current_user["sub"])), _current_tenant_id(current_user)
+    scope = (PharmacyDispense.id == dispense_id, PharmacyDispense.tenant_id == tenant_id,
+             PharmacyDispense.facility_id == facility_id)
+    # Lock the bill first, then the dispense, as a payment does, and re-read both: a payment racing the
+    # cancellation is either refunded here or refused because the bill is cancelled.
+    invoice_id = await session.scalar(select(PharmacyDispense.invoice_id).where(*scope))
+    invoice = None
+    if invoice_id is not None:
+        invoice = await session.scalar(select(Invoice).where(Invoice.id == invoice_id).with_for_update()
+                                       .execution_options(populate_existing=True))
+    locked = await session.scalar(select(PharmacyDispense).where(*scope).with_for_update()
+                                  .execution_options(populate_existing=True))
+    if locked is not None and locked.invoice_id != invoice_id:
+        raise ValueError("This order was billed just now. Refresh and try again.")
+    refund_shift = await _cancel_refund_shift(session, dispense_id, current_user)
+    dispense = await release_dispense_reservations(
+        session,
+        dispense_id=dispense_id,
+        tenant_id=tenant_id,
+        facility_id=facility_id,
+        released_by=user_id,
+        reason=reason,
+        current_user=current_user,
+        refund_shift=refund_shift,
+    )
+    if invoice is not None and invoice.status not in ("paid", "refunded", "cancelled"):
+        old_invoice_status = invoice.status
+        mark_cancelled(invoice, cancelled_by=user_id, approved_by=user_id, reason=reason)
+        record_audit(session, current_user=current_user, action="PHARMACY_BILLING_CANCELLED", resource_type="invoice", resource_id=invoice.id, visit_id=invoice.visit_id, new_value={"invoice_id": str(invoice.id), "dispense_id": str(dispense.id), "old_status": old_invoice_status, "new_status": "cancelled", "reason": reason})
+    record_audit(session, current_user=current_user, action="CANCEL", resource_type="pharmacy_dispense", resource_id=dispense.id, patient_id=dispense.patient_id, visit_id=dispense.visit_id, new_value={"status": dispense.status, "reason": reason})
+    return dispense
+
+
 @router.post("/dispenses/{dispense_id}/cancel", response_model=PharmacyDispenseRead)
 async def cancel_pharmacy_dispense(
     dispense_id: uuid.UUID,
@@ -1327,20 +1396,12 @@ async def cancel_pharmacy_dispense(
     current_user: dict = Depends(require_permission("PHARMACY_BILLING_CANCEL")),
 ):
     try:
-        refund_shift = await _cancel_refund_shift(session, dispense_id, current_user)
-        dispense = await release_dispense_reservations(
-            session,
-            dispense_id=dispense_id,
-            tenant_id=uuid.UUID(str(current_user["tenant_id"])),
-            facility_id=facility_id,
-            released_by=uuid.UUID(str(current_user["sub"])),
-            reason=payload.reason,
-            current_user=current_user,
-            refund_shift=refund_shift,
-        )
-        record_audit(session, current_user=current_user, action="CANCEL", resource_type="pharmacy_dispense", resource_id=dispense.id, patient_id=dispense.patient_id, visit_id=dispense.visit_id, new_value={"status": dispense.status, "reason": payload.reason})
+        dispense = await _cancel_dispense(session, dispense_id, facility_id, payload.reason, current_user)
         await session.commit()
         return dispense
+    except BillingControlError as exc:
+        await session.rollback()
+        raise HTTPException(status_code=exc.status_code, detail=str(exc)) from exc
     except (KeyError, ValueError) as exc:
         await session.rollback()
         raise HTTPException(status_code=422, detail=str(exc)) from exc

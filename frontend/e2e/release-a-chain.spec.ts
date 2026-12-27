@@ -1,5 +1,6 @@
 import { expect, test, type APIRequestContext, type Page } from '@playwright/test'
 import { ensureCashShift } from './support/cashShift'
+import { chooseLocation } from './support/pharmacyLocation'
 import { execFileSync } from 'node:child_process'
 import { createHmac } from 'node:crypto'
 import path from 'node:path'
@@ -494,8 +495,7 @@ test.describe.serial('Release A deterministic OPD chain', () => {
     await page.goto('/pharmacy')
     await expect(page.getByText('RA5 Chain Patient', { exact: true })).toBeVisible()
     await page.getByRole('button', { name: 'Dispense' }).click()
-    await page.getByLabel('Facility ID').fill(fixture.facility_id)
-    await page.getByLabel('Pharmacy location ID').fill(fixture.pharmacy_location_id)
+    await chooseLocation(page, fixture.pharmacy_location_id)
     await page.getByRole('button', { name: 'Start review' }).click()
     await page.getByRole('button', { name: /validate and reserve fefo stock/i }).click()
     await expect(page.getByText(/ready for billing/i)).toBeVisible()

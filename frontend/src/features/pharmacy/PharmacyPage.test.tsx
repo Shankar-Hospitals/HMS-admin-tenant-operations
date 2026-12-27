@@ -1,4 +1,4 @@
-import { cleanup, render, screen } from '@testing-library/react'
+import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { pharmacyService } from '@/services/pharmacyService'
@@ -61,5 +61,52 @@ describe('PharmacyPage', () => {
     renderPage()
     expect(await screen.findByText('1 active · 1 dispensed today')).toBeInTheDocument()
     expect(screen.getByText('1 dispensed orders today')).toBeInTheDocument()
+  })
+
+  describe('cancelling an order', () => {
+    const openDialog = async () => {
+      service.list.mockResolvedValue([item({ id: 'pq-1' })])
+      renderPage()
+      fireEvent.click(await screen.findByRole('button', { name: 'Cancel' }))
+      return within(screen.getByRole('dialog', { name: /cancel the pharmacy order for test patient/i }))
+    }
+
+    it('does nothing until a reason is chosen and confirmed', async () => {
+      const dialog = await openDialog()
+      expect(service.updateStatus).not.toHaveBeenCalled()
+      expect(dialog.getByRole('button', { name: 'Yes, cancel order' })).toBeDisabled()
+
+      service.updateStatus.mockResolvedValue(item({ status: 'cancelled' }))
+      fireEvent.change(dialog.getByLabelText('Reason'), { target: { value: 'Duplicate order' } })
+      fireEvent.click(dialog.getByRole('button', { name: 'Yes, cancel order' }))
+      await waitFor(() => expect(service.updateStatus).toHaveBeenCalledExactlyOnceWith('pq-1', 'cancelled', 'Duplicate order'))
+      await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument())
+    })
+
+    it('keeps the order when the pharmacist backs out', async () => {
+      const dialog = await openDialog()
+      fireEvent.click(dialog.getByRole('button', { name: 'Keep order' }))
+      expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
+      expect(service.updateStatus).not.toHaveBeenCalled()
+    })
+
+    it('needs the reason written out when "Other" is chosen', async () => {
+      const dialog = await openDialog()
+      fireEvent.change(dialog.getByLabelText('Reason'), { target: { value: 'Other' } })
+      fireEvent.change(dialog.getByLabelText('Describe the reason'), { target: { value: '   ' } })
+      expect(dialog.getByRole('button', { name: 'Yes, cancel order' })).toBeDisabled()
+      fireEvent.change(dialog.getByLabelText('Describe the reason'), { target: { value: ' Wrong patient ' } })
+      service.updateStatus.mockResolvedValue(item({ status: 'cancelled' }))
+      fireEvent.click(dialog.getByRole('button', { name: 'Yes, cancel order' }))
+      await waitFor(() => expect(service.updateStatus).toHaveBeenCalledWith('pq-1', 'cancelled', 'Wrong patient'))
+    })
+
+    it('stays open and shows why the server refused', async () => {
+      const dialog = await openDialog()
+      service.updateStatus.mockRejectedValue({ response: { data: { detail: 'Open a cash shift before refunding at the counter' } } })
+      fireEvent.change(dialog.getByLabelText('Reason'), { target: { value: 'Duplicate order' } })
+      fireEvent.click(dialog.getByRole('button', { name: 'Yes, cancel order' }))
+      expect(await dialog.findByRole('alert')).toHaveTextContent('Open a cash shift before refunding at the counter')
+    })
   })
 })

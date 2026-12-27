@@ -2,13 +2,15 @@
  * Pharmacy Queue Page
  *
  * Shows patients dispatched to pharmacy.
- * Pharmacist can Dispense (opens billing modal) or Cancel any active order.
+ * Pharmacist can Dispense (opens billing modal) or Cancel any active order (asks for a reason first).
  */
 import { useCallback, useState } from 'react'
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
 import { pharmacyService } from '@/services/pharmacyService'
 import { useWebSocket } from '@/hooks/useWebSocket'
+import CancelOrderDialog from './CancelOrderDialog'
 import PharmacyDispenseModal from './PharmacyDispenseModal'
+import { errorMessage } from './errorMessage'
 import type { PharmacyQueueItem } from '@/types/common'
 import ClinicalAlertBanner from '@/components/shared/ClinicalAlertBanner'
 
@@ -21,6 +23,7 @@ function isToday(timestamp: string): boolean {
 export default function PharmacyPage() {
   const qc = useQueryClient()
   const [dispenseItem, setDispenseItem] = useState<PharmacyQueueItem | null>(null)
+  const [cancelItem, setCancelItem] = useState<PharmacyQueueItem | null>(null)
 
   const { data: items = [], refetch } = useQuery({
     queryKey: ['pharmacy'],
@@ -31,15 +34,21 @@ export default function PharmacyPage() {
   useWebSocket('pharmacy:update', useCallback(() => refetch(), [refetch]))
   useWebSocket('visit:update', useCallback(() => refetch(), [refetch]))
 
-  const { mutate: advance, isPending } = useMutation({
-    mutationFn: ({ id, status }: { id: string; status: string }) =>
-      pharmacyService.updateStatus(id, status),
-    onSuccess: () => qc.invalidateQueries({ queryKey: ['pharmacy'] }),
+  const cancelOrder = useMutation({
+    mutationFn: ({ id, reason }: { id: string; reason: string }) => pharmacyService.updateStatus(id, 'cancelled', reason),
+    onSuccess: () => setCancelItem(null),
+    onSettled: () => qc.invalidateQueries({ queryKey: ['pharmacy'] }),
   })
 
   const handleDispense = useCallback((item: PharmacyQueueItem) => {
     setDispenseItem(item)
   }, [])
+
+  const { reset: resetCancel } = cancelOrder
+  const handleCancel = useCallback((item: PharmacyQueueItem) => {
+    resetCancel()
+    setCancelItem(item)
+  }, [resetCancel])
 
   const handleModalDone = useCallback(() => {
     setDispenseItem(null)
@@ -66,7 +75,7 @@ export default function PharmacyPage() {
         </div>
       ) : (
         <div className="space-y-3">
-          {active.map((item: PharmacyQueueItem) => <PharmacyCard key={item.id} item={item} onAdvance={advance} onDispense={handleDispense} advancing={isPending} />)}
+          {active.map((item: PharmacyQueueItem) => <PharmacyCard key={item.id} item={item} onCancel={handleCancel} onDispense={handleDispense} />)}
         </div>
       )}
 
@@ -80,9 +89,19 @@ export default function PharmacyPage() {
             {dispensed.length} dispensed orders today
           </summary>
           <div className="mt-2 space-y-2">
-            {dispensed.map((item: PharmacyQueueItem) => <PharmacyCard key={item.id} item={item} onAdvance={advance} onDispense={handleDispense} advancing={isPending} />)}
+            {dispensed.map((item: PharmacyQueueItem) => <PharmacyCard key={item.id} item={item} onCancel={handleCancel} onDispense={handleDispense} />)}
           </div>
         </details>
+      )}
+
+      {cancelItem && (
+        <CancelOrderDialog
+          patientName={cancelItem.patient_name}
+          isSubmitting={cancelOrder.isPending}
+          errorMessage={cancelOrder.isError ? errorMessage(cancelOrder.error, 'Unable to cancel the order') : undefined}
+          onKeep={() => setCancelItem(null)}
+          onConfirm={reason => cancelOrder.mutate({ id: cancelItem.id, reason })}
+        />
       )}
 
       {dispenseItem && (
@@ -98,14 +117,12 @@ export default function PharmacyPage() {
 
 function PharmacyCard({
   item,
-  onAdvance,
+  onCancel,
   onDispense,
-  advancing,
 }: {
   item: PharmacyQueueItem
-  onAdvance: (args: { id: string; status: string }) => void
+  onCancel: (item: PharmacyQueueItem) => void
   onDispense: (item: PharmacyQueueItem) => void
-  advancing: boolean
 }) {
   const isActionable = item.status !== 'dispensed' && item.status !== 'cancelled'
 
@@ -140,15 +157,13 @@ function PharmacyCard({
         {isActionable && (
           <div className="flex flex-col gap-2 shrink-0">
             <button
-              disabled={advancing}
               onClick={() => onDispense(item)}
               className="px-4 py-2 bg-green-600 hover:bg-green-700 text-white rounded-lg text-sm font-medium disabled:opacity-50"
             >
               Dispense
             </button>
             <button
-              disabled={advancing}
-              onClick={() => onAdvance({ id: item.id, status: 'cancelled' })}
+              onClick={() => onCancel(item)}
               className="px-4 py-2 bg-white hover:bg-red-50 text-red-600 border border-red-300 rounded-lg text-sm font-medium disabled:opacity-50"
             >
               Cancel

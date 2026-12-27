@@ -4,9 +4,9 @@ import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { createPageDiagnostics, type PageDiagnosticsCollector } from './support/pageDiagnostics'
 import { ensureCashShift } from './support/cashShift'
+import { chooseLocation } from './support/pharmacyLocation'
 
 const pharmacist = { username: 'e2e_pharmacist_task7', password: 'E2ePharmacist@123' }
-const facilityId = '016e30e1-d9b4-555f-b538-7ce7747376a3'
 const locationId = '9cb201ea-b1b8-5857-8f7a-764967d21f17'
 const repoRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..')
 
@@ -50,8 +50,7 @@ test.describe.serial('P28 pharmacy dispensing workflow', () => {
     await expect(page.getByText('P28 Patient', { exact: true })).toBeVisible()
     await expect(page.getByText('E2E Dolo', { exact: true })).toBeVisible()
     await page.getByRole('button', { name: 'Dispense' }).click()
-    await page.getByLabel('Facility ID').fill(facilityId)
-    await page.getByLabel('Pharmacy location ID').fill(locationId)
+    await chooseLocation(page, locationId)
     await page.getByRole('button', { name: 'Start review' }).click()
     await expect(page.getByRole('button', { name: /validate and reserve fefo stock/i })).toBeVisible()
     await page.getByRole('button', { name: /validate and reserve fefo stock/i }).click()
@@ -87,5 +86,21 @@ test.describe.serial('P28 pharmacy dispensing workflow', () => {
     ])
     expect(snapshot.state.p28.ledger_quantities).toEqual(['-6.000', '-4.000'])
     expect(snapshot.state.p28.ledger_quantities.length).toBe(2)
+  })
+
+  test('asks for a reason before cancelling an order', async ({ page }) => {
+    await login(page)
+    await expect(page.getByText('P28 Patient', { exact: true })).toBeVisible()
+    await page.getByRole('button', { name: 'Cancel', exact: true }).click()
+    const dialog = page.getByRole('dialog', { name: /cancel the pharmacy order for p28 patient/i })
+    await expect(dialog.getByRole('button', { name: 'Yes, cancel order' })).toBeDisabled()
+    await dialog.getByRole('button', { name: 'Keep order' }).click()
+    await expect(page.getByText('P28 Patient', { exact: true })).toBeVisible()
+
+    await page.getByRole('button', { name: 'Cancel', exact: true }).click()
+    await dialog.getByLabel('Reason').selectOption('Patient will buy outside')
+    await dialog.getByRole('button', { name: 'Yes, cancel order' }).click()
+    await expect(dialog).toBeHidden()
+    await expect(page.getByText('P28 Patient', { exact: true })).toBeHidden()
   })
 })

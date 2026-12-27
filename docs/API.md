@@ -240,6 +240,11 @@ Endpoints:
   through a credit note (GST reversed per line, `CN-…` number) instead of zeroing `paid_amount`. The bill keeps its
   `paid_amount`, gets `refunded_amount = total` and status `refunded`. A counter-paid bill needs the caller's open
   shift (409 otherwise, nothing changes).
+  An unpaid bill on the dispense is cancelled with it; a part-paid one returns 409 (use a credit note first).
+- **Cancelling from the pharmacy queue** `PATCH /api/v1/pharmacy/{pq_id}/status` `{status: "cancelled", notes}` now
+  also ends the dispense in progress, with the same stock release, bill cancellation, refund and shift rule as above
+  (it used to change only the queue row). `notes` is kept as the reason. Needs `PHARMACY_BILLING_CANCEL` as well when
+  a dispense is in progress. 409 once medicine has been dispensed.
 - **One payment at a time.** `pay`, `payments`, `sync-payment`, `admit-patient` and the pharmacy
   `verify-payment` lock the invoice row first, so two requests for the same balance record one payment and one
   `invoice.paid` event; the second gets 400/409 (or the already-paid bill for admit-patient).
