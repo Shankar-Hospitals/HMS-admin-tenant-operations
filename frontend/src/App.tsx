@@ -1,4 +1,4 @@
-import { BrowserRouter, Routes, Route, Navigate, useNavigate } from 'react-router-dom'
+import { createBrowserRouter, RouterProvider, Routes, Route, Navigate, useNavigate } from 'react-router-dom'
 import ProtectedRoute from '@/components/shared/ProtectedRoute'
 import RoleGuard from '@/components/shared/RoleGuard'
 import FeatureGuard from '@/components/shared/FeatureGuard'
@@ -117,9 +117,9 @@ function SessionExpiredModal() {
   )
 }
 
-export default function App() {
+function AppRoutes() {
   return (
-    <BrowserRouter>
+    <>
       <TenantBranding />
       <SessionExpiredModal />
       <Routes>
@@ -181,6 +181,13 @@ export default function App() {
 
         <Route path="*" element={<Navigate to="/" replace />} />
       </Routes>
-    </BrowserRouter>
+    </>
   )
+}
+
+// A data router, so that a page can hold a navigation until unsaved work is saved (A-63, useLeaveGuard).
+const router = createBrowserRouter([{ path: '*', element: <AppRoutes /> }])
+
+export default function App() {
+  return <RouterProvider router={router} />
 }

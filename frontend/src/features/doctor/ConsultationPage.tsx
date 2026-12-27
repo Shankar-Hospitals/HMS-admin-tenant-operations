@@ -10,6 +10,7 @@ import { useNavigate, useLocation } from 'react-router-dom'
 import { useForm, useFieldArray } from 'react-hook-form'
 import TemplateBar from './TemplateBar'
 import type { ClinicalTemplate } from '@/services/templateService'
+import { useLeaveGuard } from '@/lib/leaveGuard'
 import { zodFormResolver } from '@/lib/zodFormResolver'
 import { z } from 'zod'
 import { visitService, vitalsService, consultationService } from '@/services/visitService'
@@ -374,7 +375,7 @@ export default function ConsultationPage() {
     if (!match) return
     resumedFor.current = location.key
     // Clear navigation state so a page reload does not resume again
-    window.history.replaceState({}, '')
+    window.history.replaceState({ ...window.history.state, usr: null }, '')   // keeps the router's own position
     resumeVisit(match)
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [inConsultationVisits, location.state, location.key])
@@ -407,32 +408,45 @@ export default function ConsultationPage() {
     savedNotes.current = JSON.stringify(notes)
   }
 
-  // A-62: typed notes are saved before another patient opens. If that fails, the current patient stays open.
+  const hasUnsavedNotes = () => !!selectedVisit
+    && JSON.stringify(consultationPayload(getValues())) !== savedNotes.current
+
+  // A-62, A-63: typed notes are saved before another patient opens or the page closes. If that fails, they stay open.
   const [keepingNotes, setKeepingNotes] = useState(false)
   const [keptNotice, setKeptNotice] = useState<string | null>(null)
-  const keepNotesThen = async (next: Visit, open: (v: Visit) => Promise<void>) => {
-    setKeptNotice(null)
-    const unsaved = selectedVisit && selectedVisit.id !== next.id
-      && JSON.stringify(consultationPayload(getValues())) !== savedNotes.current
-    if (unsaved) {
+  const keeping = useRef<Promise<boolean> | null>(null)
+  const keepNotes = (): Promise<boolean> => {
+    if (keeping.current) return keeping.current   // already being saved: never create the notes twice
+    const save = async () => {
+      if (!selectedVisit || !hasUnsavedNotes()) return true
+      if (isPending || isCompleting || isAmending || isSending) return false   // another save is on its way
       const whose = `${selectedVisit.patient_name ?? 'This patient'}'s`
       if (amending) {
-        setCallInError(`${whose} amendment is not saved. Save or cancel the amendment before opening another patient.`)
-        return
+        setCallInError(`${whose} amendment is not saved. Save or cancel the amendment first.`)
+        return false
       }
       setKeepingNotes(true)
       try {
         await saveNotes(selectedVisit.id)
+        setCallInError(null)
         setKeptNotice(`${whose} notes were saved.`)
+        return true
       } catch (error) {
         setCallInError(`${whose} notes could not be saved, so they are still open: ${consultationErrorMessage(error)}`)
-        return
+        return false
       } finally {
         setKeepingNotes(false)
       }
     }
+    keeping.current = save().finally(() => { keeping.current = null })
+    return keeping.current
+  }
+  const keepNotesThen = async (next: Visit, open: (v: Visit) => Promise<void>) => {
+    setKeptNotice(null)
+    if (selectedVisit?.id !== next.id && !(await keepNotes())) return
     await open(next)
   }
+  useLeaveGuard({ hasUnsaved: hasUnsavedNotes, save: keepNotes })
 
   const callIn = async (v: Visit) => {
     setCallingIn(v.id)
@@ -503,6 +517,7 @@ export default function ConsultationPage() {
         : consultationService.create(payload)
     },
     onSuccess: () => {
+      savedNotes.current = JSON.stringify(consultationPayload(getValues()))   // nothing left to save on leaving
       qc.invalidateQueries({ queryKey: ['visits'] })
       navigate(`/doctor/prescription/${selectedVisit!.id}`)
     },
@@ -800,7 +815,7 @@ export default function ConsultationPage() {
 
             {/* SOAP form */}
             <form onSubmit={handleSubmit(d => saveConsultation(d))} className="space-y-5 bg-white rounded-xl border border-gray-200 p-6">
-              <fieldset disabled={loadingSaved || keepingNotes || (isConsultationCompleted && !amending)} aria-busy={loadingSaved} className="space-y-5">
+              <fieldset disabled={loadingSaved || keepingNotes || isPending || (isConsultationCompleted && !amending)} aria-busy={loadingSaved} className="space-y-5">
               {saveError && <p className="text-sm text-red-700 bg-red-50 border border-red-200 rounded-lg px-3 py-2">{consultationErrorMessage(saveError)}</p>}
               <TemplateBar kinds={['consultation', 'diagnosis']} label="Templates & favourites" onInsert={insertTemplate}
                 saveKind="consultation" saveLabel="Save as my template" buildContent={currentConsultation} />
