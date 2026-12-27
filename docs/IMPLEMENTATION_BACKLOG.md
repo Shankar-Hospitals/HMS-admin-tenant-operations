@@ -559,6 +559,7 @@ Review document: https://claude.ai/artifact/HqTKTn9bQqjFWprGanEZfw
 | 21 | A-60 Local model that suggests a picture from the notes | after A-59 |
 | 22 | A-61 Waiting for test during a consultation | requested 26 Dec |
 | 23 | A-62 Keep typed notes when the doctor switches patients | requested 27 Dec |
+| 24 | A-63 Keep typed notes when the doctor leaves the page | requested 27 Dec |
 
 A-24/A-25 (website), A-35 (ABDM), A-30 (insurance) and A-44 (kiosk) keep their existing places. If the hospital
 is empanelled under PM-JAY or a state scheme, A-35 moves up to order 7.
@@ -817,7 +818,15 @@ or opened. No API change, no migration.
 **Acceptance criteria:** nothing is required to save the draft; nothing is saved when nothing changed; if saving fails,
 the patient stays open with the text and the reason, and the next one is not called; an unfinished amendment is never
 saved by itself, because it needs a reason; pressing Call In again after it failed keeps the text.
-**Out of scope:** leaving the page through the menu, closing the browser, and Cancel, which discards on purpose.
+**Out of scope:** leaving the page (A-63), and Cancel, which discards on purpose.
+
+### [x] A-63 Keep typed notes when the doctor leaves the page
+**Scope:** unsaved consultation notes are saved as a draft before the menu, a link, the Back button or Sign out takes the
+doctor away. Closing or reloading the tab shows the browser's "Leave site?" question, and the notes are sent for saving
+meanwhile. No API change, no migration. The app moves to a React Router data router, which `useLeaveGuard` needs.
+**Acceptance criteria:** if saving fails, the page stays open with the text and the reason; nothing is saved or asked when
+nothing changed; clicking twice never saves twice; a user whose session has ended can still reach the sign-in page.
+**Out of scope:** unsaved medicines on the prescription page, notes typed when the session ends, a power cut or crash.
 
 ## Track A — Billing (weeks 3–6)
 

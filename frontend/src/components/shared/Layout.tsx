@@ -3,6 +3,7 @@ import { Outlet, useLocation, useNavigate } from 'react-router-dom'
 import { Menu } from 'lucide-react'
 import { useAuthStore } from '@/features/auth/authStore'
 import { useTenantBranding } from '@/hooks/useTenantBranding'
+import { mayLeave } from '@/lib/leaveGuard'
 import Sidebar from './Sidebar'
 import hospitalLogo from '../../../logo/hospital-logo-design-vector-medical-cross_53876-136743.avif'
 
@@ -31,6 +32,7 @@ export default function AppLayout() {
 
   const handleLogout = async () => {
     // Revoke the refresh token on the server before clearing local state.
+    if (!(await mayLeave())) return   // A-63: unsaved notes are saved while the session still works
     if (refreshToken) {
       try {
         await fetch('/api/v1/auth/logout', {

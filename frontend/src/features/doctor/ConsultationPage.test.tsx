@@ -1,6 +1,6 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
-import { MemoryRouter, type MemoryRouterProps } from 'react-router-dom'
-import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
+import { createMemoryRouter, RouterProvider, type MemoryRouterProps } from 'react-router-dom'
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import ConsultationPage from './ConsultationPage'
 import { visitService, vitalsService, consultationService, type ConsultationCreate } from '@/services/visitService'
@@ -9,6 +9,8 @@ import { patientClinicalService } from '@/services/patientClinicalService'
 import { masterDataService } from '@/services/masterDataService'
 import { patientPictureService } from '@/services/patientPictureService'
 import { usePatientScreen } from '@/features/patient-screen/patientScreenStore'
+import { mayLeave } from '@/lib/leaveGuard'
+import { useAuthStore } from '@/features/auth/authStore'
 import type { Visit } from '@/types/common'
 
 type InitialEntry = NonNullable<MemoryRouterProps['initialEntries']>[number]
@@ -56,13 +58,16 @@ const visit = {
 }
 
 function renderPage(initialEntries: InitialEntry[] = ['/']) {
-  return render(
+  const router = createMemoryRouter([
+    { path: '/doctor/lab-results', element: <h1>Lab results page</h1> },
+    { path: '*', element: <ConsultationPage /> },
+  ], { initialEntries })
+  render(
     <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
-      <MemoryRouter initialEntries={initialEntries}>
-        <ConsultationPage />
-      </MemoryRouter>
+      <RouterProvider router={router} />
     </QueryClientProvider>,
   )
+  return router
 }
 
 async function callInAndFillChiefComplaint(complaint = 'Fever and cough') {
@@ -582,7 +587,7 @@ describe('ConsultationPage — typed notes are kept when switching patients (A-6
     fireEvent.click(await screen.findByRole('button', { name: 'Amend' }))
     fireEvent.change(complaint(), { target: { value: 'Dengue fever' } })
     callInRow('Ravi Patient')
-    expect(await screen.findByText(/Save or cancel the amendment/)).toBeInTheDocument()
+    expect(await screen.findByText(/Save or cancel the amendment first/)).toBeInTheDocument()
     expect(complaint()).toHaveValue('Dengue fever')
     expect(mockedConsultationService.update).not.toHaveBeenCalled()
     expect(mockedVisitService.updateStatus).not.toHaveBeenCalled()
@@ -598,5 +603,89 @@ describe('ConsultationPage — typed notes are kept when switching patients (A-6
     await waitFor(() => expect(screen.queryByText(/was not registered/)).not.toBeInTheDocument())
     expect(complaint()).toHaveValue('Fever')
     expect(mockedConsultationService.create).not.toHaveBeenCalled()
+  })
+})
+
+describe('ConsultationPage — typed notes are kept when leaving the page (A-63)', () => {
+  const complaint = () => screen.getByPlaceholderText(/what brings the patient in today/i)
+  const leave = (router: ReturnType<typeof renderPage>) => act(async () => { await router.navigate('/doctor/lab-results') })
+  const closeTab = () => {
+    const event = new Event('beforeunload', { cancelable: true })
+    act(() => { window.dispatchEvent(event) })
+    return event
+  }
+
+  beforeEach(() => {
+    useAuthStore.setState({ accessToken: 'token' })
+    mockedConsultationService.create.mockResolvedValue({ id: 'c1', visit_id: 'visit-1', status: 'draft' } as never)
+  })
+  afterEach(() => useAuthStore.setState({ accessToken: null }))
+
+  it('saves the notes as a draft, then opens the page that was clicked', async () => {
+    const router = renderPage()
+    await callInAndFillChiefComplaint('Chest pain')
+    await leave(router)
+    expect(await screen.findByText('Lab results page')).toBeInTheDocument()
+    expect(mockedConsultationService.create).toHaveBeenCalledTimes(1)
+    const payload = mockedConsultationService.create.mock.calls[0][0]
+    expect(payload).toMatchObject({ visit_id: 'visit-1', chief_complaint: 'Chest pain' })
+    expect(payload.status).toBeUndefined()
+  })
+
+  it('stays on the page and says why when the notes cannot be saved', async () => {
+    mockedConsultationService.create.mockRejectedValue({ response: { status: 503, data: { detail: 'Server busy' } } })
+    const router = renderPage()
+    await callInAndFillChiefComplaint('Chest pain')
+    await leave(router)
+    expect(await screen.findByText(/could not be saved, so they are still open: Server busy/)).toBeInTheDocument()
+    expect(complaint()).toHaveValue('Chest pain')
+    expect(router.state.location.pathname).toBe('/')
+  })
+
+  it('creates the notes once when a second link is clicked while they are being saved', async () => {
+    let finish: (value: never) => void = () => {}
+    mockedConsultationService.create.mockImplementation(() => new Promise(resolve => { finish = resolve }))
+    const router = renderPage()
+    await callInAndFillChiefComplaint('Chest pain')
+    await leave(router)
+    await leave(router)
+    await act(async () => finish({ id: 'c1', visit_id: 'visit-1', status: 'draft' } as never))
+    expect(await screen.findByText('Lab results page')).toBeInTheDocument()
+    expect(mockedConsultationService.create).toHaveBeenCalledTimes(1)
+  })
+
+  it('saves nothing and asks nothing when nothing was typed', async () => {
+    const router = renderPage()
+    await screen.findByText('Asha Patient')
+    fireEvent.click(screen.getByRole('button', { name: /call in/i }))
+    await screen.findByPlaceholderText(/what brings the patient in today/i)
+    expect(closeTab().defaultPrevented).toBe(false)
+    await leave(router)
+    expect(await screen.findByText('Lab results page')).toBeInTheDocument()
+    expect(mockedConsultationService.create).not.toHaveBeenCalled()
+  })
+
+  it('warns before the tab closes, and saves the notes meanwhile', async () => {
+    renderPage()
+    await callInAndFillChiefComplaint('Chest pain')
+    expect(closeTab().defaultPrevented).toBe(true)
+    expect(await screen.findByText("Asha Patient's notes were saved.")).toBeInTheDocument()
+    expect(mockedConsultationService.create).toHaveBeenCalledTimes(1)
+    expect(closeTab().defaultPrevented).toBe(false)
+  })
+
+  it('saves before signing out, and never traps a user whose session has ended', async () => {
+    const router = renderPage()
+    await callInAndFillChiefComplaint('Chest pain')
+    let ok = false
+    await act(async () => { ok = await mayLeave() })
+    expect(ok).toBe(true)
+    expect(mockedConsultationService.create).toHaveBeenCalledTimes(1)
+
+    fireEvent.change(complaint(), { target: { value: 'More' } })
+    act(() => useAuthStore.setState({ accessToken: null }))
+    await leave(router)
+    expect(await screen.findByText('Lab results page')).toBeInTheDocument()
+    expect(mockedConsultationService.update).not.toHaveBeenCalled()
   })
 })
