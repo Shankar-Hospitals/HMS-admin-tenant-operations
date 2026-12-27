@@ -50,6 +50,20 @@ class PharmacyDispenseRead(BaseModel):
     model_config = {"from_attributes": True}
 
 
+class PharmacyDispenseInvoice(BaseModel):
+    id: uuid.UUID
+    status: str
+    total: Decimal
+
+    model_config = {"from_attributes": True}
+
+
+class PharmacyCurrentDispense(BaseModel):
+    """Where an order was left, so the dispensing window can be reopened at the same step."""
+    dispense: Optional[PharmacyDispenseRead] = None
+    invoice: Optional[PharmacyDispenseInvoice] = None
+
+
 class PharmacyDispenseItemRead(BaseModel):
     id: uuid.UUID
     prescription_item_id: uuid.UUID
