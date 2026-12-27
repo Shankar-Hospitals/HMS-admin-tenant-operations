@@ -245,6 +245,9 @@ Endpoints:
   also ends the dispense in progress, with the same stock release, bill cancellation, refund and shift rule as above
   (it used to change only the queue row). `notes` is kept as the reason. Needs `PHARMACY_BILLING_CANCEL` as well when
   a dispense is in progress. 409 once medicine has been dispensed.
+- **Continuing an order** `GET /api/v1/pharmacy/{pq_id}/dispense` → `{dispense, invoice}`: the dispense in progress on
+  a queue item (status, location) and its bill, so the dispensing window reopens at the step it was left. Both are
+  null when nobody has started the order. Needs `PHARMACY_DISPENSE_START`.
 - **One payment at a time.** `pay`, `payments`, `sync-payment`, `admit-patient` and the pharmacy
   `verify-payment` lock the invoice row first, so two requests for the same balance record one payment and one
   `invoice.paid` event; the second gets 400/409 (or the already-paid bill for admit-patient).

@@ -39,7 +39,7 @@ from app.models.tenant.supplier import Supplier
 from app.models.tenant.purchase_order import PurchaseOrder, PurchaseOrderItem
 from app.models.tenant.visit import Visit, VisitStatus
 from app.schemas.invoice import InvoiceRead, PharmacyBillCreate
-from app.schemas.pharmacy import FormularyMedicineSearchResult, OutsidePurchaseCreate, PharmacyAllocationRequest, PharmacyDispenseConfirm, PharmacyDispenseItemRead, PharmacyDispenseRead, PharmacyDispenseStart, PharmacyQueueRead, PharmacyReservationRead, PharmacyReservationRelease, PharmacyStatusUpdate, PharmacySubstitutionCreate, SupplierCreate, SupplierImportItem, SupplierRead, SupplierUpdate
+from app.schemas.pharmacy import FormularyMedicineSearchResult, OutsidePurchaseCreate, PharmacyAllocationRequest, PharmacyCurrentDispense, PharmacyDispenseConfirm, PharmacyDispenseItemRead, PharmacyDispenseRead, PharmacyDispenseStart, PharmacyQueueRead, PharmacyReservationRead, PharmacyReservationRelease, PharmacyStatusUpdate, PharmacySubstitutionCreate, SupplierCreate, SupplierImportItem, SupplierRead, SupplierUpdate
 from app.schemas.purchase_order import PurchaseOrderCreate, PurchaseOrderRead, PurchaseOrderUpdate
 from app.schemas.goods_receipt import GoodsReceiptCreate, GoodsReceiptItemCreate, GoodsReceiptItemRead, GoodsReceiptRead
 from app.schemas.inventory import InventoryBalanceRead, InventoryBatchRead, InventoryReconciliationRead, PharmacyLocationCreate, PharmacyLocationRead, StockAdjustmentCreate, StockTransactionRead
@@ -1142,6 +1142,20 @@ async def update_pharmacy_status(
             if patient:
                 item.patient_name = f"{patient.first_name} {patient.last_name}"
     return item
+
+
+@router.get("/{pq_id}/dispense", response_model=PharmacyCurrentDispense)
+async def current_pharmacy_dispense(
+    pq_id: uuid.UUID,
+    session: AsyncSession = Depends(get_session),
+    current_user: dict = Depends(require_permission("PHARMACY_DISPENSE_START")),
+):
+    """The dispense in progress on a queue item and its bill; both null when nobody has started it."""
+    if await session.get(PharmacyQueue, pq_id) is None:
+        raise HTTPException(status_code=404, detail="Pharmacy queue item not found")
+    dispense = await _live_dispense(session, pq_id, current_user)
+    invoice = await session.get(Invoice, dispense.invoice_id) if dispense is not None and dispense.invoice_id else None
+    return PharmacyCurrentDispense.model_validate({"dispense": dispense, "invoice": invoice}, from_attributes=True)
 
 
 @router.post("/{pq_id}/start", response_model=PharmacyQueueRead)

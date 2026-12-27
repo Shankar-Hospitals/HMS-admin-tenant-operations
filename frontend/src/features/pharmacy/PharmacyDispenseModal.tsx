@@ -1,7 +1,7 @@
 import { useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { AlertCircle, CheckCircle2, ClipboardList, CreditCard, X } from 'lucide-react'
-import { pharmacyService, type PharmacyDispense } from '@/services/pharmacyService'
+import { pharmacyService, type CurrentDispense } from '@/services/pharmacyService'
 import type { PharmacyQueueItem } from '@/types/common'
 import CancelOrderDialog from './CancelOrderDialog'
 import { errorMessage } from './errorMessage'
@@ -16,16 +16,26 @@ export default function PharmacyDispenseModal({ item, onClose, onDone }: Props) 
   const qc = useQueryClient()
   const [chosenLocationId, setChosenLocationId] = useState('')
   const [confirmingCancel, setConfirmingCancel] = useState(false)
-  const [dispense, setDispense] = useState<PharmacyDispense | null>(null)
   const [error, setError] = useState<string | null>(null)
   const [paymentMethod, setPaymentMethod] = useState<'cash' | 'online'>('cash')
-  const [invoice, setInvoice] = useState<{ id: string; status: string; total: number; razorpay_order_id?: string } | null>(null)
+  // The server knows how far the order got, so a closed window reopens at the same step.
+  const currentKey = ['pharmacy-current-dispense', item.id]
+  const currentQuery = useQuery({
+    queryKey: currentKey,
+    queryFn: () => pharmacyService.currentDispense(item.id),
+    gcTime: 0,
+    refetchOnWindowFocus: false,
+  })
+  const dispense = currentQuery.data?.dispense ?? null
+  const invoice = currentQuery.data?.invoice ?? null
+  const setCurrent = (change: Partial<CurrentDispense>) => qc.setQueryData<CurrentDispense>(currentKey,
+    current => ({ dispense: null, invoice: null, ...current, ...change }))
   const locationsQuery = useQuery({ queryKey: ['pharmacy-dispense-locations'], queryFn: pharmacyService.locations })
   const locations = locationsQuery.data ?? []
   // With a single pharmacy there is nothing to choose.
   const location = locations.length === 1 ? locations[0] : locations.find(option => option.id === chosenLocationId)
-  const locationId = location?.id ?? ''
-  const facilityId = location?.facility_id ?? ''
+  const locationId = dispense?.pharmacy_location_id ?? location?.id ?? ''
+  const facilityId = dispense?.facility_id ?? location?.facility_id ?? ''
   const itemsQuery = useQuery({
     queryKey: ['pharmacy-dispense-items', dispense?.id, facilityId],
     queryFn: () => pharmacyService.listDispenseItems(dispense?.id ?? '', facilityId),
@@ -33,48 +43,38 @@ export default function PharmacyDispenseModal({ item, onClose, onDone }: Props) 
   })
 
   const startMutation = useMutation({
-    mutationFn: () => pharmacyService.startDispense(item.id, { facility_id: facilityId, pharmacy_location_id: locationId }),
+    mutationFn: async () => {
+      await pharmacyService.startDispense(item.id, { facility_id: facilityId, pharmacy_location_id: locationId })
+      return pharmacyService.currentDispense(item.id)
+    },
     onSuccess: result => {
       setError(null)
-      setDispense({
-        id: result.dispense_id ?? '',
-        prescription_id: result.prescription_id,
-        facility_id: facilityId,
-        pharmacy_location_id: locationId,
-        prescription_version: 0,
-        visit_id: result.visit_id ?? '',
-        patient_id: result.patient_id ?? '',
-        status: 'DRAFT',
-        billing_status: 'NOT_REQUIRED',
-      })
+      setCurrent(result)
       qc.invalidateQueries({ queryKey: ['pharmacy'] })
     },
     onError: value => setError(errorMessage(value, 'Unable to start dispensing')),
   })
 
-  const validateMutation = useMutation({
-    mutationFn: () => pharmacyService.validateDispense(dispense?.id ?? '', facilityId),
-    onSuccess: result => {
-      setDispense(result)
-      setError(null)
-    },
-    onError: value => setError(errorMessage(value, 'Prescription validation failed')),
-  })
-
   const prepareMutation = useMutation({
     mutationFn: async () => {
       if (!dispense?.id) throw new Error('Start the dispense first')
-      const validated = dispense.status === 'DRAFT' ? await pharmacyService.validateDispense(dispense.id, facilityId) : dispense
-      await pharmacyService.proposeAllocation(validated.id, facilityId)
-      await pharmacyService.reserve(validated.id, facilityId)
-      return pharmacyService.fulfillInternally(validated.id, facilityId, false)
+      if (dispense.status === 'DRAFT') await pharmacyService.validateDispense(dispense.id, facilityId)
+      if (dispense.status !== 'RESERVED') {
+        await pharmacyService.proposeAllocation(dispense.id, facilityId)
+        await pharmacyService.reserve(dispense.id, facilityId)
+      }
+      return pharmacyService.fulfillInternally(dispense.id, facilityId, false)
     },
     onSuccess: result => {
-      setDispense(result)
+      setCurrent({ dispense: result })
       setError(null)
       void itemsQuery.refetch()
     },
-    onError: value => setError(errorMessage(value, 'Unable to prepare fulfillment')),
+    onError: value => {
+      setError(errorMessage(value, 'Unable to prepare fulfillment'))
+      // Some of the steps may have gone through: carry on from where the server is.
+      void currentQuery.refetch()
+    },
   })
 
   const billMutation = useMutation({
@@ -95,11 +95,10 @@ export default function PharmacyDispenseModal({ item, onClose, onDone }: Props) 
       return pharmacyService.bill(item.id, { line_items: lineItems, discount: 0, payment_method: paymentMethod })
     },
     onSuccess: result => {
-      setInvoice(result)
       setError(null)
-      if (result.status === 'paid') {
-        setDispense(current => current ? { ...current, status: 'CONFIRMED', billing_status: 'AUTHORIZED' } : current)
-      }
+      setCurrent(result.status === 'paid' && dispense
+        ? { invoice: result, dispense: { ...dispense, status: 'CONFIRMED', billing_status: 'AUTHORIZED' } }
+        : { invoice: result })
       qc.invalidateQueries({ queryKey: ['pharmacy'] })
     },
     onError: value => setError(errorMessage(value, 'Unable to create pharmacy invoice')),
@@ -109,8 +108,10 @@ export default function PharmacyDispenseModal({ item, onClose, onDone }: Props) 
     mutationFn: () => pharmacyService.verifyPayment(item.id),
     onSuccess: result => {
       if (result.success) {
-        setInvoice(current => current ? { ...current, status: 'paid' } : current)
-        setDispense(current => current ? { ...current, status: 'CONFIRMED', billing_status: 'AUTHORIZED' } : current)
+        setCurrent({
+          invoice: invoice && { ...invoice, status: 'paid' },
+          dispense: dispense && { ...dispense, status: 'CONFIRMED', billing_status: 'AUTHORIZED' },
+        })
         qc.invalidateQueries({ queryKey: ['pharmacy'] })
       } else {
         setError(result.reason ?? 'Payment is not captured yet')
@@ -122,8 +123,7 @@ export default function PharmacyDispenseModal({ item, onClose, onDone }: Props) 
   const cancelMutation = useMutation({
     mutationFn: (reason: string) => pharmacyService.cancelDispense(dispense?.id ?? '', facilityId, reason),
     onSuccess: result => {
-      setDispense(result)
-      setInvoice(null)
+      setCurrent({ dispense: result, invoice: null })
       setError(null)
       setConfirmingCancel(false)
       qc.invalidateQueries({ queryKey: ['pharmacy'] })
@@ -131,7 +131,7 @@ export default function PharmacyDispenseModal({ item, onClose, onDone }: Props) 
   })
 
   const close = () => {
-    if (!startMutation.isPending && !validateMutation.isPending) onClose()
+    if (!startMutation.isPending && !prepareMutation.isPending) onClose()
   }
 
   return (
@@ -156,17 +156,24 @@ export default function PharmacyDispenseModal({ item, onClose, onDone }: Props) 
         </header>
 
         <div className="flex-1 space-y-6 overflow-auto px-6 py-6">
+          {currentQuery.isError && (
+            <div role="alert" className="flex items-center justify-between gap-3 rounded-lg border border-rose-200 bg-rose-50 px-4 py-3 text-sm text-rose-800">
+              <span>{errorMessage(currentQuery.error, 'Unable to load this order')}</span>
+              <button type="button" onClick={() => void currentQuery.refetch()} className="rounded-md border border-rose-300 px-3 py-1.5 font-semibold hover:bg-rose-100">Try again</button>
+            </div>
+          )}
           {locationsQuery.isError ? (
             <div role="alert" className="flex items-center justify-between gap-3 rounded-lg border border-rose-200 bg-rose-50 px-4 py-3 text-sm text-rose-800">
               <span>{errorMessage(locationsQuery.error, 'Unable to load pharmacy locations')}</span>
               <button type="button" onClick={() => void locationsQuery.refetch()} className="rounded-md border border-rose-300 px-3 py-1.5 font-semibold hover:bg-rose-100">Try again</button>
             </div>
-          ) : locationsQuery.isSuccess && locations.length === 0 ? (
+          ) : locationsQuery.isSuccess && locations.length === 0 && !dispense ? (
             <p role="alert" className="rounded-lg border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-900">No active pharmacy location is set up. Ask the hospital admin to add one under Pharmacy Setup.</p>
           ) : (
             <label className="block max-w-md text-sm font-medium text-slate-700">Dispense from
               <select value={locationId} onChange={event => setChosenLocationId(event.target.value)} disabled={locationsQuery.isLoading || locations.length === 1 || Boolean(dispense)} className="mt-2 w-full rounded-md border border-slate-300 bg-white px-3 py-2 text-sm outline-none focus:border-teal-600 focus:ring-2 focus:ring-teal-100 disabled:bg-slate-50 disabled:text-slate-700">
                 <option value="">{locationsQuery.isLoading ? 'Loading locations…' : 'Select a pharmacy location'}</option>
+                {dispense && !locations.some(option => option.id === dispense.pharmacy_location_id) && <option value={dispense.pharmacy_location_id}>Location where this order was started</option>}
                 {locations.map(option => <option key={option.id} value={option.id}>{option.location_name} ({option.location_code})</option>)}
               </select>
             </label>
@@ -192,7 +199,7 @@ export default function PharmacyDispenseModal({ item, onClose, onDone }: Props) 
 
         <footer className="flex flex-wrap items-center justify-end gap-3 border-t border-slate-200 px-6 py-4">
           <button onClick={close} className="rounded-md border border-slate-300 px-4 py-2 text-sm font-medium text-slate-700 hover:bg-slate-50">Close</button>
-          {!dispense ? <button onClick={() => startMutation.mutate()} disabled={!location || startMutation.isPending} className="rounded-md bg-teal-700 px-4 py-2 text-sm font-semibold text-white hover:bg-teal-800 disabled:cursor-not-allowed disabled:opacity-50">{startMutation.isPending ? 'Starting…' : 'Start review'}</button> : dispense.status === 'DRAFT' || dispense.status === 'VALIDATED' ? <button onClick={() => prepareMutation.mutate()} disabled={prepareMutation.isPending || validateMutation.isPending} className="rounded-md bg-teal-700 px-4 py-2 text-sm font-semibold text-white hover:bg-teal-800 disabled:cursor-not-allowed disabled:opacity-50">{prepareMutation.isPending ? 'Preparing stock…' : 'Validate and reserve FEFO stock'}</button> : dispense.status === 'READY_FOR_BILLING' || dispense.status === 'PARTIALLY_FULFILLED' ? <><button onClick={() => { cancelMutation.reset(); setConfirmingCancel(true) }} disabled={cancelMutation.isPending || billMutation.isPending} className="rounded-md border border-rose-300 px-4 py-2 text-sm font-semibold text-rose-700 hover:bg-rose-50 disabled:opacity-50">Cancel order</button>{!invoice ? <button onClick={() => billMutation.mutate()} disabled={billMutation.isPending || itemsQuery.isLoading} className="rounded-md bg-emerald-700 px-4 py-2 text-sm font-semibold text-white hover:bg-emerald-800 disabled:opacity-50">{billMutation.isPending ? 'Creating invoice…' : 'Create invoice'}</button> : invoice.status === 'paid' ? <button onClick={onDone} className="rounded-md bg-slate-900 px-4 py-2 text-sm font-semibold text-white hover:bg-slate-800">Close workspace</button> : <button onClick={() => verifyMutation.mutate()} disabled={verifyMutation.isPending} className="rounded-md bg-amber-600 px-4 py-2 text-sm font-semibold text-white hover:bg-amber-700 disabled:opacity-50">{verifyMutation.isPending ? 'Checking…' : 'Check payment'}</button>}</> : <button onClick={onDone} className="rounded-md bg-slate-900 px-4 py-2 text-sm font-semibold text-white hover:bg-slate-800">Close workspace</button>}
+          {!dispense ? <button onClick={() => startMutation.mutate()} disabled={!location || !currentQuery.isSuccess || startMutation.isPending} className="rounded-md bg-teal-700 px-4 py-2 text-sm font-semibold text-white hover:bg-teal-800 disabled:cursor-not-allowed disabled:opacity-50">{startMutation.isPending ? 'Starting…' : 'Start review'}</button> : dispense.status === 'DRAFT' || dispense.status === 'VALIDATED' ? <button onClick={() => prepareMutation.mutate()} disabled={prepareMutation.isPending} className="rounded-md bg-teal-700 px-4 py-2 text-sm font-semibold text-white hover:bg-teal-800 disabled:cursor-not-allowed disabled:opacity-50">{prepareMutation.isPending ? 'Preparing stock…' : 'Validate and reserve FEFO stock'}</button> : dispense.status === 'RESERVED' || dispense.status === 'READY_FOR_BILLING' || dispense.status === 'PARTIALLY_FULFILLED' ? <><button onClick={() => { cancelMutation.reset(); setConfirmingCancel(true) }} disabled={cancelMutation.isPending || billMutation.isPending || prepareMutation.isPending} className="rounded-md border border-rose-300 px-4 py-2 text-sm font-semibold text-rose-700 hover:bg-rose-50 disabled:opacity-50">Cancel order</button>{dispense.status === 'RESERVED' ? <button onClick={() => prepareMutation.mutate()} disabled={prepareMutation.isPending} className="rounded-md bg-teal-700 px-4 py-2 text-sm font-semibold text-white hover:bg-teal-800 disabled:opacity-50">{prepareMutation.isPending ? 'Preparing…' : 'Continue to billing'}</button> : !invoice ? <button onClick={() => billMutation.mutate()} disabled={billMutation.isPending || !itemsQuery.data} className="rounded-md bg-emerald-700 px-4 py-2 text-sm font-semibold text-white hover:bg-emerald-800 disabled:opacity-50">{billMutation.isPending ? 'Creating invoice…' : 'Create invoice'}</button> : invoice.status === 'paid' ? <button onClick={onDone} className="rounded-md bg-slate-900 px-4 py-2 text-sm font-semibold text-white hover:bg-slate-800">Close workspace</button> : <button onClick={() => verifyMutation.mutate()} disabled={verifyMutation.isPending} className="rounded-md bg-amber-600 px-4 py-2 text-sm font-semibold text-white hover:bg-amber-700 disabled:opacity-50">{verifyMutation.isPending ? 'Checking…' : 'Check payment'}</button>}</> : <button onClick={onDone} className="rounded-md bg-slate-900 px-4 py-2 text-sm font-semibold text-white hover:bg-slate-800">Close workspace</button>}
         </footer>
       </section>
       {confirmingCancel && (

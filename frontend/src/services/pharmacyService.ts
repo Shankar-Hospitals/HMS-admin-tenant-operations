@@ -33,6 +33,11 @@ export interface PharmacyDispense {
   billing_status: string
 }
 
+export interface CurrentDispense {
+  dispense: PharmacyDispense | null
+  invoice: { id: string; status: string; total: number | string } | null
+}
+
 export interface PharmacyDispenseItem {
   id: string
   prescription_item_id: string
@@ -66,6 +71,10 @@ export const pharmacyService = {
 
   bill: (pqId: string, data: PharmacyBillCreate) =>
     apiClient.post<{ id: string; status: string; razorpay_order_id?: string; total: number }>(`/pharmacy/${pqId}/bill`, data).then(r => r.data),
+
+  /** The dispense already in progress on an order, with its bill; both null when nobody has started it. */
+  currentDispense: (queueId: string) =>
+    apiClient.get<CurrentDispense>(`/pharmacy/${queueId}/dispense`).then(r => r.data),
 
   startDispense: (queueId: string, data: { facility_id: string; pharmacy_location_id: string }) =>
     apiClient.post<PharmacyQueueItem>(`/pharmacy/${queueId}/start`, data).then(r => r.data),
