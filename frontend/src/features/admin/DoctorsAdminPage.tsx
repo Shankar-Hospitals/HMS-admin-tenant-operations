@@ -6,7 +6,8 @@ import { useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
 import { useForm } from 'react-hook-form'
-import { zodResolver } from '@hookform/resolvers/zod'
+import { formNumber } from '@/lib/formNumber'
+import { zodFormResolver } from '@/lib/zodFormResolver'
 import { z } from 'zod'
 import type { Department, Doctor } from '@/types/common'
 import { departmentService, doctorService } from '@/services/clinicalService'
@@ -28,25 +29,25 @@ const doctorOnboardSchema = z.object({
     .regex(/^[6-9]\d{9}$/, 'Enter a valid 10-digit Indian mobile number'),
   username: z.string()
     .min(3, 'Min 3 characters')
-    .max(50)
+    .max(50, 'Max 50 characters')
     .regex(/^[a-z0-9_]+$/, 'Lowercase letters, digits, underscores only')
     .optional()
     .or(z.literal('')),
   full_name: z.string().min(1, 'Name required'),
   specialization: z.string().min(1, 'Specialization required'),
   department_id: z.string().uuid().optional().or(z.literal('')),
-  consultation_fee: z.coerce.number().min(0),
+  consultation_fee: z.coerce.number().min(0, 'Enter 0 or more'),
   qualification: z.string().optional(),
-  experience_years: z.coerce.number().min(0).max(60).optional(),
+  experience_years: formNumber(0, 60).optional(),
   registration_number: z.string().max(50, 'Max 50 characters').optional(),   // A-46
   registration_council: z.string().max(100, 'Max 100 characters').optional(),
   send_via: z.enum(['sms', 'whatsapp']).default('sms'),
   schedule_later: z.boolean().default(true),
-  schedule_weekday: z.coerce.number().min(0).max(6).default(0),
+  schedule_weekday: formNumber(0, 6).default(0),
   schedule_start: z.string().default('09:00'),
   schedule_end: z.string().default('13:00'),
-  schedule_duration: z.coerce.number().min(5).max(240).default(15),
-  schedule_capacity: z.coerce.number().min(1).max(100).default(1),
+  schedule_duration: formNumber(5, 240).default(15),
+  schedule_capacity: formNumber(1, 100).default(1),
 })
 
 type DoctorOnboardForm = z.infer<typeof doctorOnboardSchema>
@@ -56,15 +57,20 @@ const doctorEditSchema = z.object({
   full_name: z.string().min(1, 'Name required'),
   specialization: z.string().min(1, 'Specialization required'),
   department_id: z.string().uuid().optional().or(z.literal('')),
-  consultation_fee: z.coerce.number().min(0),
+  consultation_fee: z.coerce.number().min(0, 'Enter 0 or more'),
   qualification: z.string().optional(),
-  experience_years: z.coerce.number().min(0).max(60).optional(),
+  experience_years: formNumber(0, 60).optional(),
   registration_number: z.string().max(50, 'Max 50 characters').optional(),   // A-46
   registration_council: z.string().max(100, 'Max 100 characters').optional(),
-  free_follow_up_days: z.coerce.number().int().min(0).max(365),
-  free_follow_up_visits: z.coerce.number().int().min(0).max(20),
+  free_follow_up_days: formNumber(0, 365, true),
+  free_follow_up_visits: formNumber(0, 20, true),
 })
 type DoctorEditForm = z.infer<typeof doctorEditSchema>
+
+function saveErrorMessage(error: unknown): string {
+  const detail = (error as { response?: { data?: { detail?: unknown } } })?.response?.data?.detail
+  return typeof detail === 'string' ? detail : 'Could not save. Check the values and try again.'
+}
 
 const StatusBadge = ({ active }: { active: boolean }) => (
   <span className={`inline-flex items-center px-2 py-0.5 rounded-full text-xs font-medium ${
@@ -163,10 +169,11 @@ function DepartmentsTab() {
     onSuccess: () => { qc.invalidateQueries({ queryKey: ['departments'] }); setEditing(null) },
   })
 
-  const createForm = useForm<DeptForm>({ resolver: zodResolver(deptSchema) })
-  const editForm = useForm<DeptForm>({ resolver: zodResolver(deptSchema) })
+  const createForm = useForm<DeptForm>({ resolver: zodFormResolver(deptSchema) })
+  const editForm = useForm<DeptForm>({ resolver: zodFormResolver(deptSchema) })
 
   const openEdit = (dept: Department) => {
+    updateMut.reset()
     setEditing(dept)
     editForm.reset({ name: dept.name, description: dept.description ?? '' })
   }
@@ -185,7 +192,7 @@ function DepartmentsTab() {
           Show inactive
         </label>
         <button
-          onClick={() => { setShowCreate(true); createForm.reset() }}
+          onClick={() => { setShowCreate(true); createForm.reset(); createMut.reset() }}
           className="px-4 py-2 bg-primary text-white rounded-lg text-sm font-medium hover:bg-primary/90"
         >
           + New Department
@@ -249,6 +256,7 @@ function DepartmentsTab() {
             <FormField label="Description">
               <textarea {...createForm.register('description')} rows={2} className={inputCls} />
             </FormField>
+            {createMut.isError && <p className="text-xs text-red-600">{saveErrorMessage(createMut.error)}</p>}
             <div className="flex justify-end gap-3 pt-2">
               <button type="button" onClick={() => setShowCreate(false)} className="px-4 py-2 text-sm text-gray-600 hover:text-gray-900">
                 Cancel
@@ -278,6 +286,7 @@ function DepartmentsTab() {
             <FormField label="Description">
               <textarea {...editForm.register('description')} rows={2} className={inputCls} />
             </FormField>
+            {updateMut.isError && <p className="text-xs text-red-600">{saveErrorMessage(updateMut.error)}</p>}
             <div className="flex justify-end gap-3 pt-2">
               <button type="button" onClick={() => setEditing(null)} className="px-4 py-2 text-sm text-gray-600 hover:text-gray-900">
                 Cancel
@@ -335,10 +344,11 @@ function DoctorsTab({ departments }: { departments: Department[] }) {
     onSuccess: () => { qc.invalidateQueries({ queryKey: ['doctors-admin'] }); setEditing(null) },
   })
 
-  const createForm = useForm<DoctorOnboardForm>({ resolver: zodResolver(doctorOnboardSchema), mode: 'onChange', defaultValues: { send_via: 'whatsapp', schedule_later: true, schedule_weekday: 0, schedule_start: '09:00', schedule_end: '13:00', schedule_duration: 15, schedule_capacity: 1 } })
-  const editForm = useForm<DoctorEditForm>({ resolver: zodResolver(doctorEditSchema) })
+  const createForm = useForm<DoctorOnboardForm>({ resolver: zodFormResolver(doctorOnboardSchema), mode: 'onChange', defaultValues: { send_via: 'whatsapp', schedule_later: true, schedule_weekday: 0, schedule_start: '09:00', schedule_end: '13:00', schedule_duration: 15, schedule_capacity: 1 } })
+  const editForm = useForm<DoctorEditForm>({ resolver: zodFormResolver(doctorEditSchema) })
 
   const openEdit = (doc: Doctor) => {
+    updateMut.reset()
     setEditing(doc)
     editForm.reset({
       full_name: doc.full_name,
@@ -359,7 +369,9 @@ function DoctorsTab({ departments }: { departments: Department[] }) {
 
   // Fields shared between create and edit.
   // Typed as the superset (OnboardForm); edit form is cast at the call site.
-  const DoctorProfileFields = ({ form }: { form: ReturnType<typeof useForm<DoctorOnboardForm>> }) => (
+  // Called as a function, not rendered as a component: a component defined here would remount on every
+  // render, so the field being typed in would lose focus whenever a message appears.
+  const doctorProfileFields = (form: ReturnType<typeof useForm<DoctorOnboardForm>>) => (
     <>
       <div className="grid grid-cols-2 gap-4">
         <FormField label="Full Name" error={form.formState.errors.full_name?.message}>
@@ -370,7 +382,7 @@ function DoctorsTab({ departments }: { departments: Department[] }) {
         </FormField>
       </div>
       <div className="grid grid-cols-2 gap-4">
-        <FormField label="Department">
+        <FormField label="Department" error={form.formState.errors.department_id?.message}>
           <select {...form.register('department_id')} className={inputCls}>
             <option value="">— None —</option>
             {departments.map(d => (
@@ -386,7 +398,7 @@ function DoctorsTab({ departments }: { departments: Department[] }) {
         <FormField label="Qualification">
           <input {...form.register('qualification')} className={inputCls} placeholder="MBBS, MD…" />
         </FormField>
-        <FormField label="Experience (years)">
+        <FormField label="Experience (years)" error={form.formState.errors.experience_years?.message}>
           <input {...form.register('experience_years')} type="number" min={0} max={60} className={inputCls} />
         </FormField>
       </div>
@@ -414,7 +426,7 @@ function DoctorsTab({ departments }: { departments: Department[] }) {
           Show inactive
         </label>
         <button
-          onClick={() => { setShowCreate(true); createForm.reset() }}
+          onClick={() => { setShowCreate(true); createForm.reset(); onboardMut.reset() }}
           className="px-4 py-2 bg-primary text-white rounded-lg text-sm font-medium hover:bg-primary/90"
         >
           + Add Doctor
@@ -578,21 +590,21 @@ function DoctorsTab({ departments }: { departments: Department[] }) {
                 </div>
               </div>
             </div>
-            <DoctorProfileFields form={createForm} />
+            {doctorProfileFields(createForm)}
             <div className="border border-gray-200 rounded-lg p-4 space-y-3">
               <label className="flex items-center gap-2 text-sm font-medium text-gray-700"><input type="checkbox" {...createForm.register('schedule_later')} /> Schedule later</label>
-              {!createForm.watch('schedule_later') && <div className="grid grid-cols-2 gap-3"><FormField label="Working day"><select {...createForm.register('schedule_weekday')} className={inputCls}>{['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday'].map((day, index) => <option key={day} value={index}>{day}</option>)}</select></FormField><FormField label="Slot duration"><input type="number" {...createForm.register('schedule_duration')} min={5} max={240} className={inputCls} /></FormField><FormField label="Start"><input type="time" {...createForm.register('schedule_start')} className={inputCls} /></FormField><FormField label="End"><input type="time" {...createForm.register('schedule_end')} className={inputCls} /></FormField><FormField label="Capacity"><input type="number" {...createForm.register('schedule_capacity')} min={1} max={100} className={inputCls} /></FormField></div>}
+              {!createForm.watch('schedule_later') && <div className="grid grid-cols-2 gap-3"><FormField label="Working day"><select {...createForm.register('schedule_weekday')} className={inputCls}>{['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday'].map((day, index) => <option key={day} value={index}>{day}</option>)}</select></FormField><FormField label="Slot duration" error={createForm.formState.errors.schedule_duration?.message}><input type="number" {...createForm.register('schedule_duration')} min={5} max={240} className={inputCls} /></FormField><FormField label="Start"><input type="time" {...createForm.register('schedule_start')} className={inputCls} /></FormField><FormField label="End"><input type="time" {...createForm.register('schedule_end')} className={inputCls} /></FormField><FormField label="Capacity" error={createForm.formState.errors.schedule_capacity?.message}><input type="number" {...createForm.register('schedule_capacity')} min={1} max={100} className={inputCls} /></FormField></div>}
             </div>
             {onboardMut.isError && (
               <p className="text-xs text-red-600">
-                {(onboardMut.error as { response?: { data?: { detail?: string } } })?.response?.data?.detail ?? 'Failed to create doctor'}
+                {saveErrorMessage(onboardMut.error)}
               </p>
             )}
             <div className="flex justify-end gap-3 pt-2">
               <button type="button" onClick={() => setShowCreate(false)} className="px-4 py-2 text-sm text-gray-600">Cancel</button>
               <button
                 type="submit"
-                disabled={onboardMut.isPending || !createForm.formState.isValid}
+                disabled={onboardMut.isPending}
                 className="px-4 py-2 bg-primary text-white rounded-lg text-sm font-medium hover:bg-primary/90 disabled:opacity-50"
               >
                 {onboardMut.isPending ? 'Saving…' : 'Add Doctor'}
@@ -617,7 +629,7 @@ function DoctorsTab({ departments }: { departments: Department[] }) {
             )}
             className="space-y-4"
           >
-            <DoctorProfileFields form={editForm as unknown as ReturnType<typeof useForm<DoctorOnboardForm>>} />
+            {doctorProfileFields(editForm as unknown as ReturnType<typeof useForm<DoctorOnboardForm>>)}
             <div className="grid grid-cols-2 gap-4">
               <FormField label="Free follow-up within (days, 0 = none)" error={editForm.formState.errors.free_follow_up_days?.message}>
                 <input {...editForm.register('free_follow_up_days')} type="number" min={0} max={365} className={inputCls} />
@@ -626,6 +638,7 @@ function DoctorsTab({ departments }: { departments: Department[] }) {
                 <input {...editForm.register('free_follow_up_visits')} type="number" min={0} max={20} className={inputCls} />
               </FormField>
             </div>
+            {updateMut.isError && <p className="text-xs text-red-600">{saveErrorMessage(updateMut.error)}</p>}
             <div className="flex justify-end gap-3 pt-2">
               <button type="button" onClick={() => setEditing(null)} className="px-4 py-2 text-sm text-gray-600">Cancel</button>
               <button

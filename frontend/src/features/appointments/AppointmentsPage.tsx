@@ -12,7 +12,7 @@ import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
 import { useViewOnly } from '@/hooks/useViewOnly'
 import { ViewOnlyBanner } from '@/components/shared/ViewOnlyBanner'
 import { useForm } from 'react-hook-form'
-import { zodResolver } from '@hookform/resolvers/zod'
+import { zodFormResolver } from '@/lib/zodFormResolver'
 import { z } from 'zod'
 import { format, addDays, subDays, parseISO } from 'date-fns'
 import { appointmentService, doctorService, departmentService, billingService } from '@/services/clinicalService'
@@ -373,8 +373,8 @@ function BookModal({
   const [showRegisterModal, setShowRegisterModal] = useState(false)
   const [selectedAvailableSlot, setSelectedAvailableSlot] = useState('')
 
-  const { register, handleSubmit, watch, setValue, formState: { errors } } = useForm<BookForm>({
-    resolver: zodResolver(bookSchema),
+  const { register, handleSubmit, watch, setValue, formState: { errors, isSubmitted } } = useForm<BookForm>({
+    resolver: zodFormResolver(bookSchema),
     defaultValues: { type: 'phone', slot_time: '' },
   })
 
@@ -490,7 +490,7 @@ function BookModal({
 
   const selectPatient = (p: Patient) => {
     setSelectedPatient(p)
-    setValue('patient_id', p.id)
+    setValue('patient_id', p.id, { shouldValidate: true })
     setPatientSearch(`${p.first_name} ${p.last_name} (${p.uhid})`)
     setPatientResults([])
     setNoResults(false)
@@ -719,7 +719,6 @@ function BookModal({
             <p className="text-xs text-green-700 font-medium">
               &#10003; {format(calSelectedDate, 'EEE, dd MMM yyyy')} &nbsp;&middot;&nbsp; {String(pickHour).padStart(2, '0')}:{pickMin} {pickAmPm}
             </p>
-            {errors.slot_time && <p className="text-xs text-red-500">Select a date and time</p>}
           </div>
 
           <div className="space-y-2">
@@ -736,6 +735,7 @@ function BookModal({
                 })}
               </div>
             )}
+            {isSubmitted && !selectedAvailableSlot && <p className="text-xs text-red-500">Select one of the available slots</p>}
           </div>
 
           {/* Notes */}
@@ -756,7 +756,7 @@ function BookModal({
             </button>
             <button
               type="submit"
-              disabled={bookMut.isPending || !selectedAvailableSlot}
+              disabled={bookMut.isPending}
               className="px-4 py-2 bg-primary text-white rounded-lg text-sm font-medium hover:bg-primary/90 disabled:opacity-50"
             >
               {bookMut.isPending ? 'Booking…' : 'Book Appointment'}

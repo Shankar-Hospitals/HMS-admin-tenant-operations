@@ -1,7 +1,7 @@
 import { useState } from 'react'
 import { useQueryClient, useMutation, useQuery } from '@tanstack/react-query'
 import { useForm } from 'react-hook-form'
-import { zodResolver } from '@hookform/resolvers/zod'
+import { zodFormResolver } from '@/lib/zodFormResolver'
 import { z } from 'zod'
 import { patientService, type PatientCreate, type PatientDuplicateCandidate } from '@/services/patientService'
 import type { Patient } from '@/types/common'
@@ -31,8 +31,8 @@ function calcAge(dob: string): number | null {
 const patientSchema = z.object({
   first_name: z.string().min(1, 'Required'),
   last_name: z.string().min(1, 'Required'),
-  phone: z.string().min(10, 'Enter valid phone').max(15),
-  gender: z.enum(['male', 'female', 'other']),
+  phone: z.string().min(10, 'Enter valid phone').max(15, 'Enter valid phone'),
+  gender: z.enum(['male', 'female', 'other'], { error: 'Select gender' }),
   dob: z.string().optional().refine(
     v => !v || new Date(v) <= new Date(),
     'Date of birth cannot be a future date'
@@ -47,7 +47,7 @@ const patientSchema = z.object({
     .transform(v => v.replace(/-/g, ''))
     .pipe(z.string().regex(/^(\d{12})?$/, 'Aadhaar must be exactly 12 digits'))
     .optional(),
-  legacy_uhid: z.string().max(30).optional(),
+  legacy_uhid: z.string().max(30, 'Max 30 characters').optional(),
   emergency_contact_name: z.string().optional(),
   emergency_contact_phone: z.string().optional(),
   emergency_contact_relation: z.string().optional(),
@@ -124,7 +124,7 @@ export function RegisterPatientModal({
     watch,
     formState: { errors },
   } = useForm<FormValues>({
-    resolver: zodResolver(patientSchema),
+    resolver: zodFormResolver(patientSchema),
     defaultValues: { phone: prefillPhone ?? '' },
   })
 

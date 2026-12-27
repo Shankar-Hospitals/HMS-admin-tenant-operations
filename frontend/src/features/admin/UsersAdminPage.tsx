@@ -5,7 +5,7 @@
 import { useState } from 'react'
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
 import { useForm } from 'react-hook-form'
-import { zodResolver } from '@hookform/resolvers/zod'
+import { zodFormResolver } from '@/lib/zodFormResolver'
 import { z } from 'zod'
 import type { StaffUser } from '@/types/common'
 import { userService, departmentService } from '@/services/clinicalService'
@@ -47,7 +47,7 @@ const createSchema = z.object({
   username: z
     .string()
     .min(3, 'Min 3 characters')
-    .max(50)
+    .max(50, 'Max 50 characters')
     .regex(/^[a-z0-9_]+$/, 'Lowercase letters, digits, underscores only')
     .optional()
     .or(z.literal('')),
@@ -226,8 +226,8 @@ export default function UsersAdminPage() {
     },
   })
 
-  const createForm = useForm<CreateForm>({ resolver: zodResolver(createSchema), defaultValues: { send_via: 'whatsapp' } })
-  const editForm = useForm<EditForm>({ resolver: zodResolver(editSchema) })
+  const createForm = useForm<CreateForm>({ resolver: zodFormResolver(createSchema), defaultValues: { send_via: 'whatsapp' } })
+  const editForm = useForm<EditForm>({ resolver: zodFormResolver(editSchema) })
 
   const openEdit = (user: StaffUser) => {
     setEditing(user)

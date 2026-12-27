@@ -12,7 +12,7 @@ import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
 import VitalFlags from '@/components/shared/VitalFlags'
 import { useNavigate } from 'react-router-dom'
 import { useForm, useWatch } from 'react-hook-form'
-import { zodResolver } from '@hookform/resolvers/zod'
+import { zodFormResolver } from '@/lib/zodFormResolver'
 import { z } from 'zod'
 import { visitService, vitalsService, consultationService, type VitalsCreate } from '@/services/visitService'
 import { nurseDeptService } from '@/services/nurseDeptService'
@@ -20,6 +20,7 @@ import { prescriptionService } from '@/services/clinicalService'
 import { pharmacyService } from '@/services/pharmacyService'
 import { useAuthStore } from '@/features/auth/authStore'
 import { useWebSocket } from '@/hooks/useWebSocket'
+import { formNumber, numberRangeMessage } from '@/lib/formNumber'
 import { printPrescription } from '@/utils/printPrescription'
 import type { Visit } from '@/types/common'
 import ClinicalAlertBanner from '@/components/shared/ClinicalAlertBanner'
@@ -34,17 +35,20 @@ function PriorityBadge({ priority }: { priority?: string }) {
   return null
 }
 
+const vital = (min: number, max: number, whole = false) =>
+  z.union([formNumber(min, max, whole).optional(), z.literal('')], { error: numberRangeMessage(min, max, whole) })
+
 const vitalsSchema = z.object({
-  bp_systolic: z.coerce.number().int().min(40).max(300).optional().or(z.literal('')),
-  bp_diastolic: z.coerce.number().int().min(20).max(200).optional().or(z.literal('')),
-  temperature: z.coerce.number().min(86).max(113.9).optional().or(z.literal('')),
-  weight: z.coerce.number().min(1).max(500).optional().or(z.literal('')),
-  height: z.coerce.number().min(30).max(250).optional().or(z.literal('')),
-  spo2: z.coerce.number().int().min(1).max(100).optional().or(z.literal('')),
-  pulse: z.coerce.number().int().min(20).max(300).optional().or(z.literal('')),
-  respiratory_rate: z.coerce.number().int().min(4).max(80).optional().or(z.literal('')),
-  pain_score: z.coerce.number().int().min(0).max(10).optional().or(z.literal('')),
-  blood_glucose: z.coerce.number().min(10).max(800).optional().or(z.literal('')),
+  bp_systolic: vital(40, 300, true),
+  bp_diastolic: vital(20, 200, true),
+  temperature: vital(86, 113.9),
+  weight: vital(1, 500),
+  height: vital(30, 250),
+  spo2: vital(1, 100, true),
+  pulse: vital(20, 300, true),
+  respiratory_rate: vital(4, 80, true),
+  pain_score: vital(0, 10, true),
+  blood_glucose: vital(10, 800),
   chief_complaint: z.string().optional(),
   allergies: z.string().optional(),
   known_no_allergies: z.boolean().optional(),
@@ -229,7 +233,7 @@ export default function NurseVitalsPage() {
   useWebSocket('pharmacy:update', onUpdate)
 
   const { register, handleSubmit, reset, control, setValue, setFocus, watch, formState: { errors } } = useForm<VitalsForm>({
-    resolver: zodResolver(vitalsSchema),
+    resolver: zodFormResolver(vitalsSchema),
   })
 
   // Reopening a draft must load previously saved values — fetch the latest
@@ -403,7 +407,11 @@ export default function NurseVitalsPage() {
   }
 
   const submitWithStatus = (requestedStatus: 'draft' | 'completed') =>
-    handleSubmit(values => onSubmit(values, requestedStatus))
+    handleSubmit(values => onSubmit(values, requestedStatus), () => {
+      // The field messages explain the refusal; drop banners left from an earlier attempt.
+      setClientValidationError(null)
+      setDraftSaved(false)
+    })
 
   return (
     <div className="p-6 space-y-6">

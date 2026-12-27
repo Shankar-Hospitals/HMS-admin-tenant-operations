@@ -52,3 +52,59 @@ describe('Doctor registration number (A-46)', () => {
     })
   })
 })
+
+describe('Department and doctor forms say why they did not save', () => {
+  const openDoctors = () => fireEvent.click(screen.getByRole('button', { name: 'doctors' }))
+
+  it('new department without a name, then a server refusal', async () => {
+    vi.mocked(departmentService.create).mockRejectedValue({ response: { data: { detail: 'Department already exists' } } })
+    renderPage()
+    fireEvent.click(await screen.findByRole('button', { name: '+ New Department' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Create' }))
+    expect(await screen.findByText('Name required')).toBeInTheDocument()
+
+    fireEvent.change(screen.getByPlaceholderText('e.g. Cardiology'), { target: { value: 'Cardiology' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Create' }))
+    expect(await screen.findByText('Department already exists')).toBeInTheDocument()
+  })
+
+  it('new doctor names each missing field instead of leaving the button dead', async () => {
+    renderPage()
+    openDoctors()
+    fireEvent.click(await screen.findByRole('button', { name: '+ Add Doctor' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Add Doctor' }))
+    expect(await screen.findByText('Valid email required')).toBeInTheDocument()
+    expect(screen.getByText('Enter exactly 10 digits')).toBeInTheDocument()
+    expect(screen.getByText('Name required')).toBeInTheDocument()
+    expect(screen.getByText('Specialization required')).toBeInTheDocument()
+    expect(doctorService.onboard).not.toHaveBeenCalled()
+  })
+
+  it('keeps the cursor in the field when a message appears while typing', async () => {
+    renderPage()
+    openDoctors()
+    fireEvent.click(await screen.findByRole('button', { name: '+ Add Doctor' }))
+    const name = document.querySelector<HTMLInputElement>('input[name="full_name"]')!
+    name.focus()
+    fireEvent.change(name, { target: { value: 'A' } })
+    fireEvent.change(name, { target: { value: '' } })
+    expect(await screen.findByText('Name required')).toBeInTheDocument()
+    expect(document.activeElement).toBe(document.querySelector('input[name="full_name"]'))
+  })
+
+  it('edit doctor shows an out-of-range value and a server refusal', async () => {
+    vi.mocked(doctorService.update).mockRejectedValue({ response: { data: { detail: 'Registration number already used' } } })
+    renderPage()
+    openDoctors()
+    fireEvent.click(await screen.findByRole('button', { name: 'Edit' }))
+    const years = document.querySelector<HTMLInputElement>('input[name="experience_years"]')!
+    fireEvent.change(years, { target: { value: '75' } })
+    fireEvent.submit(years.closest('form')!)
+    expect(await screen.findByText('Enter a number from 0 to 60')).toBeInTheDocument()
+    expect(doctorService.update).not.toHaveBeenCalled()
+
+    fireEvent.change(document.querySelector('input[name="experience_years"]')!, { target: { value: '7' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }))
+    expect(await screen.findByText('Registration number already used')).toBeInTheDocument()
+  })
+})

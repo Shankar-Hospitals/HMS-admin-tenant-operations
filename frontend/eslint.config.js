@@ -40,4 +40,16 @@ export default [
       'react-refresh/only-export-components': 'warn',
     },
   },
+  {
+    files: ['src/**/*.{ts,tsx}'],
+    ignores: ['src/lib/zodFormResolver.ts'],
+    rules: {
+      'no-restricted-imports': ['error', {
+        paths: [{
+          name: '@hookform/resolvers/zod',
+          message: 'Use zodFormResolver from @/lib/zodFormResolver: the plain resolver hides validation messages with zod 4.',
+        }],
+      }],
+    },
+  },
 ]
