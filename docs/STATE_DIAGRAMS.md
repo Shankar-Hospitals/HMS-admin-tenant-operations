@@ -145,6 +145,7 @@ stateDiagram-v2
     DISPENSING --> OUTSIDE_PURCHASE
     PENDING --> CANCELLED
     CALLED --> CANCELLED
+    DISPENSING --> CANCELLED: stock released, bill cancelled or refunded
 ```
 
 `OUT_OF_STOCK` may be retained as an operational stock condition/status where the existing implementation requires it, but it must not invalidate the doctor's prescription. A zero-stock item may result in `OUTSIDE_PURCHASE` or partial fulfillment while the original prescription remains unchanged.

@@ -46,7 +46,18 @@ export interface PharmacyDispenseItem {
   status: string
 }
 
+export interface PharmacyLocationOption {
+  id: string
+  facility_id: string
+  location_code: string
+  location_name: string
+}
+
 export const pharmacyService = {
+  /** Active pharmacy locations of the signed-in user's facility. */
+  locations: () =>
+    apiClient.get<PharmacyLocationOption[]>('/pharmacy/inventory/locations').then(r => r.data),
+
   list: (params?: { status?: string }) =>
     apiClient.get<PharmacyQueueItem[]>('/pharmacy', { params }).then(r => r.data),
 

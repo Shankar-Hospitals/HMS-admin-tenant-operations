@@ -3,6 +3,8 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { AlertCircle, CheckCircle2, ClipboardList, CreditCard, X } from 'lucide-react'
 import { pharmacyService, type PharmacyDispense } from '@/services/pharmacyService'
 import type { PharmacyQueueItem } from '@/types/common'
+import CancelOrderDialog from './CancelOrderDialog'
+import { errorMessage } from './errorMessage'
 
 interface Props {
   item: PharmacyQueueItem
@@ -12,12 +14,18 @@ interface Props {
 
 export default function PharmacyDispenseModal({ item, onClose, onDone }: Props) {
   const qc = useQueryClient()
-  const [facilityId, setFacilityId] = useState('')
-  const [locationId, setLocationId] = useState('')
+  const [chosenLocationId, setChosenLocationId] = useState('')
+  const [confirmingCancel, setConfirmingCancel] = useState(false)
   const [dispense, setDispense] = useState<PharmacyDispense | null>(null)
   const [error, setError] = useState<string | null>(null)
   const [paymentMethod, setPaymentMethod] = useState<'cash' | 'online'>('cash')
   const [invoice, setInvoice] = useState<{ id: string; status: string; total: number; razorpay_order_id?: string } | null>(null)
+  const locationsQuery = useQuery({ queryKey: ['pharmacy-dispense-locations'], queryFn: pharmacyService.locations })
+  const locations = locationsQuery.data ?? []
+  // With a single pharmacy there is nothing to choose.
+  const location = locations.length === 1 ? locations[0] : locations.find(option => option.id === chosenLocationId)
+  const locationId = location?.id ?? ''
+  const facilityId = location?.facility_id ?? ''
   const itemsQuery = useQuery({
     queryKey: ['pharmacy-dispense-items', dispense?.id, facilityId],
     queryFn: () => pharmacyService.listDispenseItems(dispense?.id ?? '', facilityId),
@@ -41,7 +49,7 @@ export default function PharmacyDispenseModal({ item, onClose, onDone }: Props) 
       })
       qc.invalidateQueries({ queryKey: ['pharmacy'] })
     },
-    onError: value => setError(value instanceof Error ? value.message : 'Unable to start dispensing'),
+    onError: value => setError(errorMessage(value, 'Unable to start dispensing')),
   })
 
   const validateMutation = useMutation({
@@ -50,7 +58,7 @@ export default function PharmacyDispenseModal({ item, onClose, onDone }: Props) 
       setDispense(result)
       setError(null)
     },
-    onError: value => setError(value instanceof Error ? value.message : 'Prescription validation failed'),
+    onError: value => setError(errorMessage(value, 'Prescription validation failed')),
   })
 
   const prepareMutation = useMutation({
@@ -66,7 +74,7 @@ export default function PharmacyDispenseModal({ item, onClose, onDone }: Props) 
       setError(null)
       void itemsQuery.refetch()
     },
-    onError: value => setError(value instanceof Error ? value.message : 'Unable to prepare fulfillment'),
+    onError: value => setError(errorMessage(value, 'Unable to prepare fulfillment')),
   })
 
   const billMutation = useMutation({
@@ -94,7 +102,7 @@ export default function PharmacyDispenseModal({ item, onClose, onDone }: Props) 
       }
       qc.invalidateQueries({ queryKey: ['pharmacy'] })
     },
-    onError: value => setError(value instanceof Error ? value.message : 'Unable to create pharmacy invoice'),
+    onError: value => setError(errorMessage(value, 'Unable to create pharmacy invoice')),
   })
 
   const verifyMutation = useMutation({
@@ -108,13 +116,18 @@ export default function PharmacyDispenseModal({ item, onClose, onDone }: Props) 
         setError(result.reason ?? 'Payment is not captured yet')
       }
     },
-    onError: value => setError(value instanceof Error ? value.message : 'Unable to verify payment'),
+    onError: value => setError(errorMessage(value, 'Unable to verify payment')),
   })
 
   const cancelMutation = useMutation({
-    mutationFn: () => pharmacyService.cancelDispense(dispense?.id ?? '', facilityId, 'Billing cancelled by pharmacy'),
-    onSuccess: result => { setDispense(result); setError(null); qc.invalidateQueries({ queryKey: ['pharmacy'] }) },
-    onError: value => setError(value instanceof Error ? value.message : 'Unable to cancel billing'),
+    mutationFn: (reason: string) => pharmacyService.cancelDispense(dispense?.id ?? '', facilityId, reason),
+    onSuccess: result => {
+      setDispense(result)
+      setInvoice(null)
+      setError(null)
+      setConfirmingCancel(false)
+      qc.invalidateQueries({ queryKey: ['pharmacy'] })
+    },
   })
 
   const close = () => {
@@ -143,14 +156,21 @@ export default function PharmacyDispenseModal({ item, onClose, onDone }: Props) 
         </header>
 
         <div className="flex-1 space-y-6 overflow-auto px-6 py-6">
-          <div className="grid gap-4 sm:grid-cols-2">
-            <label className="text-sm font-medium text-slate-700">Facility ID
-              <input value={facilityId} onChange={event => setFacilityId(event.target.value)} placeholder="Facility UUID" className="mt-2 w-full rounded-md border border-slate-300 px-3 py-2 font-mono text-xs outline-none focus:border-teal-600 focus:ring-2 focus:ring-teal-100" />
+          {locationsQuery.isError ? (
+            <div role="alert" className="flex items-center justify-between gap-3 rounded-lg border border-rose-200 bg-rose-50 px-4 py-3 text-sm text-rose-800">
+              <span>{errorMessage(locationsQuery.error, 'Unable to load pharmacy locations')}</span>
+              <button type="button" onClick={() => void locationsQuery.refetch()} className="rounded-md border border-rose-300 px-3 py-1.5 font-semibold hover:bg-rose-100">Try again</button>
+            </div>
+          ) : locationsQuery.isSuccess && locations.length === 0 ? (
+            <p role="alert" className="rounded-lg border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-900">No active pharmacy location is set up. Ask the hospital admin to add one under Pharmacy Setup.</p>
+          ) : (
+            <label className="block max-w-md text-sm font-medium text-slate-700">Dispense from
+              <select value={locationId} onChange={event => setChosenLocationId(event.target.value)} disabled={locationsQuery.isLoading || locations.length === 1 || Boolean(dispense)} className="mt-2 w-full rounded-md border border-slate-300 bg-white px-3 py-2 text-sm outline-none focus:border-teal-600 focus:ring-2 focus:ring-teal-100 disabled:bg-slate-50 disabled:text-slate-700">
+                <option value="">{locationsQuery.isLoading ? 'Loading locations…' : 'Select a pharmacy location'}</option>
+                {locations.map(option => <option key={option.id} value={option.id}>{option.location_name} ({option.location_code})</option>)}
+              </select>
             </label>
-            <label className="text-sm font-medium text-slate-700">Pharmacy location ID
-              <input value={locationId} onChange={event => setLocationId(event.target.value)} placeholder="Location UUID" className="mt-2 w-full rounded-md border border-slate-300 px-3 py-2 font-mono text-xs outline-none focus:border-teal-600 focus:ring-2 focus:ring-teal-100" />
-            </label>
-          </div>
+          )}
 
           <div className="overflow-hidden rounded-lg border border-slate-200">
             <div className="grid grid-cols-[1fr_auto] gap-4 border-b border-slate-200 bg-slate-50 px-4 py-3 text-xs font-semibold uppercase tracking-wide text-slate-500">
@@ -164,17 +184,22 @@ export default function PharmacyDispenseModal({ item, onClose, onDone }: Props) 
             )) : <p className="px-4 py-8 text-center text-sm text-slate-500">Prescription items will appear after intake validation.</p>}
           </div>
 
-          {dispense && <div className="flex items-center gap-3 rounded-lg border border-teal-200 bg-teal-50 px-4 py-3 text-sm text-teal-900"><CheckCircle2 className="h-5 w-5 shrink-0" aria-hidden="true" /> Dispense {dispense.status.toLowerCase().replaceAll('_', ' ')}. {dispense.status === 'CONFIRMED' ? 'Stock and ledger updated.' : 'Stock is unchanged until confirmed payment.'}</div>}
+          {dispense && <div className="flex items-center gap-3 rounded-lg border border-teal-200 bg-teal-50 px-4 py-3 text-sm text-teal-900"><CheckCircle2 className="h-5 w-5 shrink-0" aria-hidden="true" /> Dispense {dispense.status.toLowerCase().replaceAll('_', ' ')}. {dispense.status === 'CONFIRMED' ? 'Stock and ledger updated.' : dispense.status === 'CANCELLED' ? 'Held stock is released.' : 'Stock is unchanged until confirmed payment.'}</div>}
           {dispense && (dispense.status === 'READY_FOR_BILLING' || dispense.status === 'PARTIALLY_FULFILLED') && !invoice && <div className="flex items-center justify-between gap-4 rounded-lg border border-slate-200 bg-white px-4 py-3"><div><p className="text-sm font-semibold text-slate-900">Pharmacy payment</p><p className="text-xs text-slate-500">Only hospital-supplied quantities will be invoiced.</p></div><label className="flex items-center gap-2 text-sm text-slate-700"><CreditCard className="h-4 w-4" aria-hidden="true" /><select value={paymentMethod} onChange={event => setPaymentMethod(event.target.value as 'cash' | 'online')} className="rounded-md border border-slate-300 px-2 py-1.5"><option value="cash">Cash</option><option value="online">Online</option></select></label></div>}
           {invoice && <div className="flex items-center justify-between gap-4 rounded-lg border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-900"><span>Invoice {invoice.status === 'paid' ? 'paid' : 'awaiting payment'}: ₹{Number(invoice.total).toFixed(2)}</span>{invoice.status !== 'paid' && <button onClick={() => verifyMutation.mutate()} disabled={verifyMutation.isPending} className="rounded-md border border-amber-400 px-3 py-1.5 font-semibold hover:bg-amber-100 disabled:opacity-50">{verifyMutation.isPending ? 'Checking…' : 'Verify payment'}</button>}</div>}
           {error && <div className="flex items-center gap-3 rounded-lg border border-rose-200 bg-rose-50 px-4 py-3 text-sm text-rose-800"><AlertCircle className="h-5 w-5 shrink-0" aria-hidden="true" /> {error}</div>}
         </div>
 
         <footer className="flex flex-wrap items-center justify-end gap-3 border-t border-slate-200 px-6 py-4">
-          <button onClick={close} className="rounded-md border border-slate-300 px-4 py-2 text-sm font-medium text-slate-700 hover:bg-slate-50">Cancel</button>
-          {!dispense ? <button onClick={() => startMutation.mutate()} disabled={!facilityId || !locationId || startMutation.isPending} className="rounded-md bg-teal-700 px-4 py-2 text-sm font-semibold text-white hover:bg-teal-800 disabled:cursor-not-allowed disabled:opacity-50">{startMutation.isPending ? 'Starting…' : 'Start review'}</button> : dispense.status === 'DRAFT' || dispense.status === 'VALIDATED' ? <button onClick={() => prepareMutation.mutate()} disabled={prepareMutation.isPending || validateMutation.isPending} className="rounded-md bg-teal-700 px-4 py-2 text-sm font-semibold text-white hover:bg-teal-800 disabled:cursor-not-allowed disabled:opacity-50">{prepareMutation.isPending ? 'Preparing stock…' : 'Validate and reserve FEFO stock'}</button> : dispense.status === 'READY_FOR_BILLING' || dispense.status === 'PARTIALLY_FULFILLED' ? <><button onClick={() => cancelMutation.mutate()} disabled={cancelMutation.isPending || billMutation.isPending} className="rounded-md border border-rose-300 px-4 py-2 text-sm font-semibold text-rose-700 hover:bg-rose-50 disabled:opacity-50">Cancel billing</button>{!invoice ? <button onClick={() => billMutation.mutate()} disabled={billMutation.isPending || itemsQuery.isLoading} className="rounded-md bg-emerald-700 px-4 py-2 text-sm font-semibold text-white hover:bg-emerald-800 disabled:opacity-50">{billMutation.isPending ? 'Creating invoice…' : 'Create invoice'}</button> : invoice.status === 'paid' ? <button onClick={onDone} className="rounded-md bg-slate-900 px-4 py-2 text-sm font-semibold text-white hover:bg-slate-800">Close workspace</button> : <button onClick={() => verifyMutation.mutate()} disabled={verifyMutation.isPending} className="rounded-md bg-amber-600 px-4 py-2 text-sm font-semibold text-white hover:bg-amber-700 disabled:opacity-50">{verifyMutation.isPending ? 'Checking…' : 'Check payment'}</button>}</> : <button onClick={onDone} className="rounded-md bg-slate-900 px-4 py-2 text-sm font-semibold text-white hover:bg-slate-800">Close workspace</button>}
+          <button onClick={close} className="rounded-md border border-slate-300 px-4 py-2 text-sm font-medium text-slate-700 hover:bg-slate-50">Close</button>
+          {!dispense ? <button onClick={() => startMutation.mutate()} disabled={!location || startMutation.isPending} className="rounded-md bg-teal-700 px-4 py-2 text-sm font-semibold text-white hover:bg-teal-800 disabled:cursor-not-allowed disabled:opacity-50">{startMutation.isPending ? 'Starting…' : 'Start review'}</button> : dispense.status === 'DRAFT' || dispense.status === 'VALIDATED' ? <button onClick={() => prepareMutation.mutate()} disabled={prepareMutation.isPending || validateMutation.isPending} className="rounded-md bg-teal-700 px-4 py-2 text-sm font-semibold text-white hover:bg-teal-800 disabled:cursor-not-allowed disabled:opacity-50">{prepareMutation.isPending ? 'Preparing stock…' : 'Validate and reserve FEFO stock'}</button> : dispense.status === 'READY_FOR_BILLING' || dispense.status === 'PARTIALLY_FULFILLED' ? <><button onClick={() => { cancelMutation.reset(); setConfirmingCancel(true) }} disabled={cancelMutation.isPending || billMutation.isPending} className="rounded-md border border-rose-300 px-4 py-2 text-sm font-semibold text-rose-700 hover:bg-rose-50 disabled:opacity-50">Cancel order</button>{!invoice ? <button onClick={() => billMutation.mutate()} disabled={billMutation.isPending || itemsQuery.isLoading} className="rounded-md bg-emerald-700 px-4 py-2 text-sm font-semibold text-white hover:bg-emerald-800 disabled:opacity-50">{billMutation.isPending ? 'Creating invoice…' : 'Create invoice'}</button> : invoice.status === 'paid' ? <button onClick={onDone} className="rounded-md bg-slate-900 px-4 py-2 text-sm font-semibold text-white hover:bg-slate-800">Close workspace</button> : <button onClick={() => verifyMutation.mutate()} disabled={verifyMutation.isPending} className="rounded-md bg-amber-600 px-4 py-2 text-sm font-semibold text-white hover:bg-amber-700 disabled:opacity-50">{verifyMutation.isPending ? 'Checking…' : 'Check payment'}</button>}</> : <button onClick={onDone} className="rounded-md bg-slate-900 px-4 py-2 text-sm font-semibold text-white hover:bg-slate-800">Close workspace</button>}
         </footer>
       </section>
+      {confirmingCancel && (
+        <CancelOrderDialog patientName={item.patient_name} isSubmitting={cancelMutation.isPending}
+          errorMessage={cancelMutation.isError ? errorMessage(cancelMutation.error, 'Unable to cancel the order') : undefined}
+          onKeep={() => setConfirmingCancel(false)} onConfirm={reason => cancelMutation.mutate(reason)} />
+      )}
     </div>
   )
 }
