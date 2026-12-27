@@ -298,6 +298,8 @@ export default function ConsultationPage() {
     return Object.values(content).some(Boolean) ? content : 'Write at least one section before saving a template.'
   }
 
+  // The notes as last loaded or saved, to tell whether the doctor has typed anything since.
+  const savedNotes = useRef<string | null>(null)
   // The visit on screen. Data that arrives late for another visit is dropped, never shown on this one.
   const openVisitId = useRef<string | null>(null)
 
@@ -359,6 +361,7 @@ export default function ConsultationPage() {
       provisional_diagnoses: asForm(consult?.provisional_diagnosis_icd10),
       free_text_diagnosis_reason: '',
     })
+    savedNotes.current = JSON.stringify(consultationPayload(getValues()))
   }
 
   // Auto-resume when navigated back from PrescriptionPage
@@ -392,6 +395,45 @@ export default function ConsultationPage() {
       .map(d => d.description).filter(Boolean).join(', ')],
   ].filter(([, value]) => value).map(([label, value]) => `${label}: ${value}`).join('\n')
 
+  /** Saves what is written so far as a draft; nothing is required yet. */
+  const saveNotes = async (visitId: string) => {
+    const notes = consultationPayload(getValues())
+    if (existingConsultation) {
+      await consultationService.update(visitId, notes)
+    } else if (Object.values(notes).some(Boolean)) {
+      // Kept, so that a later save updates these notes instead of creating them twice.
+      setExistingConsultation(await consultationService.create({ visit_id: visitId, ...notes }))
+    }
+    savedNotes.current = JSON.stringify(notes)
+  }
+
+  // A-62: typed notes are saved before another patient opens. If that fails, the current patient stays open.
+  const [keepingNotes, setKeepingNotes] = useState(false)
+  const [keptNotice, setKeptNotice] = useState<string | null>(null)
+  const keepNotesThen = async (next: Visit, open: (v: Visit) => Promise<void>) => {
+    setKeptNotice(null)
+    const unsaved = selectedVisit && selectedVisit.id !== next.id
+      && JSON.stringify(consultationPayload(getValues())) !== savedNotes.current
+    if (unsaved) {
+      const whose = `${selectedVisit.patient_name ?? 'This patient'}'s`
+      if (amending) {
+        setCallInError(`${whose} amendment is not saved. Save or cancel the amendment before opening another patient.`)
+        return
+      }
+      setKeepingNotes(true)
+      try {
+        await saveNotes(selectedVisit.id)
+        setKeptNotice(`${whose} notes were saved.`)
+      } catch (error) {
+        setCallInError(`${whose} notes could not be saved, so they are still open: ${consultationErrorMessage(error)}`)
+        return
+      } finally {
+        setKeepingNotes(false)
+      }
+    }
+    await open(next)
+  }
+
   const callIn = async (v: Visit) => {
     setCallingIn(v.id)
     setCallInError(null)
@@ -409,7 +451,9 @@ export default function ConsultationPage() {
       setCallInError(`Call In for ${v.patient_name ?? 'this patient'} was not registered: ${callInErrorMessage(error)}. The patient may still show as waiting.`)
     }
     setCallingIn(null)
-    await selectVisit(current)
+    // Call In pressed again after it failed: the form is already open, so only the visit is refreshed.
+    if (selectedVisit?.id === v.id) setSelectedVisit(current)
+    else await selectVisit(current)
   }
 
   // A-61: the patient is back from a test. The saved notes open again.
@@ -436,13 +480,7 @@ export default function ConsultationPage() {
   const { mutate: sendForTest, isPending: isSending, error: sendError, reset: resetSendError } = useMutation({
     mutationFn: async (note: string) => {
       const visitId = selectedVisit!.id
-      const notes = consultationPayload(getValues())
-      if (existingConsultation) {
-        await consultationService.update(visitId, notes)
-      } else if (Object.values(notes).some(Boolean)) {
-        // Kept, so that a retry after a failed send updates these notes instead of creating them twice.
-        setExistingConsultation(await consultationService.create({ visit_id: visitId, ...notes }))
-      }
+      await saveNotes(visitId)
       await visitService.sendForTest(visitId, note)
     },
     onSuccess: () => {
@@ -516,7 +554,7 @@ export default function ConsultationPage() {
   })
 
   // No switching patients while a save or call-in is on its way: its result belongs to the patient on screen.
-  const queueLocked = isPending || isCompleting || isAmending || isSending || callingIn !== null
+  const queueLocked = isPending || isCompleting || isAmending || isSending || keepingNotes || callingIn !== null
 
   const isConsultationCompleted = existingConsultation?.status === 'completed' || existingConsultation?.status === 'amended'
   const isAmended = existingConsultation?.status === 'amended'
@@ -565,7 +603,7 @@ export default function ConsultationPage() {
                   {v.department_name ? ` · ${v.department_name}` : ''}
                 </p>
                 <button
-                  onClick={() => callIn(v)}
+                  onClick={() => keepNotesThen(v, callIn)}
                   disabled={callingIn === v.id}
                   className="mt-2 w-full flex items-center justify-center gap-1.5 px-3 py-1.5 bg-primary text-white rounded-lg text-xs font-medium hover:bg-primary/90 disabled:opacity-60"
                 >
@@ -585,7 +623,7 @@ export default function ConsultationPage() {
           </div>
         </div>
 
-        <WaitingForTestList visits={inConsultationVisits} selectedId={selectedVisit?.id} onOpen={resumeVisit} onCallBackIn={callBackIn} />
+        <WaitingForTestList visits={inConsultationVisits} selectedId={selectedVisit?.id} onOpen={v => keepNotesThen(v, resumeVisit)} onCallBackIn={v => keepNotesThen(v, callBackIn)} />
 
         {/* In Consultation — called in, or consultation saved but not yet completed */}
         {withDoctor.length > 0 && (
@@ -601,7 +639,7 @@ export default function ConsultationPage() {
               {withDoctor.map(v => (
                 <button
                   key={v.id}
-                  onClick={() => resumeVisit(v)}
+                  onClick={() => keepNotesThen(v, resumeVisit)}
                   className={`w-full text-left px-4 py-3 hover:bg-amber-50 transition-colors text-sm ${
                     selectedVisit?.id === v.id ? 'bg-amber-50 border-l-2 border-amber-500' : ''
                   }`}
@@ -643,7 +681,7 @@ export default function ConsultationPage() {
               {completedVisits.length === 0 ? (
                 <div className="p-4 text-center text-gray-400 text-xs">No completed consultations yet today</div>
               ) : completedVisits.map(v => (
-                <button type="button" key={v.id} onClick={() => resumeVisit(v)}
+                <button type="button" key={v.id} onClick={() => keepNotesThen(v, resumeVisit)}
                   className={`block w-full text-left px-4 py-3 hover:bg-gray-50 ${selectedVisit?.id === v.id ? 'bg-blue-50' : ''}`}>
                   <p className="font-medium text-gray-900 text-sm">{v.patient_name}</p>
                   <div className="flex items-center justify-between mt-0.5">
@@ -665,6 +703,7 @@ export default function ConsultationPage() {
         {callInError && (
           <p role="alert" className="text-sm text-red-700 bg-red-50 border border-red-200 rounded-lg px-3 py-2">{callInError}</p>
         )}
+        {keptNotice && <p role="status" className="text-sm text-emerald-800">{keptNotice}</p>}
         <div className="flex items-center justify-between">
           <h1 className="text-2xl font-semibold text-gray-900">
             {selectedVisit ? `Consultation — ${selectedVisit.patient_name}` : 'Doctor Consultation'}
@@ -761,7 +800,7 @@ export default function ConsultationPage() {
 
             {/* SOAP form */}
             <form onSubmit={handleSubmit(d => saveConsultation(d))} className="space-y-5 bg-white rounded-xl border border-gray-200 p-6">
-              <fieldset disabled={loadingSaved || (isConsultationCompleted && !amending)} aria-busy={loadingSaved} className="space-y-5">
+              <fieldset disabled={loadingSaved || keepingNotes || (isConsultationCompleted && !amending)} aria-busy={loadingSaved} className="space-y-5">
               {saveError && <p className="text-sm text-red-700 bg-red-50 border border-red-200 rounded-lg px-3 py-2">{consultationErrorMessage(saveError)}</p>}
               <TemplateBar kinds={['consultation', 'diagnosis']} label="Templates & favourites" onInsert={insertTemplate}
                 saveKind="consultation" saveLabel="Save as my template" buildContent={currentConsultation} />
