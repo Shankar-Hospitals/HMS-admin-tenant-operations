@@ -71,4 +71,59 @@ describe('Nurse vitals form', () => {
     expect(await screen.findByText('Enter a whole number from 40 to 300')).toBeInTheDocument()
     expect(screen.queryByText('Draft saved successfully.')).not.toBeInTheDocument()
   })
+
+  it('does not save a blank pain score as 0, and asks for it before sending to the doctor', async () => {
+    fill('bp_systolic', '120')
+    fireEvent.click(screen.getByRole('button', { name: 'Save Draft' }))
+    await waitFor(() => expect(vitalsService.record).toHaveBeenCalledTimes(1))
+    expect(vi.mocked(vitalsService.record).mock.calls[0][0].pain_score).toBeUndefined()
+
+    fireEvent.click(screen.getByRole('button', { name: 'Complete & Send to Doctor' }))
+    expect(await screen.findByText(/Cannot send to doctor.*Pain Score/)).toBeInTheDocument()
+    expect(vitalsService.record).toHaveBeenCalledTimes(1)
+  })
+
+  it('still saves a pain score of 0 that the nurse entered', async () => {
+    fill('pain_score', '0')
+    fireEvent.click(screen.getByRole('button', { name: 'Save Draft' }))
+    await waitFor(() => expect(vitalsService.record).toHaveBeenCalledTimes(1))
+    expect(vi.mocked(vitalsService.record).mock.calls[0][0].pain_score).toBe(0)
+  })
+})
+
+describe('Nurse vitals form when moving between patients', () => {
+  const value = (name: string) => document.querySelector<HTMLInputElement>(`[name="${name}"]`)?.value
+
+  it('starts the next patient empty and reloads the first patient\'s own draft', async () => {
+    cleanup()
+    const second = { ...visit, id: 'visit-2', patient_id: 'patient-2', patient_name: 'Second Patient' }
+    vi.mocked(visitService.list).mockImplementation(async params =>
+      (params?.status === 'WAITING_FOR_NURSE' ? [visit, second] : []) as never)
+    vi.mocked(vitalsService.get).mockImplementation(async id => {
+      if (id === 'visit-1') return { status: 'draft', pulse: 111, allergies: 'Penicillin', general_condition: 'stable' } as never
+      throw new Error('none')
+    })
+    render(
+      <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
+        <MemoryRouter><NurseVitalsPage /></MemoryRouter>
+      </QueryClientProvider>,
+    )
+    fireEvent.click(await screen.findByText('Test Patient'))
+    await waitFor(() => expect(value('pulse')).toBe('111'))
+    fireEvent.click(screen.getByRole('button', { name: 'Save Draft' }))
+    expect(await screen.findByText('Draft saved successfully.')).toBeInTheDocument()
+
+    fireEvent.click(screen.getByText('Second Patient'))
+    await waitFor(() => expect(vitalsService.get).toHaveBeenCalledWith('visit-2'))
+    expect(value('pulse')).toBe('')
+    expect(value('allergies')).toBe('')
+    expect(screen.queryByText('Draft saved successfully.')).not.toBeInTheDocument()
+    fireEvent.click(screen.getByRole('button', { name: 'Save Draft' }))
+    await waitFor(() => expect(vitalsService.record).toHaveBeenCalledTimes(2))
+    expect(vi.mocked(vitalsService.record).mock.calls[1][0]).toMatchObject({ visit_id: 'visit-2', pulse: undefined, allergies: undefined })
+
+    fireEvent.click(screen.getByText('Test Patient'))
+    await waitFor(() => expect(value('pulse')).toBe('111'))
+    expect(value('allergies')).toBe('Penicillin')
+  })
 })

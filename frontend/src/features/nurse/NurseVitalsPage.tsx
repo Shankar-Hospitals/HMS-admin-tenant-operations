@@ -35,8 +35,9 @@ function PriorityBadge({ priority }: { priority?: string }) {
   return null
 }
 
+// The empty option comes first: Number('') is 0, so the number option would turn a blank pain score into 0.
 const vital = (min: number, max: number, whole = false) =>
-  z.union([formNumber(min, max, whole).optional(), z.literal('')], { error: numberRangeMessage(min, max, whole) })
+  z.union([z.literal(''), formNumber(min, max, whole).optional()], { error: numberRangeMessage(min, max, whole) })
 
 const vitalsSchema = z.object({
   bp_systolic: vital(40, 300, true),
@@ -58,6 +59,14 @@ const vitalsSchema = z.object({
 })
 
 type VitalsForm = z.infer<typeof vitalsSchema>
+
+// Pass this to reset() when leaving a patient. A bare reset() goes back to the last draft that was loaded,
+// which put that patient's values in the next patient's form.
+const EMPTY_VITALS: VitalsForm = {
+  bp_systolic: '', bp_diastolic: '', temperature: '', weight: '', height: '', spo2: '', pulse: '',
+  respiratory_rate: '', pain_score: '', blood_glucose: '', chief_complaint: '', allergies: '',
+  known_no_allergies: false, general_condition: '', level_of_consciousness: '', nurse_notes: '',
+}
 
 // Fields that must be present to complete pre-vitals and send the patient to
 // the doctor queue — mirrors the server-side mandatory-field validation.
@@ -234,6 +243,7 @@ export default function NurseVitalsPage() {
 
   const { register, handleSubmit, reset, control, setValue, setFocus, watch, formState: { errors } } = useForm<VitalsForm>({
     resolver: zodFormResolver(vitalsSchema),
+    defaultValues: EMPTY_VITALS,
   })
 
   // Reopening a draft must load previously saved values — fetch the latest
@@ -310,7 +320,7 @@ export default function NurseVitalsPage() {
       qc.invalidateQueries({ queryKey: ['vitals'] })
       if (vars.status === 'completed') {
         setSelectedVisit(null)
-        reset()
+        reset(EMPTY_VITALS)
       }
     },
     onError: () => setActiveSubmission(null),
@@ -406,6 +416,14 @@ export default function NurseVitalsPage() {
     })
   }
 
+  const openPatient = (visit: Visit | null) => {
+    setSelectedVisit(visit)
+    reset(EMPTY_VITALS)
+    setClientValidationError(null)
+    setDraftSaved(false)
+    if (vitalsError) resetVitalsMutation()
+  }
+
   const submitWithStatus = (requestedStatus: 'draft' | 'completed') =>
     handleSubmit(values => onSubmit(values, requestedStatus), () => {
       // The field messages explain the refusal; drop banners left from an earlier attempt.
@@ -462,7 +480,7 @@ export default function NurseVitalsPage() {
               ) : registeredVisits.map(v => (
                 <div key={v.id}>
                   <button
-                    onClick={() => { setSelectedVisit(selectedVisit?.id === v.id ? null : v); reset(); setClientValidationError(null) }}
+                    onClick={() => openPatient(selectedVisit?.id === v.id ? null : v)}
                     className={`w-full text-left px-4 py-3 hover:bg-blue-50 transition-colors ${
                       selectedVisit?.id === v.id ? 'bg-blue-50 border-l-2 border-blue-500' : ''
                     }`}
@@ -611,7 +629,7 @@ export default function NurseVitalsPage() {
                           className={inputCls(!!errors.nurse_notes)} disabled={isCompletedAlready} />
                       </VitalField>
                       <div className="flex gap-3 pt-1">
-                        <button type="button" onClick={() => { setSelectedVisit(null); reset(); resetVitalsMutation(); setClientValidationError(null) }}
+                        <button type="button" onClick={() => openPatient(null)}
                           className="flex-1 border border-gray-300 text-gray-700 py-2 rounded-lg text-sm font-medium hover:bg-white">
                           Cancel
                         </button>
