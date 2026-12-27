@@ -12,7 +12,7 @@ import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
 import VitalFlags from '@/components/shared/VitalFlags'
 import { useNavigate } from 'react-router-dom'
 import { useForm, useWatch } from 'react-hook-form'
-import { zodResolver } from '@hookform/resolvers/zod'
+import { zodFormResolver } from '@/lib/zodFormResolver'
 import { z } from 'zod'
 import { visitService, vitalsService, consultationService, type VitalsCreate } from '@/services/visitService'
 import { nurseDeptService } from '@/services/nurseDeptService'
@@ -20,6 +20,7 @@ import { prescriptionService } from '@/services/clinicalService'
 import { pharmacyService } from '@/services/pharmacyService'
 import { useAuthStore } from '@/features/auth/authStore'
 import { useWebSocket } from '@/hooks/useWebSocket'
+import { formNumber, numberRangeMessage } from '@/lib/formNumber'
 import { printPrescription } from '@/utils/printPrescription'
 import type { Visit } from '@/types/common'
 import ClinicalAlertBanner from '@/components/shared/ClinicalAlertBanner'
@@ -34,17 +35,21 @@ function PriorityBadge({ priority }: { priority?: string }) {
   return null
 }
 
+// The empty option comes first: Number('') is 0, so the number option would turn a blank pain score into 0.
+const vital = (min: number, max: number, whole = false) =>
+  z.union([z.literal(''), formNumber(min, max, whole).optional()], { error: numberRangeMessage(min, max, whole) })
+
 const vitalsSchema = z.object({
-  bp_systolic: z.coerce.number().int().min(40).max(300).optional().or(z.literal('')),
-  bp_diastolic: z.coerce.number().int().min(20).max(200).optional().or(z.literal('')),
-  temperature: z.coerce.number().min(86).max(113.9).optional().or(z.literal('')),
-  weight: z.coerce.number().min(1).max(500).optional().or(z.literal('')),
-  height: z.coerce.number().min(30).max(250).optional().or(z.literal('')),
-  spo2: z.coerce.number().int().min(1).max(100).optional().or(z.literal('')),
-  pulse: z.coerce.number().int().min(20).max(300).optional().or(z.literal('')),
-  respiratory_rate: z.coerce.number().int().min(4).max(80).optional().or(z.literal('')),
-  pain_score: z.coerce.number().int().min(0).max(10).optional().or(z.literal('')),
-  blood_glucose: z.coerce.number().min(10).max(800).optional().or(z.literal('')),
+  bp_systolic: vital(40, 300, true),
+  bp_diastolic: vital(20, 200, true),
+  temperature: vital(86, 113.9),
+  weight: vital(1, 500),
+  height: vital(30, 250),
+  spo2: vital(1, 100, true),
+  pulse: vital(20, 300, true),
+  respiratory_rate: vital(4, 80, true),
+  pain_score: vital(0, 10, true),
+  blood_glucose: vital(10, 800),
   chief_complaint: z.string().optional(),
   allergies: z.string().optional(),
   known_no_allergies: z.boolean().optional(),
@@ -54,6 +59,14 @@ const vitalsSchema = z.object({
 })
 
 type VitalsForm = z.infer<typeof vitalsSchema>
+
+// Pass this to reset() when leaving a patient. A bare reset() goes back to the last draft that was loaded,
+// which put that patient's values in the next patient's form.
+const EMPTY_VITALS: VitalsForm = {
+  bp_systolic: '', bp_diastolic: '', temperature: '', weight: '', height: '', spo2: '', pulse: '',
+  respiratory_rate: '', pain_score: '', blood_glucose: '', chief_complaint: '', allergies: '',
+  known_no_allergies: false, general_condition: '', level_of_consciousness: '', nurse_notes: '',
+}
 
 // Fields that must be present to complete pre-vitals and send the patient to
 // the doctor queue — mirrors the server-side mandatory-field validation.
@@ -229,7 +242,8 @@ export default function NurseVitalsPage() {
   useWebSocket('pharmacy:update', onUpdate)
 
   const { register, handleSubmit, reset, control, setValue, setFocus, watch, formState: { errors } } = useForm<VitalsForm>({
-    resolver: zodResolver(vitalsSchema),
+    resolver: zodFormResolver(vitalsSchema),
+    defaultValues: EMPTY_VITALS,
   })
 
   // Reopening a draft must load previously saved values — fetch the latest
@@ -306,7 +320,7 @@ export default function NurseVitalsPage() {
       qc.invalidateQueries({ queryKey: ['vitals'] })
       if (vars.status === 'completed') {
         setSelectedVisit(null)
-        reset()
+        reset(EMPTY_VITALS)
       }
     },
     onError: () => setActiveSubmission(null),
@@ -402,8 +416,20 @@ export default function NurseVitalsPage() {
     })
   }
 
+  const openPatient = (visit: Visit | null) => {
+    setSelectedVisit(visit)
+    reset(EMPTY_VITALS)
+    setClientValidationError(null)
+    setDraftSaved(false)
+    if (vitalsError) resetVitalsMutation()
+  }
+
   const submitWithStatus = (requestedStatus: 'draft' | 'completed') =>
-    handleSubmit(values => onSubmit(values, requestedStatus))
+    handleSubmit(values => onSubmit(values, requestedStatus), () => {
+      // The field messages explain the refusal; drop banners left from an earlier attempt.
+      setClientValidationError(null)
+      setDraftSaved(false)
+    })
 
   return (
     <div className="p-6 space-y-6">
@@ -454,7 +480,7 @@ export default function NurseVitalsPage() {
               ) : registeredVisits.map(v => (
                 <div key={v.id}>
                   <button
-                    onClick={() => { setSelectedVisit(selectedVisit?.id === v.id ? null : v); reset(); setClientValidationError(null) }}
+                    onClick={() => openPatient(selectedVisit?.id === v.id ? null : v)}
                     className={`w-full text-left px-4 py-3 hover:bg-blue-50 transition-colors ${
                       selectedVisit?.id === v.id ? 'bg-blue-50 border-l-2 border-blue-500' : ''
                     }`}
@@ -603,7 +629,7 @@ export default function NurseVitalsPage() {
                           className={inputCls(!!errors.nurse_notes)} disabled={isCompletedAlready} />
                       </VitalField>
                       <div className="flex gap-3 pt-1">
-                        <button type="button" onClick={() => { setSelectedVisit(null); reset(); resetVitalsMutation(); setClientValidationError(null) }}
+                        <button type="button" onClick={() => openPatient(null)}
                           className="flex-1 border border-gray-300 text-gray-700 py-2 rounded-lg text-sm font-medium hover:bg-white">
                           Cancel
                         </button>
