@@ -7,6 +7,7 @@ os.environ.setdefault("DATABASE_URL", "postgresql+asyncpg://user:pass@localhost:
 
 import pytest
 import pytest_asyncio
+from fastapi import HTTPException
 from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_async_engine
 from sqlalchemy.ext.compiler import compiles
@@ -21,6 +22,7 @@ from app.db.base import Base
 from app.models.tenant.audit_log import AuditLog
 from app.models.tenant.doctor import Doctor
 from app.models.tenant.patient import Patient
+from app.models.tenant.patient_route import PatientRouteStep
 from app.models.tenant.pharmacy_queue import PharmacyQueue
 from app.models.tenant.prescription import Prescription
 from app.models.tenant.visit import Visit, VisitStatus
@@ -32,6 +34,7 @@ _TABLES = [
     Visit.__table__,
     Prescription.__table__,
     PharmacyQueue.__table__,
+    PatientRouteStep.__table__,  # HMS-R007: the step follows the order
     AuditLog.__table__,
 ]
 
@@ -140,12 +143,14 @@ async def test_pharmacy_queue_progress_is_independent_from_visit_state(session):
     assert dispensing.status == "dispensing"
     assert visit.status == VisitStatus.CONSULTATION_COMPLETED.value
 
-    dispensed = await update_pharmacy_status(
-        queue.id,
-        PharmacyStatusUpdate(status="dispensed", notes="Given to patient"),
-        session=session,
-        current_user={"sub": str(doctor_user_id), "role": "pharmacist", "tenant_id": str(tenant_id), "tenant_schema": "test_tenant"},
-    )
+    # HMS-R006: "dispensed" is set by dispensing the order, never by hand
+    with pytest.raises(HTTPException) as exc:
+        await update_pharmacy_status(
+            queue.id,
+            PharmacyStatusUpdate(status="dispensed", notes="Given to patient"),
+            session=session,
+            current_user={"sub": str(doctor_user_id), "role": "pharmacist", "tenant_id": str(tenant_id), "tenant_schema": "test_tenant"},
+        )
+    assert exc.value.status_code == 409
     await session.refresh(visit)
-    assert dispensed.status == "dispensed"
     assert visit.status == VisitStatus.CONSULTATION_COMPLETED.value

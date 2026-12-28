@@ -67,6 +67,13 @@ async def test_pharmacy_handoff_calls_confirmation_for_paid_linked_invoice(monke
     async def confirm(_session, **kwargs):
         captured.update(kwargs)
 
+    authorized = {}
+
+    async def authorize(_session, **kwargs):
+        assert not captured, "the dispense is authorized before the stock is taken"
+        authorized.update(kwargs)
+
+    monkeypatch.setattr("app.api.v1.billing.authorize_pharmacy_billing", authorize)
     monkeypatch.setattr("app.api.v1.billing.confirm_dispense_stock_consumption", confirm)
     invoice = SimpleNamespace(id=uuid.uuid4(), status="paid", pharmacy_dispense_id=dispense_id)
     await _authorize_linked_pharmacy_dispense(invoice, Session(), confirmed_by=confirmed_by)
@@ -78,3 +85,4 @@ async def test_pharmacy_handoff_calls_confirmation_for_paid_linked_invoice(monke
         "confirmed_by": confirmed_by,
         "billing_authorized": True,
     }
+    assert authorized["dispense_id"] == dispense_id and authorized["invoice_id"] == invoice.id

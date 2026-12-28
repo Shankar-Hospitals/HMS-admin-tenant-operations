@@ -874,6 +874,13 @@ and under 100 KB (before: up to 50 s and 48.9 MB, and an error for closed visits
 itself until limits are entered under Logo & Colors in the admin menu (`/admin/branding`).
 **Out of scope:** SMS or phone alerts, reading values from an uploaded PDF, abnormal ranges by sex and age.
 
+### [x] HMS-R006 Medicine is marked as dispensed only by dispensing it
+Also closes a second shortcut: `verify-payment` set "dispensed" without taking stock. No migration.
+
+### [x] HMS-R007 The patient's route follows pharmacy, lab and billing
+**Default used (BD-05, not yet confirmed):** if a department starts work on a patient nobody confirmed, the patient is
+recorded as arrived. No migration; steps left open before this change are not corrected.
+
 ## Track A — Billing (weeks 3–6)
 
 ### [ ] A-13 Service/tariff master and rate plans — week 3

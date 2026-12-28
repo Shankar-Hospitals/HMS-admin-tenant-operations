@@ -82,7 +82,8 @@ from app.services.document_service import (
 )
 from app.services.document_storage import LocalFileDocumentStorage
 from app.services.audit_service import record_audit
-from app.services.pharmacy_dispensing import confirm_dispense_stock_consumption, release_dispense_reservations
+from app.services.patient_routing import follow_bill
+from app.services.pharmacy_dispensing import authorize_pharmacy_billing, confirm_dispense_stock_consumption, release_dispense_reservations
 from app.websocket.manager import ws_manager
 
 logger = logging.getLogger(__name__)
@@ -271,6 +272,15 @@ async def _authorize_linked_pharmacy_dispense(
     if dispense.status == "CONFIRMED" and dispense.billing_status == "AUTHORIZED":
         return
     try:
+        # The payment authorizes the dispense; without this the confirmation below refuses it (HMS-R006).
+        await authorize_pharmacy_billing(
+            session,
+            dispense_id=dispense.id,
+            tenant_id=dispense.tenant_id,
+            facility_id=dispense.facility_id,
+            confirmed_by=confirmed_by,
+            invoice_id=invoice.id,
+        )
         await confirm_dispense_stock_consumption(
             session,
             dispense_id=dispense.id,
@@ -679,6 +689,7 @@ async def cancel_invoice(
         billing_controls.mark_cancelled(invoice, cancelled_by=user_id, approved_by=user_id, reason=payload.reason.strip())
     except billing_controls.BillingControlError as exc:
         raise HTTPException(status_code=exc.status_code, detail=str(exc)) from exc
+    await follow_bill(session, invoice, current_user)   # HMS-R007
     record_audit(
         session,
         current_user=current_user,
@@ -844,6 +855,7 @@ async def admit_patient_manually(
         invoice.status = "paid"
         invoice.paid_at = datetime.now(timezone.utc)
         emit_invoice_paid(session, invoice)
+        await follow_bill(session, invoice, current_user)   # HMS-R007
 
     await _authorize_linked_pharmacy_dispense(
         invoice,

@@ -18,6 +18,13 @@ from app.services.audit_service import record_audit
 
 TERMINAL_STEP_STATES = {"COMPLETED", "NOT_PRESENTED", "DECLINED", "EXTERNAL_PURCHASE_CONFIRMED", "EXTERNAL_LAB_CONFIRMED", "CANCELLED"}
 ARRIVAL_ROLES = {"receptionist", "nurse", "hospital_admin"}
+ARRIVED_STEP_STATES = {"PRESENTED", "PRESENTED_LATE", "IN_SERVICE"}
+# Steps finished by the department's own work (HMS-R007), never by hand.
+OWNED_DESTINATIONS = {
+    "PHARMACY": "when the pharmacy has dispensed the medicine",
+    "LAB": "when the lab has verified the results",
+    "BILLING": "when the bill is paid",
+}
 DESTINATION_ROLES = {"PHARMACY": "pharmacist", "LAB": "lab_technician", "BILLING": "billing_officer"}
 
 
@@ -131,26 +138,43 @@ async def ensure_route(session: AsyncSession, visit, consultation, current_user:
     return route
 
 
+async def _lock_route(session: AsyncSession, route_id: uuid.UUID, *, skip_locked: bool = False) -> PatientRoute | None:
+    return await session.scalar(select(PatientRoute).where(PatientRoute.id == route_id)
+                                .with_for_update(skip_locked=skip_locked).execution_options(populate_existing=True))
+
+
+async def _lock_step(session: AsyncSession, step_id: uuid.UUID) -> PatientRouteStep | None:
+    return await session.scalar(select(PatientRouteStep).where(PatientRouteStep.id == step_id)
+                                .with_for_update().execution_options(populate_existing=True))
+
+
 async def _load_step_route(session: AsyncSession, step_id: uuid.UUID, current_user: dict) -> tuple[PatientRouteStep, PatientRoute]:
-    step = (await session.execute(select(PatientRouteStep).where(PatientRouteStep.id == step_id).with_for_update())).scalar_one_or_none()
-    if not step:
+    """Lock a step for a change. Lock order everywhere (HMS-R007): the department's order or bill, the route, the step."""
+    route_id = await session.scalar(select(PatientRouteStep.route_id).where(PatientRouteStep.id == step_id))
+    if route_id is None:
         raise HTTPException(status_code=404, detail="Route step not found")
-    route = await session.get(PatientRoute, step.route_id, with_for_update=True)
+    route = await _lock_route(session, route_id)
     if not route:
         raise HTTPException(status_code=404, detail="Route not found")
     _assert_facility(route, current_user)
+    step = await _lock_step(session, step_id)
+    if not step:
+        raise HTTPException(status_code=404, detail="Route step not found")
     return step, route
+
+
+def _lab_order_ids(step: PatientRouteStep) -> list[uuid.UUID]:
+    return [uuid.UUID(str(item)) for item in (step.source_record_ids or ([step.source_record_id] if step.source_record_id else []))]
 
 
 async def _revalidate_sources(session: AsyncSession, step: PatientRouteStep, route: PatientRoute) -> tuple[Prescription | None, list[LabOrder], Invoice | None]:
     if step.destination == "PHARMACY":
-        prescription = await session.scalar(select(Prescription).where(Prescription.id == step.source_record_id, Prescription.visit_id == route.visit_id, Prescription.status == "finalized").with_for_update())
+        prescription = await session.scalar(select(Prescription).where(Prescription.id == step.source_record_id, Prescription.visit_id == route.visit_id, Prescription.status == "finalized").with_for_update(key_share=True))   # a dispense being started refers to it
         if not prescription:
             raise HTTPException(status_code=409, detail="Prescription is no longer eligible for routing")
         return prescription, [], None
     if step.destination == "LAB":
-        ids = [uuid.UUID(str(item)) for item in (step.source_record_ids or ([step.source_record_id] if step.source_record_id else []))]
-        orders = (await session.execute(select(LabOrder).where(LabOrder.id.in_(ids), LabOrder.visit_id == route.visit_id, LabOrder.facility_id == route.facility_id).with_for_update())).scalars().all()
+        orders = (await session.execute(select(LabOrder).where(LabOrder.id.in_(_lab_order_ids(step)), LabOrder.visit_id == route.visit_id, LabOrder.facility_id == route.facility_id).order_by(LabOrder.id).with_for_update())).scalars().all()
         eligible = [order for order in orders if order.status not in {"completed", "rejected"} and order.tests]
         if not eligible:
             raise HTTPException(status_code=409, detail="No eligible Lab order remains for routing")
@@ -163,48 +187,157 @@ async def _revalidate_sources(session: AsyncSession, step: PatientRouteStep, rou
     return None, [], None
 
 
-async def present_step(session: AsyncSession, step_id: uuid.UUID, current_user: dict, *, channel: str, now: datetime | None = None) -> PatientRouteStep:
-    now = now or datetime.now(timezone.utc)
-    step, route = await _load_step_route(session, step_id, current_user)
-    authorize_destination(current_user, step.destination, operation="present")
-    if step.status in {"PRESENTED", "PRESENTED_LATE"}:
-        return step
-    if step.status in TERMINAL_STEP_STATES and step.status != "NOT_PRESENTED":
-        raise HTTPException(status_code=409, detail=f"Route step is already {step.status}")
-    if step.status == "NOT_PRESENTED":
-        await _revalidate_sources(session, step, route)
-        step.status = "PRESENTED_LATE"
+def _mark_arrived(session: AsyncSession, route: PatientRoute, step: PatientRouteStep, current_user: dict, *, channel: str, now: datetime) -> None:
+    previous = step.status
+    late = previous == "NOT_PRESENTED"
+    step.status = "PRESENTED_LATE" if late else "PRESENTED"
+    if late:
         step.late_presentation = True
         step.reopened_at = now
         step.reopened_by_user_id = _actor(current_user)
-        previous = "NOT_PRESENTED"
-    else:
-        if step.destination != "EXIT":
-            await _revalidate_sources(session, step, route)
-        step.status = "PRESENTED"
-        previous = "AWAITING_PATIENT"
     step.presented_at = step.presented_at or now
     step.presented_by_user_id = step.presented_by_user_id or _actor(current_user)
     step.presentation_channel = channel
     step.version += 1
     _event(session, route, step, "PRESENTED", previous, step.status, current_user, channel=channel)
-    if step.destination == "PHARMACY":
-        prescription, _, _ = await _revalidate_sources(session, step, route)
-        existing = await session.scalar(select(PharmacyQueue).where(PharmacyQueue.prescription_id == prescription.id).with_for_update())
-        if not existing:
-            session.add(PharmacyQueue(id=uuid.uuid4(), prescription_id=prescription.id, uhid=route.uhid, status="pending"))
-    elif step.destination == "LAB":
-        _, orders, _ = await _revalidate_sources(session, step, route)
-        for order in orders:
-            if order.status == "ordered":
-                order.status = "sample_pending"
+
+
+def _check_can_present(step: PatientRouteStep) -> bool:
+    """True when the patient still has to arrive, False when they already did."""
+    if step.status in ARRIVED_STEP_STATES:
+        return False
+    if step.status in TERMINAL_STEP_STATES and step.status != "NOT_PRESENTED":
+        raise HTTPException(status_code=409, detail=f"Route step is already {step.status}")
+    return True
+
+
+async def present_step(session: AsyncSession, step_id: uuid.UUID, current_user: dict, *, channel: str, now: datetime | None = None) -> PatientRouteStep:
+    now = now or datetime.now(timezone.utc)
+    step = await session.get(PatientRouteStep, step_id)
+    if not step:
+        raise HTTPException(status_code=404, detail="Route step not found")
+    route = await session.get(PatientRoute, step.route_id)
+    if not route:
+        raise HTTPException(status_code=404, detail="Route not found")
+    _assert_facility(route, current_user)
+    authorize_destination(current_user, step.destination, operation="present")
+    if not _check_can_present(step):
+        return step
+
+    # The orders are locked before the route, as the departments do.
+    prescription, orders, _ = await _revalidate_sources(session, step, route)
+    queue = None
+    if prescription is not None:
+        queue = await session.scalar(select(PharmacyQueue).where(PharmacyQueue.prescription_id == prescription.id).with_for_update())
+    step, route = await _load_step_route(session, step_id, current_user)
+    if not _check_can_present(step):      # someone else confirmed it meanwhile
+        return step
+
+    _mark_arrived(session, route, step, current_user, channel=channel, now=now)
+    if prescription is not None and queue is None:
+        session.add(PharmacyQueue(id=uuid.uuid4(), prescription_id=prescription.id, uhid=route.uhid, status="pending"))
+    for order in orders:
+        if order.status == "ordered":
+            order.status = "sample_pending"
     await _aggregate_route(session, route, current_user)
     return step
+
+
+# ── The department's own work moves the step (HMS-R007) ───────────────────────
+
+LAB_WORKING = {"sample_collected", "processing", "result_ready"}
+LAB_DONE = {"verified", "completed"}
+INVOICE_DONE = {"paid", "refunded"}
+
+
+def _lab_progress(statuses: set[str]) -> str:
+    if statuses and statuses <= LAB_DONE:
+        return "DONE"
+    return "WORKING" if statuses & (LAB_WORKING | LAB_DONE) else "OPEN"   # a rejected sample is taken again
+
+
+def _bill_progress(status: str) -> str:
+    if status in INVOICE_DONE:
+        return "DONE"
+    return {"partially_paid": "WORKING", "cancelled": "ENDED"}.get(status, "OPEN")
+
+
+PHARMACY_PROGRESS = {"dispensing": "WORKING", "partially_dispensed": "WORKING", "dispensed": "DONE", "cancelled": "ENDED"}
+
+
+async def _follow(session: AsyncSession, step_id: uuid.UUID, progress: str, current_user: dict | None) -> None:
+    """Move a step to where its order or bill now stands. Calling it again changes nothing."""
+    user = current_user or {}
+    route_id = await session.scalar(select(PatientRouteStep.route_id).where(PatientRouteStep.id == step_id))
+    route = await _lock_route(session, route_id)
+    step = await _lock_step(session, step_id)
+    now = datetime.now(timezone.utc)
+
+    if progress == "ENDED":
+        if step.status in TERMINAL_STEP_STATES:
+            return
+        target = "CANCELLED"
+        step.outcome_reason = "Order or bill cancelled by the department"
+    elif progress == "OPEN":
+        if step.status != "COMPLETED":
+            return
+        target = "IN_SERVICE"      # e.g. a charge added to a paid bill
+    else:
+        target = "COMPLETED" if progress == "DONE" else "IN_SERVICE"
+    if step.status == target:
+        return
+
+    # Work on the order shows that the patient came, even if nobody confirmed it. A bill can be paid from anywhere.
+    paid = step.destination == "BILLING" and progress == "DONE"
+    if target in {"IN_SERVICE", "COMPLETED"} and step.status not in ARRIVED_STEP_STATES | {"COMPLETED"} and not paid:
+        _mark_arrived(session, route, step, user, channel="DEPARTMENT", now=now)
+    previous = step.status
+    step.status = target
+    if target == "IN_SERVICE":
+        step.service_started_at = step.service_started_at or now
+        step.completed_at = None
+    elif target == "COMPLETED":
+        step.completed_at = now
+    step.version += 1
+    _event(session, route, step, "DEPARTMENT_UPDATE", previous, target, user, reason=step.outcome_reason if target == "CANCELLED" else None)
+    await _aggregate_route(session, route, user)
+
+
+async def follow_pharmacy(session: AsyncSession, queue: PharmacyQueue, current_user: dict | None = None) -> None:
+    """Call after a pharmacy order changes, in the same transaction and with the order locked."""
+    step_id = await session.scalar(select(PatientRouteStep.id).where(
+        PatientRouteStep.visit_id == select(Prescription.visit_id).where(Prescription.id == queue.prescription_id).scalar_subquery(),
+        PatientRouteStep.destination == "PHARMACY", PatientRouteStep.source_record_id == queue.prescription_id))
+    if step_id is not None:
+        await _follow(session, step_id, PHARMACY_PROGRESS.get(queue.status, "OPEN"), current_user)
+
+
+async def follow_lab(session: AsyncSession, order: LabOrder, current_user: dict | None = None) -> None:
+    """Call after a lab order changes. The step is done when every order it stands for is verified."""
+    step = await session.scalar(select(PatientRouteStep).where(
+        PatientRouteStep.destination == "LAB", PatientRouteStep.visit_id == order.visit_id))
+    if step is None or order.id not in _lab_order_ids(step):
+        return
+    await session.flush()
+    await _lock_route(session, step.route_id)     # two orders finishing together: the second sees the first
+    statuses = set((await session.execute(select(LabOrder.status).where(LabOrder.id.in_(_lab_order_ids(step))))).scalars().all())
+    await _follow(session, step.id, _lab_progress(statuses), current_user)
+
+
+async def follow_bill(session: AsyncSession, invoice: Invoice, current_user: dict | None = None) -> None:
+    """Call after a bill is paid, cancelled or gets new charges."""
+    step_id = await session.scalar(select(PatientRouteStep.id).where(
+        PatientRouteStep.visit_id == invoice.visit_id,
+        PatientRouteStep.destination == "BILLING", PatientRouteStep.source_record_id == invoice.id))
+    if step_id is not None:
+        await _follow(session, step_id, _bill_progress(invoice.status), current_user)
 
 
 async def transition_service_step(session: AsyncSession, step_id: uuid.UUID, target: str, current_user: dict, *, reason: str | None = None) -> PatientRouteStep:
     step, route = await _load_step_route(session, step_id, current_user)
     authorize_destination(current_user, step.destination, operation="start" if target == "IN_SERVICE" else "complete")
+    if target == "COMPLETED" and step.destination in OWNED_DESTINATIONS:
+        raise HTTPException(status_code=409, detail=f"This step completes by itself {OWNED_DESTINATIONS[step.destination]}")
     allowed = {"PRESENTED": {"IN_SERVICE"}, "PRESENTED_LATE": {"IN_SERVICE"}, "IN_SERVICE": {"COMPLETED"}}
     if target not in allowed.get(step.status, set()):
         if target == step.status:
@@ -244,14 +377,16 @@ async def record_outcome(session: AsyncSession, step_id: uuid.UUID, target: str,
 
 async def expire_steps(session: AsyncSession, current_user: dict, *, facility_id: uuid.UUID | None = None, now: datetime | None = None) -> int:
     now = now or datetime.now(timezone.utc)
-    stmt = select(PatientRouteStep).join(PatientRoute, PatientRoute.id == PatientRouteStep.route_id).where(PatientRouteStep.status == "AWAITING_PATIENT", PatientRouteStep.presentation_deadline_at <= now)
+    stmt = select(PatientRouteStep.id, PatientRouteStep.route_id).where(PatientRouteStep.status == "AWAITING_PATIENT", PatientRouteStep.presentation_deadline_at <= now)
     if facility_id is not None:
-        stmt = stmt.where(PatientRoute.facility_id == facility_id)
-    rows = (await session.execute(stmt.with_for_update(skip_locked=True))).scalars().all()
+        stmt = stmt.join(PatientRoute, PatientRoute.id == PatientRouteStep.route_id).where(PatientRoute.facility_id == facility_id)
     count = 0
-    for step in rows:
-        route = await session.get(PatientRoute, step.route_id, with_for_update=True)
-        if not route or (facility_id is not None and route.facility_id != facility_id):
+    for step_id, route_id in (await session.execute(stmt.order_by(PatientRouteStep.route_id))).all():
+        route = await _lock_route(session, route_id, skip_locked=True)     # busy: the next run looks again
+        if route is None:
+            continue
+        step = await _lock_step(session, step_id)
+        if step is None or step.status != "AWAITING_PATIENT":
             continue
         step.status = "NOT_PRESENTED"
         step.not_presented_at = now

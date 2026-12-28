@@ -23,6 +23,7 @@ from app.schemas.lab import LabOrderCreate, LabOrderRead, LabResultCreate, LabRe
 from app.services import lab_critical, worklist
 from app.services.audit_service import record_audit
 from app.services.clinical_visit_access import authorized_clinical_visit
+from app.services.patient_routing import follow_lab
 from app.services.lab_order_service import reject_duplicate_test_ids, snapshot_lab_test
 from app.websocket.manager import ws_manager
 
@@ -196,6 +197,7 @@ async def update_lab_order_status(
         order.processing_started_at = order.processing_started_at or now
     elif new_status == "completed":
         order.completed_at = order.completed_at or now
+    await follow_lab(session, order, current_user)   # HMS-R007
     record_audit(
         session,
         current_user=current_user,
@@ -232,6 +234,7 @@ async def reject_lab_order(
         raise HTTPException(status_code=400, detail="Can only reject after sample collection")
     old_status = order.status
     order.status = "rejected"
+    await follow_lab(session, order, current_user)   # HMS-R007
     record_audit(
         session,
         current_user=current_user,
@@ -283,6 +286,7 @@ async def enter_lab_results(
     session.add(result)
     order.status = "result_ready"
     order.result_ready_at = order.result_ready_at or datetime.now(timezone.utc)
+    await follow_lab(session, order, current_user)   # HMS-R007
     record_audit(
         session,
         current_user=current_user,
@@ -370,6 +374,8 @@ async def verify_lab_results(
             status_code=status.HTTP_502_BAD_GATEWAY,
             detail="Lab verification requires a billing invoice, which could not be created. No changes were saved — please retry.",
         ) from exc
+    # HMS-R007: after the bill, which is locked before the route everywhere
+    await follow_lab(session, order, current_user)
 
     await session.commit()
     await session.refresh(order)

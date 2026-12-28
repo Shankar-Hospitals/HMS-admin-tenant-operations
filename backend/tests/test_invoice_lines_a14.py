@@ -87,6 +87,9 @@ class _FakeSession:
                 return []
         return _R()
 
+    async def scalar(self, *_a, **_k):  # no billing step to follow (HMS-R007)
+        return None
+
     async def flush(self):
         return None
 

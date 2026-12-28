@@ -964,6 +964,17 @@ Consultation and prescription writes by a doctor other than the visit's doctor r
 `prescription_amended` to the pharmacy. Asking a colleague for a review is not a hand-over: the first doctor keeps the
 visit.
 
+## Dispensed status and patient routing (HMS-R006, R007)
+
+- `PATCH /api/v1/pharmacy/{pq_id}/status` returns 409 for `dispensed` and `partially_dispensed`, and for any change to an
+  order that is already dispensed. Medicine is dispensed through `bill`, `verify-payment` or `dispenses/{id}/confirm`.
+- `PATCH /api/v1/pharmacy/{pq_id}/verify-payment` now takes the stock before it answers `dispensed`. If the payment was
+  captured but the stock cannot be taken (for example an expired batch), the payment stays recorded and the call returns
+  409 with the reason; calling it again finishes the order. The Razorpay webhook keeps such a payment too.
+- Paying a pharmacy bill at the billing counter dispenses the order in the same transaction (it was refused with 409).
+- `POST /api/v1/routing/steps/{id}/complete` returns 409 for pharmacy, lab and billing steps: they follow the department's
+  work (see `docs/STATE_DIAGRAMS.md`).
+
 ## Worklists: one page at a time (HMS-R004)
 
 `GET /api/v1/visits`, `/api/v1/pharmacy`, `/api/v1/lab` and `/api/v1/billing` still return a plain list, but never the
