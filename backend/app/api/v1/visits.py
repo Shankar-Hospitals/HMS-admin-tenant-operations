@@ -28,6 +28,7 @@ from app.services import patient_allergies, patient_merge, tariff, visit_test_wa
 from app.services.audit_service import record_audit
 from app.services.clinical_visit_access import authorized_clinical_visit
 from app.schemas.patient_allergy import AllergyRead
+from app.services.queue_sla import PRIORITY_ORDER
 from app.services.tat import build_visit_tat
 from app.services.visit_workflow import VisitTransitionSource, VisitWorkflowService
 from app.services.patient_routing import present_step
@@ -238,9 +239,8 @@ async def list_visits(
         item.token_no = qt.token_no if qt else None
         items.append(item)
 
-    # Sort by priority (emergency first), then token number ascending
-    _PRIORITY_ORDER = {"emergency": 0, "senior_citizen": 1, "normal": 2}
-    items.sort(key=lambda x: (_PRIORITY_ORDER.get(x.priority or "normal", 2), x.token_no or 999999))
+    # Sort by priority (emergency, then urgent, first; same order as the queue), then token number ascending
+    items.sort(key=lambda x: (PRIORITY_ORDER.get(x.priority or "normal", PRIORITY_ORDER["normal"]), x.token_no or 999999))
 
     return items
 

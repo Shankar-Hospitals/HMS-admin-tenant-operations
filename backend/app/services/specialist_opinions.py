@@ -2,18 +2,17 @@
 
 * The visit's doctor asks a doctor, or a department (the first of its doctors to act takes it), a question. The
   visit stays IN_CONSULTATION and stays theirs. The specialist reads the visit but writes only the opinion.
-* The specialist answers from the reports, or asks to **see the patient** (REQUESTED → SEE_PATIENT). The patient goes
-  to reception, which adds the fee to the visit bill and gives a token in the specialist's queue, or records that the
-  patient does not want it (back to REQUESTED, to be answered from the reports). An urgent request, or one with no
-  fee, gets its token at once; the urgent fee is billed later. As with procedures (decision 24 Dec), no doctor's
-  action puts a charge on a bill by itself.
-* The signed opinion (ANSWERED) is never changed. It goes to the visit's *current* doctor, so it follows a hand-over.
+* The specialist answers from the reports, or replies that they need to **see the patient** (``visit_needed``, routine
+  or urgent). Either way the signed reply goes to the visit's doctor first (decision 28 Dec).
+* The signed reply (ANSWERED) is never changed. It goes to the visit's *current* doctor, so it follows a hand-over.
   That doctor writes the prescription and closes the visit; the visit cannot be completed while an opinion is awaited
   or unread (``check_ready_to_complete``).
-* Any further care by the specialist is a new visit, by walk-in or appointment. ``advise_visit`` only tells the
-  visit's doctor and reception.
-* Fees: ``review_fee`` (reports only, default 0) and ``visit_fee`` (default: the specialist's own consultation fee)
-  are hospital settings.
+* Seeing the specialist is then a new visit, arranged at reception like any other: a walk-in token, an appointment for
+  later, or for an urgent patient a token with urgent priority. The new visit carries the specialist's normal fee, and
+  reception decides whether it is paid before or after. Reception's list (``reception_list``) drops a patient once
+  that visit or appointment exists, or once the patient declines.
+* ``review_fee`` (a hospital setting, default 0) is charged for an answer from the reports, by reception. A reply that
+  sends the patient to the specialist is not charged, because the new visit is.
 
 Lock order: the visit, then the opinion (``locked``), everywhere; completing the visit locks the same visit row first.
 """
@@ -25,11 +24,12 @@ from datetime import datetime, timedelta, timezone
 from decimal import Decimal
 from typing import Any, Iterable
 
-from sqlalchemy import and_, or_, select
+from sqlalchemy import and_, exists, not_, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
-from sqlalchemy.orm import selectinload
+from sqlalchemy.orm import aliased, selectinload
 
 from app.core.prescription_pdf_service import registration_line
+from app.models.tenant.appointment import Appointment
 from app.models.tenant.consultation import Consultation
 from app.models.tenant.department import Department
 from app.models.tenant.doctor import Doctor
@@ -42,10 +42,9 @@ from app.services import certificates, hospital_settings
 from app.services.document_storage import LocalFileDocumentStorage
 from app.services.invoice_lines import LineInput, add_lines, consultation_line, open_visit_bill, visit_has_line
 from app.services.prescription_clinical import clinical_sections
-from app.services.tariff import consultation_fee, money, tenant_today
-from app.services.token_allocation import reserve_token_number
+from app.services.tariff import money, tenant_today
 
-OPEN = ("REQUESTED", "SEE_PATIENT")
+OPEN = ("REQUESTED",)
 MAX_FILES = 10
 MAX_FILE_BYTES = 10 * 1024 * 1024
 LAB_VISIBLE = ("verified", "completed")   # like the visit's own doctor, only verified results
@@ -148,7 +147,7 @@ async def request(session: AsyncSession, visit: Visit, doctor: Doctor, *, to_doc
     opinion = SpecialistOpinion(
         id=uuid.uuid4(), visit_id=visit.id, patient_id=visit.patient_id, from_doctor_id=doctor.id,
         to_doctor_id=to_doctor_id, to_department_id=to_department_id, question=question, urgency=urgency,
-        status="REQUESTED", fee=Decimal("0"), billing_status="NONE", advise_visit=False)
+        status="REQUESTED", fee=Decimal("0"), billing_status="NONE")
     session.add(opinion)
     await session.flush()
     return opinion
@@ -197,13 +196,10 @@ def read_file(row: SpecialistOpinionFile) -> bytes:
 
 def _close(opinion: SpecialistOpinion, status: str, by: uuid.UUID, reason: str) -> None:
     opinion.status, opinion.closed_at, opinion.closed_by, opinion.close_reason = status, _now(), by, reason
-    if opinion.billing_status == "UNBILLED":   # not on a bill yet: nothing to charge
-        opinion.billing_status, opinion.fee = "NONE", Decimal("0")
 
 
 def cancel(opinion: SpecialistOpinion, visit: Visit, doctor: Doctor | None, *, by: uuid.UUID, reason: str) -> None:
-    """Always possible while open, so a silent specialist never stops the visit from closing. A fee already on the
-    bill stays there and reception sees that a refund is due."""
+    """Always possible while open, so a silent specialist never stops the visit from closing."""
     _as_main_doctor(visit, doctor)
     if opinion.status not in OPEN:
         raise OpinionError(f"The request is already {opinion.status.lower()}")
@@ -220,66 +216,15 @@ def mark_read(opinion: SpecialistOpinion, visit: Visit, doctor: Doctor | None, *
 
 # ── the specialist ───────────────────────────────────────────────────────────
 
-async def fees(session: AsyncSession) -> dict[str, Decimal | None]:
+async def fees(session: AsyncSession) -> dict[str, Decimal]:
     raw = await hospital_settings.get_setting(session, hospital_settings.OPINION_FEES)
-    visit_fee = raw.get("visit_fee")
-    return {"review_fee": money(raw.get("review_fee")), "visit_fee": None if visit_fee is None else money(visit_fee)}
-
-
-async def _token(session: AsyncSession, opinion: SpecialistOpinion, tenant_timezone: str | None) -> None:
-    doctor = await session.get(Doctor, opinion.to_doctor_id)
-    opinion.token_no, opinion.token_date = await reserve_token_number(session, doctor.department_id, tenant_timezone)
-
-
-async def see_patient(session: AsyncSession, opinion: SpecialistOpinion, visit: Visit, doctor: Doctor,
-                      tenant_timezone: str | None) -> None:
-    _as_specialist(opinion, visit, doctor)
-    if opinion.status == "SEE_PATIENT":
-        raise OpinionError("You have already asked to see the patient")
-    if opinion.visit_declined_reason:
-        raise OpinionError("The patient did not want to be seen; answer from the reports")
-    configured = (await fees(session))["visit_fee"]
-    fee = configured if configured is not None else await consultation_fee(
-        session, doctor, rate_plan_id=visit.rate_plan_id, facility_id=visit.facility_id, on=await tenant_today(session))
-    opinion.status, opinion.see_patient_at = "SEE_PATIENT", _now()
-    opinion.fee, opinion.billing_status = fee, "UNBILLED" if fee > 0 else "NONE"
-    if fee == 0 or opinion.urgency == "urgent":
-        await _token(session, opinion, tenant_timezone)
-    await session.flush()
-
-
-def _back_to_reports(opinion: SpecialistOpinion) -> None:
-    if opinion.billing_status == "BILLED":
-        raise OpinionError("The fee is already on the bill")
-    if opinion.called_in_at is not None:
-        raise OpinionError("The patient has already been called in")
-    opinion.status, opinion.see_patient_at = "REQUESTED", None
-    opinion.token_no = opinion.token_date = None
-    opinion.billing_status, opinion.fee = "NONE", Decimal("0")
-
-
-def reports_only(opinion: SpecialistOpinion, visit: Visit, doctor: Doctor) -> None:
-    """The specialist no longer needs to see the patient."""
-    _as_specialist(opinion, visit, doctor)
-    if opinion.status != "SEE_PATIENT":
-        raise OpinionError("You have not asked to see the patient")
-    _back_to_reports(opinion)
-
-
-def call_in(opinion: SpecialistOpinion, visit: Visit, doctor: Doctor) -> None:
-    _as_specialist(opinion, visit, doctor)
-    if opinion.status != "SEE_PATIENT":
-        raise OpinionError("You have not asked to see the patient")
-    if opinion.token_no is None:
-        raise OpinionError("The patient has no token yet; reception gives it with the fee")
-    if opinion.called_in_at is None:
-        opinion.called_in_at = _now()
+    return {"review_fee": money(raw.get("review_fee"))}
 
 
 def _write(opinion: SpecialistOpinion, text: dict[str, Any]) -> None:
     for field in ("findings", "advice", "suggested_medicines"):
         setattr(opinion, field, text.get(field) or None)
-    opinion.advise_visit = bool(text.get("advise_visit"))
+    opinion.visit_needed = text.get("visit_needed")
 
 
 def save_draft(opinion: SpecialistOpinion, visit: Visit, doctor: Doctor, text: dict[str, Any]) -> None:
@@ -290,12 +235,10 @@ def save_draft(opinion: SpecialistOpinion, visit: Visit, doctor: Doctor, text: d
 async def sign(session: AsyncSession, opinion: SpecialistOpinion, visit: Visit, doctor: Doctor,
                text: dict[str, Any]) -> None:
     _as_specialist(opinion, visit, doctor)
-    if opinion.status == "SEE_PATIENT" and opinion.called_in_at is None:
-        raise OpinionError("Call the patient in first, or choose to answer from the reports")
-    if opinion.status == "REQUESTED":
+    _write(opinion, text)
+    if opinion.visit_needed is None:
         fee = (await fees(session))["review_fee"]
         opinion.fee, opinion.billing_status = fee, "UNBILLED" if fee > 0 else "NONE"
-    _write(opinion, text)
     opinion.status, opinion.signed_at, opinion.signed_by = "ANSWERED", _now(), doctor.user_id
     opinion.signed_name = doctor.full_name
     opinion.signed_registration = registration_line(doctor.registration_number, doctor.registration_council)
@@ -310,10 +253,9 @@ def decline(opinion: SpecialistOpinion, visit: Visit, doctor: Doctor, *, reason:
 
 # ── reception ────────────────────────────────────────────────────────────────
 
-async def bill(session: AsyncSession, opinion: SpecialistOpinion, visit: Visit, *, by: uuid.UUID,
-               tenant_timezone: str | None):
-    """Adds the fee to the visit bill and, when the patient is to be seen, gives the token."""
-    if opinion.billing_status != "UNBILLED" or opinion.status not in ("SEE_PATIENT", "ANSWERED"):
+async def bill(session: AsyncSession, opinion: SpecialistOpinion, visit: Visit, *, by: uuid.UUID):
+    """Adds the report review fee to the visit bill."""
+    if opinion.billing_status != "UNBILLED":
         raise OpinionError("There is nothing to bill for this opinion")
     if visit.status == VisitStatus.CANCELLED.value:
         raise OpinionError("The visit is cancelled")
@@ -322,59 +264,68 @@ async def bill(session: AsyncSession, opinion: SpecialistOpinion, visit: Visit, 
         raise OpinionError("This opinion is already on the bill")
     doctor = await session.get(Doctor, opinion.to_doctor_id)
     base = await consultation_line(session, doctor, opinion.fee)   # the specialist's SAC code and GST rate
-    kind = "Specialist opinion" if opinion.see_patient_at else "Specialist report review"
     invoice = await open_visit_bill(session, visit)
     [line] = await add_lines(session, invoice, [LineInput(
-        description=f"{kind} — Dr. {doctor.full_name}", rate=base.rate, gst_rate=base.gst_rate, hsn_sac=base.hsn_sac,
-        service_id=base.service_id, source="consultation", source_ref=ref, details={"opinion_id": str(opinion.id)})])
+        description=f"Specialist report review — Dr. {doctor.full_name}", rate=base.rate, gst_rate=base.gst_rate,
+        hsn_sac=base.hsn_sac, service_id=base.service_id, source="consultation", source_ref=ref,
+        details={"opinion_id": str(opinion.id)})])
     opinion.billing_status, opinion.billed_at, opinion.billed_by = "BILLED", _now(), by
     opinion.invoice_line_id = line.id
     if visit.billing_started_at is None:
         visit.billing_started_at = opinion.billed_at
-    if opinion.status == "SEE_PATIENT" and opinion.token_no is None:
-        await _token(session, opinion, tenant_timezone)
     await session.flush()
     return invoice, line
 
 
 def patient_declines(opinion: SpecialistOpinion, *, reason: str) -> None:
-    """The patient does not want to be seen: the specialist answers from the reports instead."""
-    if opinion.status != "SEE_PATIENT":
+    """The patient does not want to see the specialist."""
+    if opinion.status != "ANSWERED" or opinion.visit_needed is None:
         raise OpinionError("The specialist has not asked to see this patient")
-    _back_to_reports(opinion)
+    if opinion.visit_declined_reason:
+        raise OpinionError("This is already recorded")
     opinion.visit_declined_reason = reason
 
 
+def _visit_arranged():
+    """The patient has a visit or a booking with the specialist, made after the reply was signed."""
+    later, booked = aliased(Visit), Appointment
+    return or_(
+        exists().where(later.patient_id == SpecialistOpinion.patient_id,
+                       later.doctor_id == SpecialistOpinion.to_doctor_id,
+                       later.created_at > SpecialistOpinion.signed_at, later.status != VisitStatus.CANCELLED.value),
+        exists().where(booked.patient_id == SpecialistOpinion.patient_id,
+                       booked.doctor_id == SpecialistOpinion.to_doctor_id,
+                       booked.created_at > SpecialistOpinion.signed_at,
+                       booked.status.not_in(("cancelled", "no_show"))))
+
+
 async def reception_list(session: AsyncSession, facility_id: uuid.UUID) -> list[dict[str, Any]]:
-    """Fees to bill, refunds due (cancelled after billing, last 24 hours) and patients advised to book a visit with
-    the specialist (visit closed in the last 24 hours)."""
-    since = _now() - timedelta(hours=24)
+    """Report review fees to bill, and patients to send to the specialist: for 24 hours after their doctor closed the
+    case. An urgent one is listed earlier, not ``ready`` yet, so reception can keep the patient close."""
+    to_bill = SpecialistOpinion.billing_status == "UNBILLED"
+    to_see = and_(
+        SpecialistOpinion.visit_needed.is_not(None), SpecialistOpinion.visit_declined_reason.is_(None),
+        or_(Visit.closed_at >= _now() - timedelta(hours=24),
+            and_(Visit.closed_at.is_(None), SpecialistOpinion.visit_needed == "urgent")),
+        not_(_visit_arranged()))
     rows = (await session.execute(
-        select(SpecialistOpinion, Visit.status).join(Visit, Visit.id == SpecialistOpinion.visit_id)
-        .where(Visit.facility_id == facility_id, Visit.status != VisitStatus.CANCELLED.value, or_(
-            and_(SpecialistOpinion.billing_status == "UNBILLED",
-                 SpecialistOpinion.status.in_(("SEE_PATIENT", "ANSWERED"))),
-            and_(SpecialistOpinion.billing_status == "BILLED",
-                 SpecialistOpinion.status.in_(("CANCELLED", "DECLINED")), SpecialistOpinion.closed_at >= since),
-            and_(SpecialistOpinion.advise_visit.is_(True), SpecialistOpinion.status == "ANSWERED",
-                 Visit.closed_at >= since)))
-        .order_by(SpecialistOpinion.created_at).limit(200))).all()
+        select(SpecialistOpinion, Visit.closed_at, Doctor.full_name).join(Visit, Visit.id == SpecialistOpinion.visit_id)
+        .outerjoin(Doctor, Doctor.id == Visit.doctor_id)
+        .where(Visit.facility_id == facility_id, Visit.status != VisitStatus.CANCELLED.value,
+               SpecialistOpinion.status == "ANSWERED", or_(to_bill, to_see))
+        .order_by(SpecialistOpinion.signed_at).limit(200))).all()
+    by_opinion = await names(session, [o for o, *_ in rows])
     items = []
-    by_opinion = await names(session, [o for o, _ in rows])
-    for opinion, visit_status in rows:
-        kinds = []
-        if opinion.billing_status == "UNBILLED":
-            kinds.append("to_bill")
-        if opinion.billing_status == "BILLED" and opinion.status in ("CANCELLED", "DECLINED"):
-            kinds.append("refund_due")
-        if opinion.advise_visit and opinion.status == "ANSWERED" and visit_status == VisitStatus.CLOSED.value:
-            kinds.append("advised_visit")
+    for opinion, closed_at, main_doctor in rows:   # one row is one kind: a reply that needs a visit has no fee
         n = by_opinion[opinion.id]
-        items += [{"id": opinion.id, "visit_id": opinion.visit_id, "kind": kind, "patient_name": n["patient_name"],
-                   "uhid": n["uhid"], "doctor_name": n["to_doctor_name"], "department_name": n["to_department_name"],
-                   "urgency": opinion.urgency, "status": opinion.status, "fee": opinion.fee,
-                   "token_no": opinion.token_no} for kind in kinds]
-    return items
+        items.append({
+            "id": opinion.id, "visit_id": opinion.visit_id, "patient_id": opinion.patient_id,
+            "kind": "see_specialist" if opinion.visit_needed else "to_bill", "patient_name": n["patient_name"],
+            "uhid": n["uhid"], "doctor_id": opinion.to_doctor_id, "doctor_name": n["to_doctor_name"],
+            "department_id": n["to_department_id"], "department_name": n["to_department_name"],
+            "main_doctor_name": main_doctor, "visit_needed": opinion.visit_needed, "ready": closed_at is not None,
+            "fee": opinion.fee})
+    return sorted(items, key=lambda i: i["visit_needed"] != "urgent")
 
 
 # ── reading ──────────────────────────────────────────────────────────────────
@@ -400,6 +351,7 @@ async def names(session: AsyncSession, opinions: Iterable[SpecialistOpinion]) ->
             "uhid": patient.uhid if patient else None,
             "from_doctor_name": doctors[o.from_doctor_id].full_name if o.from_doctor_id in doctors else None,
             "to_doctor_name": to.full_name if to else None,
+            "to_department_id": department.id if department else None,
             "to_department_name": department.name if department else None}
     return out
 
@@ -407,6 +359,8 @@ async def names(session: AsyncSession, opinions: Iterable[SpecialistOpinion]) ->
 async def present(session: AsyncSession, opinions: Iterable[SpecialistOpinion], schema) -> list:
     opinions = list(opinions)
     joined = await names(session, opinions)
+    for n in joined.values():
+        n.pop("to_department_id")   # the item keeps what was asked: a doctor, or a department
     return [schema.model_validate(o).model_copy(update=joined[o.id]) for o in opinions]
 
 

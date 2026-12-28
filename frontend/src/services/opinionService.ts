@@ -1,7 +1,7 @@
 /** A-64: specialist opinions. The visit's doctor asks and keeps the patient; the specialist signs an opinion. */
 import apiClient from './apiClient'
 
-export type OpinionStatus = 'REQUESTED' | 'SEE_PATIENT' | 'ANSWERED' | 'DECLINED' | 'CANCELLED'
+export type OpinionStatus = 'REQUESTED' | 'ANSWERED' | 'DECLINED' | 'CANCELLED'
 
 export interface OpinionItem {
   id: string
@@ -12,8 +12,8 @@ export interface OpinionItem {
   question: string
   to_doctor_id?: string | null
   created_at: string
-  called_in_at?: string | null
-  token_no?: number | null
+  /** The specialist wants to see the patient, on a new visit. */
+  visit_needed?: 'routine' | 'urgent' | null
   visit_declined_reason?: string | null
   signed_at?: string | null
   read_at?: string | null
@@ -38,14 +38,13 @@ export interface OpinionText {
   findings: string
   advice: string
   suggested_medicines: string
-  advise_visit: boolean
+  visit_needed: 'routine' | 'urgent' | null
 }
 
 export interface Opinion extends OpinionItem {
   findings?: string | null
   advice?: string | null
   suggested_medicines?: string | null
-  advise_visit: boolean
   signed_name?: string | null
   signed_registration?: string | null
   files: OpinionFile[]
@@ -82,20 +81,23 @@ export interface OpinionCase {
 export interface OpinionDeskItem {
   id: string
   visit_id: string
-  kind: 'to_bill' | 'advised_visit' | 'refund_due'
+  kind: 'to_bill' | 'see_specialist'
+  patient_id: string
   patient_name?: string | null
   uhid?: string | null
+  doctor_id?: string | null
   doctor_name?: string | null
+  department_id?: string | null
   department_name?: string | null
-  urgency: 'routine' | 'urgent'
-  status: OpinionStatus
+  main_doctor_name?: string | null
+  visit_needed?: 'routine' | 'urgent' | null
+  /** False until the main doctor has closed the case. */
+  ready: boolean
   fee: string | number
-  token_no?: number | null
 }
 
 export interface OpinionFees {
   review_fee: string | number
-  visit_fee: string | number | null
 }
 
 const act = (id: string, action: string, body?: unknown) =>
@@ -121,9 +123,6 @@ export const opinionService = {
   // the specialist
   incoming: () => apiClient.get<OpinionItem[]>('/opinions/incoming').then(r => r.data),
   case: (id: string) => apiClient.get<OpinionCase>(`/opinions/${id}/case`).then(r => r.data),
-  seePatient: (id: string) => act(id, 'see-patient'),
-  reportsOnly: (id: string) => act(id, 'reports-only'),
-  callIn: (id: string) => act(id, 'call-in'),
   saveDraft: (id: string, text: OpinionText) => apiClient.put<Opinion>(`/opinions/${id}/draft`, text).then(r => r.data),
   sign: (id: string, text: OpinionText) => act(id, 'sign', text),
   decline: (id: string, reason: string) => act(id, 'decline', { reason }),
@@ -146,9 +145,9 @@ export const opinionService = {
 
   // reception
   reception: () => apiClient.get<OpinionDeskItem[]>('/opinions/reception').then(r => r.data),
-  bill: (id: string) => apiClient.post<OpinionDeskItem>(`/opinions/${id}/bill`).then(r => r.data),
+  bill: (id: string) => apiClient.post<void>(`/opinions/${id}/bill`).then(r => r.data),
   patientDeclines: (id: string, reason: string) =>
-    apiClient.post<OpinionDeskItem>(`/opinions/${id}/patient-declines`, { reason }).then(r => r.data),
+    apiClient.post<void>(`/opinions/${id}/patient-declines`, { reason }).then(r => r.data),
 
   // hospital admin
   fees: () => apiClient.get<OpinionFees>('/opinions/settings').then(r => r.data),

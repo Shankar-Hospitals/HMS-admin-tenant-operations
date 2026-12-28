@@ -14,8 +14,8 @@ import { useAuthStore } from '@/features/auth/authStore'
 vi.mock('@/hooks/useWebSocket', () => ({ useWebSocket: vi.fn() }))
 vi.mock('@/services/clinicalService', () => ({ doctorService: { list: vi.fn() }, departmentService: { list: vi.fn() } }))
 vi.mock('@/services/opinionService', () => ({
-  opinionService: Object.fromEntries(['request', 'attach', 'forVisit', 'mine', 'cancel', 'markRead', 'incoming', 'case', 'seePatient',
-    'reportsOnly', 'callIn', 'saveDraft', 'sign', 'decline', 'openFile', 'labReportUrl', 'reception', 'bill', 'patientDeclines', 'fees', 'setFees']
+  opinionService: Object.fromEntries(['request', 'attach', 'forVisit', 'mine', 'cancel', 'markRead', 'incoming', 'case',
+    'saveDraft', 'sign', 'decline', 'openFile', 'labReportUrl', 'reception', 'bill', 'patientDeclines', 'fees', 'setFees']
     .map(name => [name, vi.fn()])),
 }))
 const svc = vi.mocked(opinionService)
@@ -23,7 +23,7 @@ const svc = vi.mocked(opinionService)
 const opinion: Opinion = {
   id: 'o1', visit_id: 'v1', patient_id: 'p1', status: 'REQUESTED', urgency: 'routine', question: 'Is this ischaemic?', to_doctor_id: 'd2',
   created_at: '2026-12-28T08:00:00Z', fee: '0.00', billing_status: 'NONE', patient_name: 'Test Patient', uhid: 'UH-1',
-  from_doctor_name: 'Gp', to_doctor_name: 'Heart', to_department_name: 'Cardiology', advise_visit: false, files: [],
+  from_doctor_name: 'Gp', to_doctor_name: 'Heart', to_department_name: 'Cardiology', files: [],
 }
 const visitCase = (o: Partial<Opinion> = {}): OpinionCase => ({
   opinion: { ...opinion, ...o }, patient: { name: 'Test Patient', uhid: 'UH-1', gender: 'female', age: 56 },
@@ -150,23 +150,20 @@ describe('OpinionRequestsPage (the specialist)', () => {
     expect(svc.sign).not.toHaveBeenCalled()
     fireEvent.click(screen.getByRole('button', { name: 'Sign and send' }))
     expect(await screen.findByText('Your opinion was sent to Dr. Gp.')).toBeTruthy()
-    expect(svc.sign).toHaveBeenCalledWith('o1', { findings: 'No acute changes', advice: '', suggested_medicines: '', advise_visit: false })
+    expect(svc.sign).toHaveBeenCalledWith('o1', { findings: 'No acute changes', advice: '', suggested_medicines: '', visit_needed: null })
   })
 
-  it('waits for the token before calling the patient in, and for that before signing', async () => {
-    await openCase({ status: 'SEE_PATIENT', billing_status: 'UNBILLED' })
-    expect(screen.getByText(/go to reception/)).toBeTruthy()
-    expect(screen.queryByRole('button', { name: 'Call patient in' })).toBeNull()
-    fireEvent.change(screen.getByLabelText(/Findings/), { target: { value: 'Seen' } })
-    expect((screen.getByRole('button', { name: 'Sign opinion' }) as HTMLButtonElement).disabled).toBe(true)
-  })
-
-  it('calls in a patient who has a token', async () => {
-    svc.callIn.mockResolvedValue(opinion)
-    await openCase({ status: 'SEE_PATIENT', billing_status: 'BILLED', token_no: 7 })
-    fireEvent.click(screen.getByRole('button', { name: 'Call patient in' }))
-    await waitFor(() => expect(svc.callIn).toHaveBeenCalledWith('o1'))
-    expect(screen.queryByText('Answer from the reports instead')).toBeNull()   // already paid for
+  it('can ask to see the patient without writing findings', async () => {
+    svc.sign.mockResolvedValue(opinion)
+    await openCase()
+    const sign = screen.getByRole('button', { name: 'Sign opinion' }) as HTMLButtonElement
+    expect(sign.disabled).toBe(true)
+    fireEvent.click(screen.getByLabelText('I need to see this patient'))
+    fireEvent.change(screen.getByLabelText('How soon'), { target: { value: 'urgent' } })
+    expect(screen.getByText(/Dr. Gp closes this case first/)).toBeTruthy()
+    fireEvent.click(sign)
+    fireEvent.click(screen.getByRole('button', { name: 'Sign and send' }))
+    await waitFor(() => expect(svc.sign).toHaveBeenCalledWith('o1', { findings: '', advice: '', suggested_medicines: '', visit_needed: 'urgent' }))
   })
 
   it('saves the typed text before another request or page opens, and stays when that fails', async () => {
@@ -185,35 +182,51 @@ describe('OpinionRequestsPage (the specialist)', () => {
 })
 
 describe('OpinionDesk (reception)', () => {
-  const item: OpinionDeskItem = { id: 'o1', visit_id: 'v1', kind: 'to_bill', patient_name: 'Test Patient', uhid: 'UH-1', doctor_name: 'Heart',
-    department_name: 'Cardiology', urgency: 'routine', status: 'SEE_PATIENT', fee: '600.00', token_no: null }
+  const item: OpinionDeskItem = { id: 'o1', visit_id: 'v1', patient_id: 'p1', kind: 'see_specialist', patient_name: 'Test Patient', uhid: 'UH-1',
+    doctor_id: 'd2', doctor_name: 'Heart', department_id: 'dep1', department_name: 'Cardiology', main_doctor_name: 'Gp', visit_needed: 'routine', ready: true, fee: '0.00' }
+  const desk = (...items: OpinionDeskItem[]) => {
+    useAuthStore.setState({ user: { role: 'receptionist' } } as never)
+    svc.reception.mockResolvedValue(items)
+    return wrap(<OpinionDesk />)
+  }
 
-  it('adds the fee and shows the token to give the patient', async () => {
-    svc.reception.mockResolvedValueOnce([item]).mockResolvedValue([])
-    svc.bill.mockResolvedValue({ ...item, token_no: 7 })
-    wrap(<OpinionDesk />)
-    fireEvent.click(await screen.findByRole('button', { name: 'Add to bill and give token' }))
-    expect(await screen.findByText(/₹600.00 was added to Test Patient's bill. Token 7 for Dr. Heart/)).toBeTruthy()
+  it('opens the token form filled in, with urgent priority for an urgent patient', async () => {
+    const router = desk({ ...item, visit_needed: 'urgent' })
+    fireEvent.click(await screen.findByRole('button', { name: 'Give urgent token' }))
+    await waitFor(() => expect(router.state.location.pathname).toBe('/queue'))
+    expect(router.state.location.state).toEqual({ newVisit: { patient_id: 'p1', doctor_id: 'd2', department_id: 'dep1', priority: 'urgent', reason: 'Dr. Heart asked to see the patient urgently' } })
   })
 
-  it('records a patient who declines, and points an advised patient to a new visit', async () => {
-    svc.reception.mockResolvedValue([item, { ...item, id: 'o2', kind: 'advised_visit', status: 'ANSWERED' }])
-    svc.patientDeclines.mockResolvedValue(item)
-    wrap(<OpinionDesk />)
-    expect(await screen.findByText(/issue a walk-in token or book an appointment/)).toBeTruthy()
-    fireEvent.click(screen.getByRole('button', { name: 'Patient declines' }))
+  it('books a later appointment for the same doctor', async () => {
+    const router = desk(item)
+    fireEvent.click(await screen.findByRole('button', { name: 'Book appointment' }))
+    await waitFor(() => expect(router.state.location.pathname).toBe('/appointments'))
+    expect(router.state.location.state.newVisit).toMatchObject({ patient_id: 'p1', doctor_id: 'd2', priority: 'normal' })
+  })
+
+  it('waits until the main doctor has closed the case', async () => {
+    desk({ ...item, visit_needed: 'urgent', ready: false })
+    expect(await screen.findByText('Waiting for Dr. Gp to close the case')).toBeTruthy()
+    expect(screen.queryByRole('button')).toBeNull()
+  })
+
+  it('records a patient who declines, and bills a report review', async () => {
+    desk(item, { ...item, id: 'o2', kind: 'to_bill', visit_needed: null, fee: '150.00' })
+    fireEvent.click(await screen.findByRole('button', { name: 'Patient declines' }))
     fireEvent.change(screen.getByLabelText('Reason: Patient declines'), { target: { value: 'Cost' } })
     fireEvent.click(screen.getByRole('button', { name: 'Confirm decline' }))
     await waitFor(() => expect(svc.patientDeclines).toHaveBeenCalledWith('o1', 'Cost'))
+    expect(screen.getByText(/Reports reviewed by Dr. Heart · ₹150.00/)).toBeTruthy()
+    fireEvent.click(screen.getByRole('button', { name: 'Add to bill' }))
+    await waitFor(() => expect(svc.bill).toHaveBeenCalledWith('o2'))
   })
 })
 
-it('OpinionFeesCard: an empty box means the specialist’s own fee', async () => {
-  svc.fees.mockResolvedValue({ review_fee: '0.00', visit_fee: '500.00' })
-  svc.setFees.mockResolvedValue({ review_fee: '100.00', visit_fee: null })
+it('OpinionFeesCard saves the report review fee', async () => {
+  svc.fees.mockResolvedValue({ review_fee: '0.00' })
+  svc.setFees.mockResolvedValue({ review_fee: '100.00' })
   wrap(<OpinionFeesCard />)
   fireEvent.change(await screen.findByLabelText(/Reports only/), { target: { value: '100' } })
-  fireEvent.change(screen.getByLabelText(/sees the patient/), { target: { value: '' } })
-  fireEvent.click(screen.getByRole('button', { name: 'Save fees' }))
-  await waitFor(() => expect(svc.setFees).toHaveBeenCalledWith({ review_fee: '100', visit_fee: null }))
+  fireEvent.click(screen.getByRole('button', { name: 'Save fee' }))
+  await waitFor(() => expect(svc.setFees).toHaveBeenCalledWith({ review_fee: '100' }))
 })

@@ -33,11 +33,16 @@ class OpinionDraft(BaseModel):
     findings: Optional[Text4k] = None
     advice: Optional[Text4k] = None
     suggested_medicines: Optional[Text4k] = None
-    advise_visit: bool = False
+    # the specialist wants to see the patient, on a new visit
+    visit_needed: Optional[Literal["routine", "urgent"]] = None
 
 
 class OpinionSign(OpinionDraft):
-    findings: Annotated[str, StringConstraints(strip_whitespace=True, min_length=3, max_length=4000)]
+    @model_validator(mode="after")
+    def _answers(self):
+        if self.visit_needed is None and len(self.findings or "") < 3:
+            raise ValueError("Write your findings, or say that you need to see the patient")
+        return self
 
 
 class OpinionFileRead(BaseModel):
@@ -61,9 +66,7 @@ class OpinionListItem(BaseModel):
     to_doctor_id: Optional[uuid.UUID] = None
     to_department_id: Optional[uuid.UUID] = None
     created_at: datetime
-    see_patient_at: Optional[datetime] = None
-    called_in_at: Optional[datetime] = None
-    token_no: Optional[int] = None
+    visit_needed: Optional[str] = None
     visit_declined_reason: Optional[str] = None
     signed_at: Optional[datetime] = None
     read_at: Optional[datetime] = None
@@ -82,7 +85,6 @@ class OpinionRead(OpinionListItem):
     findings: Optional[str] = None
     advice: Optional[str] = None
     suggested_medicines: Optional[str] = None
-    advise_visit: bool = False
     signed_name: Optional[str] = None
     signed_registration: Optional[str] = None
     files: List[OpinionFileRead] = []
@@ -103,18 +105,19 @@ class OpinionReceptionItem(BaseModel):
     """For the front desk: who goes where and what to charge. No clinical text."""
     id: uuid.UUID
     visit_id: uuid.UUID
-    kind: Literal["to_bill", "advised_visit", "refund_due"]
+    kind: Literal["to_bill", "see_specialist"]
+    patient_id: uuid.UUID
+    doctor_id: Optional[uuid.UUID] = None
+    department_id: Optional[uuid.UUID] = None
+    main_doctor_name: Optional[str] = None
     patient_name: Optional[str] = None
     uhid: Optional[str] = None
     doctor_name: Optional[str] = None
     department_name: Optional[str] = None
-    urgency: str
-    status: str
+    visit_needed: Optional[str] = None
+    ready: bool   # False: the visit's doctor has not closed the case yet
     fee: Decimal
-    token_no: Optional[int] = None
 
 
 class OpinionFees(BaseModel):
     review_fee: Decimal = Field(Decimal("0"), ge=0, le=100000, decimal_places=2)
-    # None: the specialist's own consultation fee
-    visit_fee: Optional[Decimal] = Field(None, ge=0, le=100000, decimal_places=2)

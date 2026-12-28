@@ -7,7 +7,7 @@
  *   Right: slot availability grid for selected doctor
  */
 import { useState, useCallback, useEffect } from 'react'
-import { useNavigate } from 'react-router-dom'
+import { useLocation, useNavigate } from 'react-router-dom'
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
 import { useViewOnly } from '@/hooks/useViewOnly'
 import { ViewOnlyBanner } from '@/components/shared/ViewOnlyBanner'
@@ -23,6 +23,7 @@ import { RegisterPatientModal } from '@/components/shared/RegisterPatientModal'
 import type { Appointment, AppointmentSlot, Doctor, Patient, Department } from '@/types/common'
 import { useAuthStore } from '@/features/auth/authStore'
 import { canMarkNoShow, canUndoNoShow } from './appointmentActions'
+import type { NewVisit, NewVisitState } from '@/features/queue/newVisit'
 
 // ── Helpers ───────────────────────────────────────────────────────────────────
 
@@ -115,6 +116,7 @@ function CheckInConfirmModal({
     mutationFn: (invoiceId: string) => billingService.admitPatient(invoiceId),
     onSuccess: () => {
       qc.invalidateQueries({ queryKey: ['appointments'] })
+      qc.invalidateQueries({ queryKey: ['opinions'] })
       qc.invalidateQueries({ queryKey: ['queue'] })
       onClose()
       navigate('/queue?tab=consultation')
@@ -358,9 +360,12 @@ function BookModal({
   selectedDate,
   doctors,
   departments,
+  prefill,
 }: {
   onClose: () => void
   selectedDate: string
+  /** A-64: a patient sent to the specialist */
+  prefill?: NewVisit | null
   doctors: Doctor[]
   departments: Department[]
 }) {
@@ -495,6 +500,16 @@ function BookModal({
     setPatientResults([])
     setNoResults(false)
   }
+
+  useEffect(() => {
+    if (prefill) patientService.get(prefill.patient_id).then(selectPatient, () => undefined)
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [prefill])
+  // The list can only show the doctor once it has loaded.
+  const prefillDoctorId = doctors.some(d => d.id === prefill?.doctor_id) ? prefill?.doctor_id : undefined
+  useEffect(() => {
+    if (prefillDoctorId) setValue('doctor_id', prefillDoctorId)
+  }, [prefillDoctorId, setValue])
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40">
@@ -830,6 +845,17 @@ export default function AppointmentsPage() {
   const [selectedDate, setSelectedDate] = useState<string>(format(new Date(), 'yyyy-MM-dd'))
   const [filterDoctorId, setFilterDoctorId] = useState<string>('')
   const [showBook, setShowBook] = useState(false)
+  const [prefill, setPrefill] = useState<NewVisit | null>(null)
+  const location = useLocation()
+  const navigate = useNavigate()
+  useEffect(() => {
+    const visit = (location.state as NewVisitState | null)?.newVisit
+    if (!visit || viewOnly) return
+    navigate(location.pathname, { replace: true, state: null })
+    setPrefill(visit)
+    setShowBook(true)
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [location.key])
   const [rescheduleAppt, setRescheduleAppt] = useState<Appointment | null>(null)
   const [checkInAppt, setCheckInAppt] = useState<Appointment | null>(null)
 
@@ -1083,7 +1109,8 @@ export default function AppointmentsPage() {
 
       {showBook && (
         <BookModal
-          onClose={() => setShowBook(false)}
+          onClose={() => { setShowBook(false); setPrefill(null) }}
+          prefill={prefill}
           selectedDate={selectedDate}
           doctors={doctors}
           departments={departments}

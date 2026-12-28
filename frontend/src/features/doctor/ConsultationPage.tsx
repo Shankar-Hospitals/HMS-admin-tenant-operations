@@ -39,6 +39,8 @@ function PriorityBadge({ priority }: { priority?: string }) {
   if (!priority || priority === 'normal') return null
   if (priority === 'emergency')
     return <span className="text-xs bg-red-100 text-red-700 px-2 py-0.5 rounded-full font-semibold border border-red-200">🚨 Emergency</span>
+  if (priority === 'urgent')
+    return <span className="text-xs bg-orange-100 text-orange-800 px-2 py-0.5 rounded-full font-semibold border border-orange-200">Urgent</span>
   if (priority === 'senior_citizen')
     return <span className="text-xs bg-amber-100 text-amber-700 px-2 py-0.5 rounded-full font-semibold border border-amber-200">👴 Senior</span>
   return null

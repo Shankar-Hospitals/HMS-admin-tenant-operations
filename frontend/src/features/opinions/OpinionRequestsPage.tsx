@@ -1,9 +1,9 @@
-/** A-64: the specialist's page. Read the visit, optionally see the patient, and sign an opinion. */
+/** A-64: the specialist's page. Read the visit and sign an opinion, or ask to see the patient on a new visit. */
 import { useEffect, useRef, useState } from 'react'
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import { useMutation, useQuery } from '@tanstack/react-query'
 import { useWebSocket } from '@/hooks/useWebSocket'
 import { useLeaveGuard } from '@/lib/leaveGuard'
-import { opinionService, type OpinionCase, type OpinionItem, type OpinionText } from '@/services/opinionService'
+import { opinionService, type OpinionCase, type OpinionText } from '@/services/opinionService'
 import { errorText, useRefreshOpinions } from './opinionHelpers'
 import { ReasonAction, UrgentBadge } from './shared'
 
@@ -11,14 +11,7 @@ const VITALS: [string, string, string][] = [
   ['pulse', 'Pulse', '/min'], ['spo2', 'SpO₂', '%'], ['temperature', 'Temp', '°C'], ['respiratory_rate', 'Resp. rate', '/min'],
   ['blood_glucose', 'Glucose', 'mg/dL'], ['pain_score', 'Pain', '/10'], ['weight', 'Weight', 'kg'], ['height', 'Height', 'cm'], ['bmi', 'BMI', 'kg/m²'],
 ]
-const EMPTY: OpinionText = { findings: '', advice: '', suggested_medicines: '', advise_visit: false }
-
-function myStatus(o: OpinionItem) {
-  if (o.status === 'ANSWERED') return 'Answered'
-  if (o.status !== 'SEE_PATIENT') return 'To answer'
-  if (o.called_in_at) return 'Patient called in'
-  return o.token_no ? `Patient waiting, token ${o.token_no}` : 'Patient at reception'
-}
+const EMPTY: OpinionText = { findings: '', advice: '', suggested_medicines: '', visit_needed: null }
 
 function Line({ label, value }: { label: string; value?: string | null }) {
   return value ? <p className="whitespace-pre-wrap"><span className="font-semibold">{label}:</span> {value}</p> : null
@@ -87,7 +80,7 @@ function CaseDetails({ data }: { data: OpinionCase }) {
 }
 
 const asText = (o: OpinionCase['opinion']): OpinionText => ({
-  findings: o.findings ?? '', advice: o.advice ?? '', suggested_medicines: o.suggested_medicines ?? '', advise_visit: o.advise_visit,
+  findings: o.findings ?? '', advice: o.advice ?? '', suggested_medicines: o.suggested_medicines ?? '', visit_needed: o.visit_needed ?? null,
 })
 
 /** `guard.current` saves the typed opinion before another request opens; it answers false when that failed. */
@@ -95,7 +88,6 @@ function OpinionEditor({ data, guard, onDone }: {
   data: OpinionCase; guard: React.MutableRefObject<() => Promise<boolean>>; onDone: (message: string) => void
 }) {
   const { opinion } = data
-  const qc = useQueryClient()
   const refresh = useRefreshOpinions()
   const [text, setText] = useState<OpinionText>(() => ({ ...EMPTY, ...asText(opinion) }))
   const saved = useRef(JSON.stringify(text))
@@ -113,11 +105,6 @@ function OpinionEditor({ data, guard, onDone }: {
     onError: () => setConfirming(false),
   })
   const decline = useMutation({ mutationFn: (reason: string) => opinionService.decline(opinion.id, reason), onSuccess: () => finish('The request was declined. The doctor can ask someone else.') })
-  const act = useMutation({
-    mutationFn: (action: 'seePatient' | 'reportsOnly' | 'callIn') => opinionService[action](opinion.id),
-    onSettled: () => { refresh(); qc.invalidateQueries({ queryKey: ['opinions', 'case', opinion.id] }) },
-  })
-
   const hasUnsaved = () => JSON.stringify(text) !== saved.current
   const save = async () => {
     if (!hasUnsaved()) return true
@@ -127,35 +114,13 @@ function OpinionEditor({ data, guard, onDone }: {
   useLeaveGuard({ hasUnsaved, save })
   useEffect(() => { guard.current = save; return () => { guard.current = async () => true } })
 
-  const seeing = opinion.status === 'SEE_PATIENT'
-  const mustCallIn = seeing && !opinion.called_in_at
-  const error = sign.error ?? decline.error ?? act.error ?? draft.error
-  const busy = sign.isPending || decline.isPending || act.isPending
+  const error = sign.error ?? decline.error ?? draft.error
+  const busy = sign.isPending || decline.isPending
   const area = 'w-full rounded-lg border border-gray-300 px-3 py-2 text-sm'
   return (
     <section aria-label="Your opinion" className="space-y-3 rounded-xl border border-gray-200 bg-white p-4 text-sm">
       <h3 className="font-semibold text-gray-700">Your opinion</h3>
-      <div className="flex flex-wrap items-center gap-3 rounded-lg bg-gray-50 p-3">
-        {!seeing && !opinion.visit_declined_reason && (
-          <>
-            <span>You can answer from the reports, or see the patient first.</span>
-            <button type="button" disabled={busy} onClick={() => act.mutate('seePatient')} className="rounded-lg border border-primary px-3 py-1.5 font-medium text-primary disabled:opacity-50">See the patient</button>
-          </>
-        )}
-        {opinion.visit_declined_reason && <span>The patient did not want to be seen ({opinion.visit_declined_reason}). Please answer from the reports.</span>}
-        {mustCallIn && !opinion.token_no && <span>The patient is asked to go to reception for the fee and a token.</span>}
-        {mustCallIn && opinion.token_no && (
-          <>
-            <span className="font-semibold">Token {opinion.token_no}</span>
-            <button type="button" disabled={busy} onClick={() => act.mutate('callIn')} className="rounded-lg bg-primary px-3 py-1.5 font-medium text-white disabled:opacity-50">Call patient in</button>
-          </>
-        )}
-        {mustCallIn && opinion.billing_status !== 'BILLED' && (
-          <button type="button" disabled={busy} onClick={() => act.mutate('reportsOnly')} className="text-xs underline">Answer from the reports instead</button>
-        )}
-        {seeing && opinion.called_in_at && <span>The patient was called in.</span>}
-      </div>
-      <label className="block font-medium text-gray-700">Findings *
+      <label className="block font-medium text-gray-700">Findings{text.visit_needed ? '' : ' *'}
         <textarea rows={4} maxLength={4000} value={text.findings} onChange={e => set('findings', e.target.value)} className={area} />
       </label>
       <label className="block font-medium text-gray-700">Advice
@@ -165,9 +130,21 @@ function OpinionEditor({ data, guard, onDone }: {
         <textarea rows={2} maxLength={4000} value={text.suggested_medicines} onChange={e => set('suggested_medicines', e.target.value)} className={area} />
         <span className="text-xs font-normal text-gray-500">Dr. {opinion.from_doctor_name} decides and writes the prescription.</span>
       </label>
-      <label className="flex items-center gap-2"><input type="checkbox" checked={text.advise_visit} onChange={e => set('advise_visit', e.target.checked)} />
-        Advise the patient to book a visit with me for further care
-      </label>
+      <fieldset className="space-y-2 rounded-lg bg-gray-50 p-3">
+        <label className="flex items-center gap-2 font-medium text-gray-700">
+          <input type="checkbox" checked={!!text.visit_needed} onChange={e => set('visit_needed', e.target.checked ? 'routine' : null)} />
+          I need to see this patient
+        </label>
+        {text.visit_needed && (
+          <>
+            <select aria-label="How soon" value={text.visit_needed} onChange={e => set('visit_needed', e.target.value as 'routine' | 'urgent')} className="rounded border border-gray-300 bg-white px-2 py-1">
+              <option value="routine">Walk-in or appointment</option>
+              <option value="urgent">Urgent, today</option>
+            </select>
+            <p className="text-xs text-gray-500">Dr. {opinion.from_doctor_name} closes this case first. Reception then arranges the visit with you.</p>
+          </>
+        )}
+      </fieldset>
       {error && <p role="alert" className="text-red-700">{errorText(error, 'That did not work. Your text is still here; try again.')}</p>}
       {confirming ? (
         <div className="flex flex-wrap items-center gap-3 rounded-lg border border-amber-300 bg-amber-50 p-3">
@@ -177,7 +154,7 @@ function OpinionEditor({ data, guard, onDone }: {
         </div>
       ) : (
         <div className="flex flex-wrap items-center gap-3">
-          <button type="button" disabled={busy || mustCallIn || text.findings.trim().length < 3} onClick={() => setConfirming(true)} className="rounded-lg bg-primary px-4 py-2 font-medium text-white disabled:opacity-50">Sign opinion</button>
+          <button type="button" disabled={busy || (!text.visit_needed && text.findings.trim().length < 3)} onClick={() => setConfirming(true)} className="rounded-lg bg-primary px-4 py-2 font-medium text-white disabled:opacity-50">Sign opinion</button>
           <button type="button" disabled={busy || draft.isPending} onClick={() => draft.mutate(text)} className="rounded-lg border border-gray-300 px-4 py-2 disabled:opacity-50">Save draft</button>
           {draft.isSuccess && !hasUnsaved() && <span role="status" className="text-xs text-emerald-700">Draft saved</span>}
           <span className="ml-auto"><ReasonAction label="I cannot answer this" confirm="Decline" pending={busy} onSubmit={r => decline.mutate(r)} /></span>
@@ -220,7 +197,7 @@ export default function OpinionRequestsPage() {
                     className={`block w-full px-4 py-3 text-left text-sm hover:bg-gray-50 ${selected === o.id ? 'bg-blue-50' : ''}`}>
                     <span className="flex flex-wrap items-center gap-2"><span className="font-medium text-gray-900">{o.patient_name}</span><UrgentBadge urgency={o.urgency} /></span>
                     <span className="block text-xs text-gray-600">From Dr. {o.from_doctor_name}{o.to_doctor_id ? '' : ' · to your department'}</span>
-                    <span className="block text-xs text-gray-600">{myStatus(o)}</span>
+                    <span className="block text-xs text-gray-600">{o.status !== 'ANSWERED' ? 'To answer' : o.visit_needed ? 'You asked to see the patient' : 'Answered'}</span>
                   </button>
                 </li>
               ))}
@@ -247,6 +224,8 @@ export default function OpinionRequestsPage() {
               {data.opinion.status === 'ANSWERED' ? (
                 <section aria-label="Your opinion" className="space-y-1 rounded-xl border border-gray-200 bg-white p-4 text-sm">
                   <h3 className="font-semibold text-gray-700">Your signed opinion</h3>
+                  {data.opinion.visit_needed && <p className="font-semibold">You asked to see the patient{data.opinion.visit_needed === 'urgent' ? ' urgently' : ''}.</p>}
+                  {data.opinion.visit_declined_reason && <p>The patient did not want this: {data.opinion.visit_declined_reason}</p>}
                   <Line label="Findings" value={data.opinion.findings} />
                   <Line label="Advice" value={data.opinion.advice} />
                   <Line label="Suggested medicines" value={data.opinion.suggested_medicines} />

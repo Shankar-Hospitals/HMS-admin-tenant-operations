@@ -17,10 +17,9 @@ export function useRefreshOpinions() {
 export function statusText(o: OpinionItem) {
   switch (o.status) {
     case 'REQUESTED': return o.to_doctor_id ? 'Waiting for the opinion' : 'Waiting for a doctor to take it'
-    case 'SEE_PATIENT':
-      if (o.called_in_at) return 'Patient is with the specialist'
-      return o.token_no ? `Wants to see the patient, token ${o.token_no}` : 'Wants to see the patient: send them to reception'
-    case 'ANSWERED': return o.read_at ? 'Opinion received' : 'New opinion'
+    case 'ANSWERED':
+      if (o.visit_needed) return o.visit_needed === 'urgent' ? 'Needs to see the patient urgently' : 'Needs to see the patient'
+      return o.read_at ? 'Opinion received' : 'New opinion'
     case 'DECLINED': return 'Declined'
     case 'CANCELLED': return 'Cancelled'
   }

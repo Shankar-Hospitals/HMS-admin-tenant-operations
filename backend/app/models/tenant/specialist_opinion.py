@@ -1,10 +1,10 @@
 """A-64: specialist opinions — the visit's doctor asks another doctor a question and keeps the patient."""
 import uuid
-from datetime import date, datetime
+from datetime import datetime
 from decimal import Decimal
 from typing import Optional
 
-from sqlalchemy import Boolean, CheckConstraint, Date, DateTime, ForeignKey, Integer, Numeric, String, Text
+from sqlalchemy import CheckConstraint, DateTime, ForeignKey, Integer, Numeric, String, Text
 from sqlalchemy.orm import Mapped, mapped_column
 
 from app.db.base import Base, TimestampMixin
@@ -13,14 +13,16 @@ from app.db.base import Base, TimestampMixin
 class SpecialistOpinion(Base, TimestampMixin):
     __tablename__ = "specialist_opinions"
     __table_args__ = (
-        CheckConstraint("status IN ('REQUESTED', 'SEE_PATIENT', 'ANSWERED', 'DECLINED', 'CANCELLED')",
+        CheckConstraint("status IN ('REQUESTED', 'ANSWERED', 'DECLINED', 'CANCELLED')",
                         name="ck_specialist_opinions_status"),
         CheckConstraint("urgency IN ('routine', 'urgent')", name="ck_specialist_opinions_urgency"),
         CheckConstraint("billing_status IN ('NONE', 'UNBILLED', 'BILLED')", name="ck_specialist_opinions_billing"),
         CheckConstraint("to_doctor_id IS NOT NULL OR to_department_id IS NOT NULL",
                         name="ck_specialist_opinions_target"),
         CheckConstraint("fee >= 0", name="ck_specialist_opinions_fee"),
-        CheckConstraint("status <> 'ANSWERED' OR (findings IS NOT NULL AND signed_at IS NOT NULL)",
+        CheckConstraint("visit_needed IN ('routine', 'urgent')", name="ck_specialist_opinions_visit_needed"),
+        CheckConstraint("status <> 'ANSWERED' OR (signed_at IS NOT NULL AND"
+                        " (findings IS NOT NULL OR visit_needed IS NOT NULL))",
                         name="ck_specialist_opinions_signed"),
     )
 
@@ -36,18 +38,13 @@ class SpecialistOpinion(Base, TimestampMixin):
     urgency: Mapped[str] = mapped_column(String(10), nullable=False, default="routine")
     status: Mapped[str] = mapped_column(String(20), nullable=False, default="REQUESTED", index=True)
 
-    # The specialist asked to see the patient
-    see_patient_at: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True))
-    token_no: Mapped[Optional[int]] = mapped_column(Integer)
-    token_date: Mapped[Optional[date]] = mapped_column(Date)
-    called_in_at: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True))
-    visit_declined_reason: Mapped[Optional[str]] = mapped_column(Text)   # the patient did not want to be seen
-
     # The opinion: a draft until signed, never changed afterwards
     findings: Mapped[Optional[str]] = mapped_column(Text)
     advice: Mapped[Optional[str]] = mapped_column(Text)
     suggested_medicines: Mapped[Optional[str]] = mapped_column(Text)
-    advise_visit: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
+    # The specialist wants to see the patient: a new visit with them, arranged at reception once this one is closed
+    visit_needed: Mapped[Optional[str]] = mapped_column(String(10))      # routine | urgent
+    visit_declined_reason: Mapped[Optional[str]] = mapped_column(Text)   # the patient did not want it
     signed_at: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True))
     signed_by: Mapped[Optional[uuid.UUID]] = mapped_column()
     signed_name: Mapped[Optional[str]] = mapped_column(String(255))

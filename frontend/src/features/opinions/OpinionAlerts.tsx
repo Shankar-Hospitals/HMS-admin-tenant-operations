@@ -14,7 +14,7 @@ export default function OpinionAlerts({ onOpenVisit }: { onOpenVisit: (visitId: 
   useWebSocket('visit:update', refresh)
   const toAnswer = incoming.filter(o => o.status !== 'ANSWERED')
   const urgent = toAnswer.filter(o => o.urgency === 'urgent').length
-  const back = mine.filter(o => o.status === 'ANSWERED' || o.status === 'DECLINED' || (o.status === 'SEE_PATIENT' && !o.called_in_at))
+  const back = mine.filter(o => o.status === 'ANSWERED' || o.status === 'DECLINED')
   if (toAnswer.length === 0 && back.length === 0) return null
   return (
     <div className="space-y-2">
@@ -26,7 +26,7 @@ export default function OpinionAlerts({ onOpenVisit }: { onOpenVisit: (visitId: 
       )}
       {back.map(o => (
         <button key={o.id} type="button" onClick={() => onOpenVisit(o.visit_id)}
-          className="block w-full rounded-lg border border-emerald-200 bg-emerald-50 px-4 py-2 text-left text-sm text-emerald-900 hover:bg-emerald-100">
+          className={`block w-full rounded-lg border px-4 py-2 text-left text-sm ${o.visit_needed === 'urgent' ? 'border-red-300 bg-red-50 text-red-800 hover:bg-red-100' : 'border-emerald-200 bg-emerald-50 text-emerald-900 hover:bg-emerald-100'}`}>
           <span className="font-semibold">{o.patient_name}</span> · {askedName(o)}: {statusText(o)}
         </button>
       ))}

@@ -831,20 +831,25 @@ nothing changed; clicking twice never saves twice; a user whose session has ende
 
 ### [x] A-64 Specialist opinion on a visit
 **Scope:** the visit's doctor asks another doctor, or a department, for an opinion and keeps the patient. The specialist
-reads the visit (notes, vitals, allergies, medicines, verified lab results, attached files) and signs an opinion, either
-from the reports or after seeing the patient. The visit's doctor writes the prescription and closes the case. Further
-care by the specialist is a new visit, arranged at reception. Migration 0128 (`specialist_opinions`,
+reads the visit (notes, vitals, allergies, medicines, verified lab results, attached files) and signs a reply: an opinion
+from the reports, or that they need to see the patient (routine or urgent). The visit's doctor writes the prescription and
+closes the case. The specialist then sees the patient on a new visit, arranged at reception. Migration 0128 (`specialist_opinions`,
 `specialist_opinion_files`).
 **Decisions (28 Dec):** this is not a hand-over; a hand-over is only for a doctor on leave or unavailable for a long
-time. A review from reports is free and a seen patient pays the specialist's normal fee; the hospital can change both.
+time. When the specialist wants to see the patient, the main doctor closes the case first. The patient then comes as a
+walk-in or on a future appointment. An urgent patient goes straight into the specialist's queue with urgent priority, and
+the receptionist decides whether the fee is paid before or after. The new visit has the specialist's normal fee. A review
+from reports is free unless the hospital sets a fee.
 **Acceptance criteria:**
 - The specialist cannot change the notes or the prescription. A signed opinion cannot be changed, and an unsigned draft
   is not shown to the visit's doctor.
 - The consultation cannot be completed while an opinion is awaited or unread. The doctor can always cancel the request.
-- Reception adds the fee only if the patient agrees, and the token follows. Urgent patients get the token first.
+- Reception's list opens the token or booking form with the patient and the specialist filled in, once the case is closed.
+  An urgent patient is listed earlier, marked as waiting for the main doctor.
+- Urgent patients come before ordinary ones in the nurse's and the doctor's lists (they were sorted as ordinary before).
 - Two doctors taking one department request, or two receptionists billing one opinion, never both succeed.
 - Open requests follow the visit's current doctor.
-**Out of scope:** the hand-over itself, specialist tokens on the display board, earlier opinions in the History tab.
+**Out of scope:** the hand-over itself, skipping vitals for an urgent patient, earlier opinions in the History tab.
 
 ## Track A — Billing (weeks 3–6)
 

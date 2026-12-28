@@ -409,24 +409,24 @@ asked until one of them takes the request. Every change is audited, without clin
 | GET | `/visit/{visit_id}` | visit's doctor | All requests on a visit. Never includes an unsigned draft. |
 | POST | `/{id}/files` | visit's doctor | Multipart `file`, `label`. PDF, JPEG or PNG, up to 10 MB, 10 files per request. |
 | GET | `/{id}/files/{file_id}` | visit's doctor, specialist | The file. |
-| POST | `/{id}/cancel` | visit's doctor | `{reason}`. If the fee was billed, reception is told a refund is due; nothing is refunded automatically. |
+| POST | `/{id}/cancel` | visit's doctor | `{reason}`. |
 | POST | `/{id}/read` | visit's doctor | Marks a signed opinion as read. |
 | GET | `/incoming` | doctor | Open requests, urgent first, then those answered in the last 7 days. |
 | GET | `/{id}/case` | specialist | The visit, read only: saved notes, vitals, allergies, medicines, verified lab results. No phone number. |
 | GET | `/{id}/lab-reports/{order_id}` | specialist | Link to a verified lab report of this visit. |
-| POST | `/{id}/see-patient`, `/{id}/reports-only` | specialist | Chooses to see the patient, or goes back to the reports. |
-| POST | `/{id}/call-in` | specialist | Calls the patient in, once they have a token. |
 | PUT | `/{id}/draft` | specialist | Saves a draft. |
-| POST | `/{id}/sign` | specialist | Final. The opinion cannot be changed afterwards. |
+| POST | `/{id}/sign` | specialist | Final. `{findings?, advice?, suggested_medicines?, visit_needed?}`; `visit_needed` is `routine` or `urgent` when the specialist needs to see the patient. 422 without findings or `visit_needed`. |
 | POST | `/{id}/decline` | specialist | `{reason}`. |
-| GET | `/reception` | reception, billing | Fees to add, refunds due, and patients advised to book with the specialist (24 hours). |
-| POST | `/{id}/bill` | reception, billing | Adds the fee to the visit bill and gives the token. |
-| POST | `/{id}/patient-declines` | reception, billing | `{reason}`. No charge; the specialist answers from the reports. |
-| GET, PUT | `/settings` | hospital_admin | `{review_fee, visit_fee}`. Default `"0"` and `null`; `null` means the specialist's own consultation fee. |
+| GET | `/reception` | reception, billing | `to_bill`: review fees to add. `see_specialist`: patients to send to the specialist, for 24 hours after the case is closed. Urgent ones are listed earlier with `ready: false`. |
+| POST | `/{id}/bill` | reception, billing | 204. Adds the report review fee to the visit bill. |
+| POST | `/{id}/patient-declines` | reception, billing | 204. `{reason}`. The patient does not want to see the specialist, and leaves the list. |
+| GET, PUT | `/settings` | hospital_admin | `{review_fee}`, default `"0"`. Not charged when the specialist needs to see the patient. |
 
-- The token number comes from the specialist department's daily counter and is kept on the opinion. It is not a queue
-  token, so it is not on the display board.
-- An urgent patient, or one with no fee to pay, gets the token at once. The urgent fee is still added at reception.
+- The specialist sees the patient on a new visit, made with the usual `POST /api/v1/queue` (`priority: urgent` for an
+  urgent patient) or `POST /api/v1/appointments`. It has the specialist's normal fee, paid before or after. The patient
+  leaves reception's list once a visit or appointment with that doctor is made after the reply.
+- `GET /api/v1/visits` sorts by the same priorities as the queue: emergency, urgent, pregnant, disabled, senior citizen,
+  normal. Before, only emergency and senior citizen came ahead of the rest.
 - `POST` complete-consultation returns 409 while an opinion on the visit is awaited or unread.
 - `test_wait.tests` on `GET /api/v1/visits` also lists open opinions, so a patient sent away shows as back when answered.
 

@@ -56,8 +56,7 @@ async def _read(session: AsyncSession, opinion: SpecialistOpinion, *, draft: boo
     [item] = await svc.present(session, [opinion], OpinionRead)
     item.files = [OpinionFileRead.model_validate(f) for f in await svc.files(session, opinion.id)]
     if opinion.status != "ANSWERED" and not draft:
-        item.findings = item.advice = item.suggested_medicines = None
-        item.advise_visit = False
+        item.findings = item.advice = item.suggested_medicines = item.visit_needed = None
     return item
 
 
@@ -115,8 +114,7 @@ async def get_opinion_fees(session: AsyncSession = Depends(get_session),
 async def put_opinion_fees(payload: OpinionFees, session: AsyncSession = Depends(get_session),
                            current_user: dict = Depends(require_role("hospital_admin"))):
     old = await hospital_settings.get_setting(session, hospital_settings.OPINION_FEES)
-    new = {"review_fee": str(payload.review_fee),
-           "visit_fee": None if payload.visit_fee is None else str(payload.visit_fee)}
+    new = {"review_fee": str(payload.review_fee)}
     await hospital_settings.set_setting(session, hospital_settings.OPINION_FEES, new, updated_by=actor_id(current_user))
     record_audit(session, current_user=current_user, action="UPDATE", resource_type="hospital_setting",
                  resource_id=hospital_settings.OPINION_FEES, old_value={"value": old}, new_value={"value": new})
@@ -163,14 +161,14 @@ async def incoming_requests(session: AsyncSession = Depends(get_session),
                             current_user: dict = Depends(require_role(*DOCTOR))):
     """Asked of the caller or their department: open (urgent first), then answered in the last 7 days."""
     me = await _me(session, current_user)
-    return await svc.present(session, await svc.incoming(session, me), OpinionListItem)
+    return await svc.present(session, await svc.incoming(session, me), OpinionListItem)   # the caller's own drafts
 
 
 @router.get("/reception", response_model=List[OpinionReceptionItem])
 async def reception_opinions(session: AsyncSession = Depends(get_session),
                              _: dict = Depends(require_role(*DESK)),
                              facility_id: uuid.UUID = Depends(get_facility_id)):
-    """Fees to bill, refunds due and patients advised to book a visit with the specialist. No clinical text."""
+    """Review fees to bill, and patients to send to the specialist. No clinical text."""
     return await svc.reception_list(session, facility_id)
 
 
@@ -275,32 +273,6 @@ async def opinion_lab_report(opinion_id: uuid.UUID, order_id: uuid.UUID, session
     return {"url": signed_report_url(url)}
 
 
-@router.post("/{opinion_id}/see-patient", response_model=OpinionRead)
-async def see_patient(opinion_id: uuid.UUID, session: AsyncSession = Depends(get_session),
-                      current_user: dict = Depends(require_role(*DOCTOR))):
-    me = await _me(session, current_user)
-    opinion = await _change(session, opinion_id, current_user, "opinion_see_patient",
-                            lambda o, v: svc.see_patient(session, o, v, me, current_user.get("timezone")))
-    return await _read(session, opinion, draft=True)
-
-
-@router.post("/{opinion_id}/reports-only", response_model=OpinionRead)
-async def answer_from_reports(opinion_id: uuid.UUID, session: AsyncSession = Depends(get_session),
-                              current_user: dict = Depends(require_role(*DOCTOR))):
-    me = await _me(session, current_user)
-    opinion = await _change(session, opinion_id, current_user, "opinion_reports_only",
-                            lambda o, v: svc.reports_only(o, v, me))
-    return await _read(session, opinion, draft=True)
-
-
-@router.post("/{opinion_id}/call-in", response_model=OpinionRead)
-async def call_patient_in(opinion_id: uuid.UUID, session: AsyncSession = Depends(get_session),
-                          current_user: dict = Depends(require_role(*DOCTOR))):
-    me = await _me(session, current_user)
-    opinion = await _change(session, opinion_id, current_user, "opinion_called_in", lambda o, v: svc.call_in(o, v, me))
-    return await _read(session, opinion, draft=True)
-
-
 @router.put("/{opinion_id}/draft", response_model=OpinionRead)
 async def save_opinion_draft(opinion_id: uuid.UUID, payload: OpinionDraft, session: AsyncSession = Depends(get_session),
                              current_user: dict = Depends(require_role(*DOCTOR))):
@@ -331,37 +303,27 @@ async def decline_opinion(opinion_id: uuid.UUID, payload: OpinionReason, session
 
 # ── reception ────────────────────────────────────────────────────────────────
 
-async def _desk_item(session: AsyncSession, opinion: SpecialistOpinion) -> dict:
-    n = (await svc.names(session, [opinion]))[opinion.id]
-    return {"id": opinion.id, "visit_id": opinion.visit_id, "kind": "to_bill", "patient_name": n["patient_name"],
-            "uhid": n["uhid"], "doctor_name": n["to_doctor_name"], "department_name": n["to_department_name"],
-            "urgency": opinion.urgency, "status": opinion.status, "fee": opinion.fee, "token_no": opinion.token_no}
-
-
 async def _desk_facility(session: AsyncSession, opinion_id: uuid.UUID, facility_id: uuid.UUID) -> None:
     if await session.scalar(select(SpecialistOpinion.id).join(Visit, Visit.id == SpecialistOpinion.visit_id).where(
             SpecialistOpinion.id == opinion_id, Visit.facility_id == facility_id)) is None:
         raise HTTPException(status_code=404, detail="Opinion request not found")
 
 
-@router.post("/{opinion_id}/bill", response_model=OpinionReceptionItem)
+@router.post("/{opinion_id}/bill", status_code=status.HTTP_204_NO_CONTENT)
 async def bill_opinion(opinion_id: uuid.UUID, session: AsyncSession = Depends(get_session),
                        current_user: dict = Depends(require_role(*DESK)),
                        facility_id: uuid.UUID = Depends(get_facility_id)):
-    """The patient agrees: the fee goes on the visit bill, and a patient to be seen gets the token."""
+    """The report review fee goes on the visit bill."""
     await _desk_facility(session, opinion_id, facility_id)
-    opinion = await _change(session, opinion_id, current_user, "opinion_billed",
-                            lambda o, v: svc.bill(session, o, v, by=actor_id(current_user),
-                                                  tenant_timezone=current_user.get("timezone")))
-    return await _desk_item(session, opinion)
+    await _change(session, opinion_id, current_user, "opinion_billed",
+                  lambda o, v: svc.bill(session, o, v, by=actor_id(current_user)))
 
 
-@router.post("/{opinion_id}/patient-declines", response_model=OpinionReceptionItem)
+@router.post("/{opinion_id}/patient-declines", status_code=status.HTTP_204_NO_CONTENT)
 async def patient_declines(opinion_id: uuid.UUID, payload: OpinionReason, session: AsyncSession = Depends(get_session),
                            current_user: dict = Depends(require_role(*DESK)),
                            facility_id: uuid.UUID = Depends(get_facility_id)):
-    """The patient does not want to be seen: nothing is charged and the specialist answers from the reports."""
+    """The patient does not want to see the specialist: they leave reception's list."""
     await _desk_facility(session, opinion_id, facility_id)
-    opinion = await _change(session, opinion_id, current_user, "opinion_patient_declined",
-                            lambda o, v: svc.patient_declines(o, reason=payload.reason), reason=payload.reason)
-    return await _desk_item(session, opinion)
+    await _change(session, opinion_id, current_user, "opinion_patient_declined",
+                  lambda o, v: svc.patient_declines(o, reason=payload.reason), reason=payload.reason)

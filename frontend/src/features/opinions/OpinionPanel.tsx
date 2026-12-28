@@ -12,12 +12,17 @@ const ACCEPT = 'application/pdf,image/jpeg,image/png'
 function Answer({ opinion }: { opinion: Opinion }) {
   return (
     <div className="space-y-1 rounded-lg bg-emerald-50 p-3 text-sm text-gray-900">
-      <p className="whitespace-pre-wrap"><span className="font-semibold">Findings:</span> {opinion.findings}</p>
+      {opinion.visit_needed && (
+        <p className="font-semibold">
+          {opinion.visit_needed === 'urgent' ? 'Needs to see the patient urgently.' : 'Needs to see the patient.'}{' '}
+          {opinion.visit_declined_reason ? `The patient did not want this: ${opinion.visit_declined_reason}` : 'Close this case, then reception arranges the visit.'}
+        </p>
+      )}
+      {opinion.findings && <p className="whitespace-pre-wrap"><span className="font-semibold">Findings:</span> {opinion.findings}</p>}
       {opinion.advice && <p className="whitespace-pre-wrap"><span className="font-semibold">Advice:</span> {opinion.advice}</p>}
       {opinion.suggested_medicines && (
         <p className="whitespace-pre-wrap"><span className="font-semibold">Suggested medicines (not prescribed yet):</span> {opinion.suggested_medicines}</p>
       )}
-      {opinion.advise_visit && <p className="font-semibold">Advises the patient to book a visit with them, at reception.</p>}
       <p className="text-xs text-gray-600">
         Signed by Dr. {opinion.signed_name}{opinion.signed_registration ? `, ${opinion.signed_registration}` : ''}
         {opinion.signed_at ? ` · ${new Date(opinion.signed_at).toLocaleString('en-IN')}` : ''}
@@ -127,14 +132,14 @@ export default function OpinionPanel({ visitId, doctorId, canAsk, saveNotes }: {
       {notice && <p role="alert" className="text-sm text-amber-800">{notice}</p>}
       {actionError && <p role="alert" className="text-sm text-red-700">{errorText(actionError, 'That did not work. Try again.')}</p>}
 
-      {canAsk && opinions.some(o => o.status === 'REQUESTED' || o.status === 'SEE_PATIENT') && (
+      {canAsk && opinions.some(o => o.status === 'REQUESTED') && (
         <p className="text-xs text-gray-600">To free the room while you wait, use "Send for test" below. The patient shows as back when the opinion is ready.</p>
       )}
 
       {opinions.length > 0 && (
         <ul className="divide-y divide-gray-100">
           {opinions.map(o => {
-            const waiting = o.status === 'REQUESTED' || o.status === 'SEE_PATIENT'
+            const waiting = o.status === 'REQUESTED'
             return (
               <li key={o.id} className="space-y-2 py-2 text-sm">
                 <div className="flex flex-wrap items-center gap-2">
@@ -143,9 +148,7 @@ export default function OpinionPanel({ visitId, doctorId, canAsk, saveNotes }: {
                   <span className={o.status === 'ANSWERED' && !o.read_at ? 'font-semibold text-emerald-800' : 'text-gray-600'}>{statusText(o)}</span>
                 </div>
                 <p className="whitespace-pre-wrap text-gray-700">{o.question}</p>
-                {o.visit_declined_reason && <p className="text-gray-600">The patient did not want to be seen by the specialist: {o.visit_declined_reason}</p>}
                 {o.close_reason && <p className="text-gray-600">Reason: {o.close_reason}</p>}
-                {o.status === 'CANCELLED' && o.billing_status === 'BILLED' && <p className="text-amber-800">The fee is already on the bill. Ask reception to refund it.</p>}
                 {o.files.length > 0 && (
                   <p className="flex flex-wrap gap-3">
                     {o.files.map(f => (

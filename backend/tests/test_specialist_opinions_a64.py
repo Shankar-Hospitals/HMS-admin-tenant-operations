@@ -11,8 +11,13 @@ from PIL import Image
 from pydantic import ValidationError
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
+from app.api.v1 import consultations
 from app.api.v1 import specialist_opinions as api
+from app.api.v1.queue import issue_token
+from app.api.v1.visits import list_visits
 from app.models.tenant.visit import Visit
+from app.schemas.consultation import ConsultationUpdate
+from app.schemas.queue import QueueTokenCreate
 from app.schemas.specialist_opinion import OpinionCreate, OpinionDraft, OpinionFees, OpinionReason, OpinionSign
 from app.services import specialist_opinions as svc
 from app.services import visit_test_wait
@@ -216,7 +221,6 @@ def test_only_the_right_doctor_can_act(tenant, pair):
 
     for user in (stranger, gp):                                               # only the one asked answers
         _fails(tenant, 403, lambda s: api.sign_opinion(opinion.id, SIGN, session=s, current_user=user))
-        _fails(tenant, 403, lambda s: api.see_patient(opinion.id, session=s, current_user=user))
     _fails(tenant, 404, lambda s: api.opinion_case(opinion.id, session=s, current_user=stranger))
     _fails(tenant, 404, lambda s: api.visit_opinions(visit_id, session=s, current_user=sp))
     for user in (stranger, sp):                                               # only the visit's doctor cancels or reads
@@ -233,78 +237,136 @@ def test_only_the_right_doctor_can_act(tenant, pair):
         visit_id=visit_id, to_doctor_id=sp_id, question="abc"), session=s, current_user=gp), "in consultation")
 
 
-def test_seeing_the_patient_is_billed_at_reception_then_gets_a_token(tenant, pair):
-    (gp_id, gp), (sp_id, sp) = pair["gp"], pair["specialist"]
+def _close_case(schema, visit_id, opinion_id, gp):
+    _do(schema, api.mark_opinion_read, opinion_id, gp)
+    _complete(schema, visit_id, gp)
+
+
+def _patient_of(schema, visit_id):
+    return _run(_fetch(schema, "SELECT patient_id FROM visits WHERE id = :v", v=visit_id))[0]["patient_id"]
+
+
+def _token(schema, patient_id, doctor_id, department_id, priority="normal"):
+    return _call(schema, lambda s: issue_token(QueueTokenCreate(
+        patient_id=patient_id, doctor_id=doctor_id, department_id=department_id, queue_type="consultation",
+        priority=priority), session=s, current_user=_user(schema, "receptionist")))
+
+
+SEE = OpinionSign(visit_needed="routine")
+SEE_URGENT = OpinionSign(visit_needed="urgent", findings="Needs an echo now")
+
+
+def test_seeing_the_patient_is_a_new_visit_after_the_main_doctor_closes_the_case(tenant, pair):
+    (gp_id, gp), (sp_id, sp), department = pair["gp"], pair["specialist"], pair["department"]
     visit_id = _visit(tenant, gp_id)
     opinion = _ask(tenant, visit_id, gp, to=sp_id)
-    asked = _do(tenant, api.see_patient, opinion.id, sp)
-    assert (asked.status, asked.fee, asked.billing_status, asked.token_no) == ("SEE_PATIENT", D("600.00"), "UNBILLED", None)
-    assert _lines(tenant, visit_id) == []                                     # nothing charged without reception
-    _fails(tenant, 409, lambda s: api.call_patient_in(opinion.id, session=s, current_user=sp), "no token")
-    _fails(tenant, 409, lambda s: api.sign_opinion(opinion.id, SIGN, session=s, current_user=sp), "Call the patient in")
-
-    assert _reception(tenant, opinion.id)["to_bill"]["fee"] == D("600.00")
-    billed = _desk(tenant, api.bill_opinion, opinion.id)
-    assert billed["token_no"] >= 1
-    [line] = _lines(tenant, visit_id)
-    assert (line["description"], line["total"], line["bill"]) == ("Specialist opinion — Dr. Heart One", D("600.00"), D("600.00"))
-    _fails(tenant, 409, lambda s: api.answer_from_reports(opinion.id, session=s, current_user=sp), "already on the bill")
-
-    assert _do(tenant, api.call_patient_in, opinion.id, sp).called_in_at
-    _do(tenant, api.sign_opinion, opinion.id, sp, SIGN.model_copy(update={"advise_visit": True}))
-    assert _reception(tenant, opinion.id) == {}                               # the visit is still with the GP
-    _do(tenant, api.mark_opinion_read, opinion.id, gp)
-    _complete(tenant, visit_id, gp)
-    advised = _reception(tenant, opinion.id)["advised_visit"]                 # further care: a visit booked at reception
-    assert advised["doctor_name"] == "Heart One" and "findings" not in advised
-    [line] = _lines(tenant, visit_id)                                         # signing did not charge again
-    assert line["total"] == D("600.00")
-
-
-def test_a_patient_who_declines_pays_nothing_and_is_answered_from_the_reports(tenant, pair):
-    (gp_id, gp), (sp_id, sp) = pair["gp"], pair["specialist"]
-    visit_id = _visit(tenant, gp_id)
-    opinion = _ask(tenant, visit_id, gp, to=sp_id)
-    _do(tenant, api.see_patient, opinion.id, sp)
-    _desk(tenant, api.patient_declines, opinion.id, OpinionReason(reason="Does not want to pay"))
+    signed = _do(tenant, api.sign_opinion, opinion.id, sp, SEE)
+    assert (signed.status, signed.visit_needed, signed.findings, signed.billing_status) == ("ANSWERED", "routine", None, "NONE")
+    assert _reception(tenant, opinion.id) == {}                               # first back to the main doctor
     [seen] = _call(tenant, lambda s: api.visit_opinions(visit_id, session=s, current_user=gp))
-    assert (seen.status, seen.fee, seen.visit_declined_reason) == ("REQUESTED", D(0), "Does not want to pay")
-    _fails(tenant, 409, lambda s: api.see_patient(opinion.id, session=s, current_user=sp), "did not want")
-    assert _do(tenant, api.sign_opinion, opinion.id, sp, SIGN).status == "ANSWERED"
-    assert _lines(tenant, visit_id) == []
+    assert seen.visit_needed == "routine"
+    with pytest.raises(HTTPException) as exc:
+        _complete(tenant, visit_id, gp)
+    assert "mark it as read" in exc.value.detail
+    _close_case(tenant, visit_id, opinion.id, gp)
+
+    item = _reception(tenant, opinion.id)["see_specialist"]
+    assert (item["ready"], item["doctor_id"], item["department_id"]) == (True, sp_id, department)
+    assert "findings" not in item
+    token = _token(tenant, _patient_of(tenant, visit_id), sp_id, department)
+    assert token.visit_id != visit_id
+    assert _lines(tenant, visit_id) == []                                     # nothing on the main doctor's visit
+    [line] = _lines(tenant, token.visit_id)                                   # the specialist's normal fee, on their own visit
+    assert line["total"] == D("600.00")
+    assert _reception(tenant, opinion.id) == {}                               # arranged: off the list
 
 
-def test_urgent_gets_a_token_at_once_and_a_cancelled_billed_opinion_shows_a_refund(tenant, pair):
-    (gp_id, gp), (sp_id, sp) = pair["gp"], pair["specialist"]
+def test_an_urgent_patient_goes_to_the_front_of_the_specialists_queue_paid_or_not(tenant, pair):
+    (gp_id, gp), (_, _), department = pair["gp"], pair["specialist"], pair["department"]
+    sp_id, sp = _doctor(tenant, "Heart Urgent", fee="600", department=department)
+    ordinary = [_token(tenant, _patient_of(tenant, _visit(tenant, gp_id)), sp_id, department).visit_id for _ in range(2)]
     visit_id = _visit(tenant, gp_id)
-    opinion = _ask(tenant, visit_id, gp, to=sp_id, urgency="urgent")
-    asked = _do(tenant, api.see_patient, opinion.id, sp)
-    assert asked.token_no and asked.billing_status == "UNBILLED"
-    token = asked.token_no
-    assert _desk(tenant, api.bill_opinion, opinion.id)["token_no"] == token    # billed later, same token
-    _do(tenant, api.cancel_opinion, opinion.id, gp, OpinionReason(reason="Patient transferred"))
-    assert set(_reception(tenant, opinion.id)) == {"refund_due"}
+    opinion = _ask(tenant, visit_id, gp, to=sp_id)
+    _do(tenant, api.sign_opinion, opinion.id, sp, SEE_URGENT)
+    waiting = _reception(tenant, opinion.id)["see_specialist"]                # reception is warned before the case closes
+    assert (waiting["ready"], waiting["main_doctor_name"], waiting["visit_needed"]) == (False, "GP One", "urgent")
+    _close_case(tenant, visit_id, opinion.id, gp)
+    assert _reception(tenant, opinion.id)["see_specialist"]["ready"] is True
+
+    token = _token(tenant, _patient_of(tenant, visit_id), sp_id, department, priority="urgent")
+    _run(_exec(tenant, "UPDATE visits SET status = 'WAITING_FOR_DOCTOR' WHERE doctor_id = :d", d=sp_id))
+    queue = _call(tenant, lambda s: list_visits(patient_id=None, status_filter=None, department_id=None, open_only=False,
+                                                session=s, current_user=sp))
+    assert [v.id for v in queue] == [token.visit_id, *ordinary]               # the bill is still open
+    [bill] = _run(_fetch(tenant, "SELECT status, paid_amount FROM invoices WHERE visit_id = :v", v=token.visit_id))
+    assert bill == {"status": "draft", "paid_amount": D("0.00")}
 
 
-def test_hospital_fees(tenant, pair):
+def test_closing_the_case_refreshes_receptions_screen(tenant, pair, monkeypatch):
+    (gp_id, gp) = pair["gp"]
+    visit_id, sent, user = _visit(tenant, gp_id), [], _in_facility(tenant, gp)
+
+    async def record(_schema, channel, message):
+        sent.append((channel, message["event"], message["visit_id"]))
+    monkeypatch.setattr(consultations.ws_manager, "broadcast", record)
+    for status in ("draft", "completed"):
+        _call(tenant, lambda s: consultations.update_consultation(
+            visit_id, ConsultationUpdate(status=status, notes="Seen"), session=s, current_user=user))
+    assert sent == [("visit:update", "consultation_completed", str(visit_id))]
+
+
+def test_a_later_appointment_or_a_refusal_takes_the_patient_off_the_list(tenant, pair):
+    (gp_id, gp), (sp_id, sp) = pair["gp"], pair["specialist"]
+    booked, refused = [], []
+    for ids in (booked, refused):
+        visit_id = _visit(tenant, gp_id)
+        opinion = _ask(tenant, visit_id, gp, to=sp_id)
+        _do(tenant, api.sign_opinion, opinion.id, sp, SEE)
+        _close_case(tenant, visit_id, opinion.id, gp)
+        ids += [visit_id, opinion.id]
+    book = "INSERT INTO appointments (id, patient_id, uhid, doctor_id, slot_time, status, type, channel, appt_type, facility_id)" \
+           " SELECT :i, patient_id, uhid, :d, now() + interval '7 days', :s, 'phone', 'phone', 'opd', facility_id" \
+           " FROM visits WHERE id = :v"
+    _run(_exec(tenant, book, i=uuid.uuid4(), d=gp_id, s="scheduled", v=booked[0]))      # another doctor: still to arrange
+    _run(_exec(tenant, book, i=uuid.uuid4(), d=sp_id, s="cancelled", v=booked[0]))
+    assert _reception(tenant, booked[1])
+    _run(_exec(tenant, book, i=uuid.uuid4(), d=sp_id, s="scheduled", v=booked[0]))
+    assert _reception(tenant, booked[1]) == {}
+
+    _desk(tenant, api.patient_declines, refused[1], OpinionReason(reason="Will think about it"))
+    assert _reception(tenant, refused[1]) == {}
+    [seen] = _call(tenant, lambda s: api.visit_opinions(refused[0], session=s, current_user=gp))
+    assert (seen.status, seen.visit_declined_reason) == ("ANSWERED", "Will think about it")
+    facility = _facility(tenant)
+    _fails(tenant, 409, lambda s: api.patient_declines(refused[1], OpinionReason(reason="again"), session=s,
+                                                       current_user=_user(tenant, "receptionist"), facility_id=facility))
+
+
+def test_a_reply_needs_findings_or_a_visit():
+    with pytest.raises(ValidationError):
+        OpinionSign(advice="Rest")
+    assert OpinionSign(visit_needed="urgent").findings is None
+
+
+def test_the_hospital_can_charge_for_a_report_review(tenant, pair):
     (gp_id, gp), (sp_id, sp) = pair["gp"], pair["specialist"]
     admin = _user(tenant, "hospital_admin")
-    get = lambda: _call(tenant, lambda s: api.get_opinion_fees(session=s, _=admin))   # noqa: E731
-    put = lambda **f: _call(tenant, lambda s: api.put_opinion_fees(OpinionFees(**f), session=s, current_user=admin))   # noqa: E731
-    assert get() == {"review_fee": D("0.00"), "visit_fee": None}
+    put = lambda fee: _call(tenant, lambda s: api.put_opinion_fees(OpinionFees(review_fee=fee), session=s, current_user=admin))   # noqa: E731
+    assert _call(tenant, lambda s: api.get_opinion_fees(session=s, _=admin)) == {"review_fee": D("0.00")}
     try:
-        put(review_fee=D("150"), visit_fee=D("0"))
+        put(D("150"))
         visit_id = _visit(tenant, gp_id)
         opinion = _ask(tenant, visit_id, gp, to=sp_id)
         assert _do(tenant, api.sign_opinion, opinion.id, sp, SIGN).billing_status == "UNBILLED"
+        assert _reception(tenant, opinion.id)["to_bill"]["fee"] == D("150.00")
+        assert _lines(tenant, visit_id) == []                                 # nothing charged without reception
         _desk(tenant, api.bill_opinion, opinion.id)
         [line] = _lines(tenant, visit_id)
         assert (line["description"], line["total"]) == ("Specialist report review — Dr. Heart One", D("150.00"))
-        free = _ask(tenant, _visit(tenant, gp_id), gp, to=sp_id)
-        seen = _do(tenant, api.see_patient, free.id, sp)
-        assert (seen.billing_status, seen.fee) == ("NONE", D("0.00")) and seen.token_no   # free: straight to the queue
+        other = _ask(tenant, _visit(tenant, gp_id), gp, to=sp_id)             # not charged twice: the new visit has a fee
+        assert _do(tenant, api.sign_opinion, other.id, sp, SEE_URGENT).billing_status == "NONE"
     finally:
-        put(review_fee=D("0"), visit_fee=None)
+        put(D("0"))
 
 
 def test_a_hand_over_moves_the_answer_to_the_new_doctor(tenant, pair):
@@ -405,20 +467,15 @@ def test_two_doctors_of_the_department_cannot_both_take_a_request(tenant, pair):
                               for u in (first, second))), 403)
 
 
-def test_two_receptionists_bill_once_and_tokens_are_never_shared(tenant, pair):
+def test_two_receptionists_bill_once(tenant, pair):
     (gp_id, gp), (sp_id, sp) = pair["gp"], pair["specialist"]
-    facility = _facility(tenant)
-    visits = [_visit(tenant, gp_id) for _ in range(4)]
-    opinions = [_ask(tenant, v, gp, to=sp_id) for v in visits]
-    for o in opinions:
-        _do(tenant, api.see_patient, o.id, sp)
-    bill = lambda s, i: api.bill_opinion(i, session=s, current_user=_user(tenant, "receptionist"), facility_id=facility)   # noqa: E731
-    _one_wins(_race(tenant, *(lambda s: bill(s, opinions[0].id) for _ in range(3))), 409)
-    assert len(_lines(tenant, visits[0])) == 1
-    _race(tenant, *(lambda s, o=o: bill(s, o.id) for o in opinions[1:]))
-    tokens = [r["token_no"] for r in _run(_fetch(tenant, "SELECT token_no FROM specialist_opinions WHERE id = ANY(:i)",
-                                                 i=[o.id for o in opinions]))]
-    assert None not in tokens and len(set(tokens)) == 4
+    facility, visit_id = _facility(tenant), _visit(tenant, gp_id)
+    opinion = _ask(tenant, visit_id, gp, to=sp_id)
+    _do(tenant, api.sign_opinion, opinion.id, sp, SIGN)
+    _run(_exec(tenant, "UPDATE specialist_opinions SET fee = 150, billing_status = 'UNBILLED' WHERE id = :i", i=opinion.id))
+    _one_wins(_race(tenant, *(lambda s: api.bill_opinion(
+        opinion.id, session=s, current_user=_user(tenant, "receptionist"), facility_id=facility) for _ in range(3))), 409)
+    assert len(_lines(tenant, visit_id)) == 1
 
 
 def test_a_request_never_slips_in_while_the_visit_closes(tenant, pair):
