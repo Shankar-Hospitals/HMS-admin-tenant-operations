@@ -42,6 +42,7 @@ export default function ReferralPanel({ visitId, doctorId }: { visitId: string; 
     onSuccess: () => { setOpen(false); setReason(''); setSummary(''); refresh() },
   })
   const letter = useMutation({
+    meta: { failed: 'The letter could not be downloaded.' },
     mutationFn: (r: Referral) => referralService.letter(r.id).then(blob => ({ blob, r })),
     onSuccess: ({ blob, r }) => {
       const url = URL.createObjectURL(blob)
@@ -49,7 +50,7 @@ export default function ReferralPanel({ visitId, doctorId }: { visitId: string; 
       URL.revokeObjectURL(url)
     },
   })
-  const cancel = useMutation({ mutationFn: (id: string) => referralService.cancel(id, 'Cancelled by doctor'), onSuccess: refresh })
+  const cancel = useMutation({ meta: { failed: 'The referral was not cancelled.' }, mutationFn: (id: string) => referralService.cancel(id, 'Cancelled by doctor'), onSuccess: refresh })
   const canSave = reason.trim().length >= 3 && (kind === 'internal' ? !!toDoctor : !!(extName.trim() || extFacility.trim() || extSpecialty.trim()))
   const inputCls = 'rounded border border-gray-300 px-2 py-1 text-sm'
 

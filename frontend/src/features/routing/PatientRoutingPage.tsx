@@ -6,6 +6,7 @@ import { useAuthStore } from '@/features/auth/authStore'
 import { useWorklist } from '@/hooks/useWorklist'
 import LoadMore from '@/components/shared/LoadMore'
 import { ViewOnlyBanner } from '@/components/shared/ViewOnlyBanner'
+import ListState from '@/components/shared/ListState'
 
 const TABS: { id: RouteTab; label: string; empty: string }[] = [
   { id: 'waiting', label: 'Waiting', empty: 'No patient is on the way.' },
@@ -113,17 +114,11 @@ export default function PatientRoutingPage() {
 
       {problem && <p role="alert" className="rounded-lg bg-red-50 px-3 py-2 text-sm text-red-700">{problem}</p>}
 
-      {list.isError ? (
-        <div role="alert" className="rounded-xl border border-red-200 bg-red-50 p-6 text-center text-sm text-red-700">
-          The list could not be loaded. <button type="button" onClick={() => { void list.refetch() }} className="font-medium underline">Try again</button>
-        </div>
-      ) : list.isLoading ? (
-        <p className="p-6 text-center text-sm text-gray-500">Loading…</p>
-      ) : list.items.length === 0 ? (
+      <ListState list={list} isEmpty={list.items.length === 0} empty={
         <p className="rounded-xl border border-gray-200 bg-white p-8 text-center text-sm text-gray-500">
           {search ? `No patient matches “${search}”.` : TABS.find(t => t.id === tab)?.empty}
         </p>
-      ) : (
+      }>
         <ul className="space-y-3">
           {list.items.map(step => (
             <li key={step.id} className="flex flex-col gap-3 rounded-xl border border-gray-200 bg-white p-4 md:flex-row md:items-center">
@@ -154,7 +149,7 @@ export default function PatientRoutingPage() {
             </li>
           ))}
         </ul>
-      )}
+      </ListState>
       <LoadMore list={list} label="Show more patients" />
     </div>
   )

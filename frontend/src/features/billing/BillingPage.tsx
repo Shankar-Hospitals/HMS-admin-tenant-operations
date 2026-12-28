@@ -8,8 +8,10 @@
  * - Closes the visit
  */
 import { useState, useEffect } from 'react'
-import { useSearchParams, useNavigate } from 'react-router-dom'
+import { Link, useSearchParams, useNavigate } from 'react-router-dom'
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
+import { fromProxy } from '@/lib/connectionStore'
+import { serverMessage } from '@/lib/serverMessage'
 import { visitService } from '@/services/visitService'
 import { billingService } from '@/services/clinicalService'
 import type { Invoice } from '@/types/common'
@@ -127,7 +129,7 @@ function VisitBilling({ visitId }: { visitId: string }) {
     },
   })
 
-  const { mutate: processPayment, isPending: paying } = useMutation({
+  const { mutate: processPayment, isPending: paying, error: payError, reset: resetPayment } = useMutation({
     mutationFn: () => billingService.pay(invoice!.id, paymentMethod),
     onSuccess: (paid) => {
       setInvoice(paid)
@@ -371,8 +373,10 @@ function VisitBilling({ visitId }: { visitId: string }) {
             </div>
           )}
 
+          {payError && <PaymentRefused error={payError} />}
+
           <div className="flex gap-3">
-            <button onClick={() => setStep('build')}
+            <button onClick={() => { resetPayment(); setStep('build') }}
               className="border border-gray-300 text-gray-700 px-5 py-2.5 rounded-lg text-sm font-medium hover:bg-gray-50">
               Back
             </button>
@@ -383,6 +387,19 @@ function VisitBilling({ visitId }: { visitId: string }) {
           </div>
         </div>
       )}
+    </div>
+  )
+}
+
+function PaymentRefused({ error }: { error: Error }) {
+  const { response } = error as { response?: { status: number; data?: unknown } }
+  const answered = !!response && !fromProxy(response)
+  const reason = serverMessage(error, 'The payment was not recorded.')
+  return (
+    <div role="alert" className="mb-4 rounded-lg border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700">
+      {/* Without an answer the payment may have been saved, so it must not be collected again blindly. */}
+      {answered ? reason : 'HMS did not answer, so the payment may or may not be recorded. Reload this page and check the balance before collecting again.'}
+      {/cash shift/i.test(reason) && <> <Link to="/cash-shift" className="font-medium underline">Open cash shift</Link></>}
     </div>
   )
 }

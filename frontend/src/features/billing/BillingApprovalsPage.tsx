@@ -6,6 +6,7 @@
 import { useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { billingService, type BillingApprovalRequest } from '@/services/clinicalService'
+import ListState from '@/components/shared/ListState'
 
 function errorText(err: unknown): string {
   const detail = (err as { response?: { data?: { detail?: unknown } } })?.response?.data?.detail
@@ -15,10 +16,11 @@ function errorText(err: unknown): string {
 export default function BillingApprovalsPage() {
   const qc = useQueryClient()
   const [notes, setNotes] = useState<Record<string, string>>({})
-  const { data: requests = [], isLoading } = useQuery({
+  const list = useQuery({
     queryKey: ['billing', 'approvals'],
     queryFn: () => billingService.listApprovals('PENDING'),
   })
+  const { data: requests = [] } = list
   const decision = useMutation({
     mutationFn: ({ id, approve }: { id: string; approve: boolean }) =>
       billingService.decideApproval(id, approve, notes[id] || undefined),
@@ -36,9 +38,7 @@ export default function BillingApprovalsPage() {
           {errorText(decision.error)}
         </div>
       )}
-      {isLoading ? <p className="text-sm text-gray-500">Loading…</p> : requests.length === 0 ? (
-        <p className="text-sm text-gray-500">No requests are waiting.</p>
-      ) : (
+      <ListState list={list} isEmpty={requests.length === 0} empty={<p className="text-sm text-gray-500">No requests are waiting.</p>}>
         <ul className="divide-y rounded-xl border border-gray-200 bg-white">
           {requests.map(r => (
             <li key={r.id} className="space-y-2 p-4">
@@ -65,7 +65,7 @@ export default function BillingApprovalsPage() {
             </li>
           ))}
         </ul>
-      )}
+      </ListState>
     </div>
   )
 }

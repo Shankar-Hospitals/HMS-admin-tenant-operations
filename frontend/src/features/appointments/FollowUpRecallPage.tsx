@@ -2,6 +2,7 @@
 import { useMemo, useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { followUpRecallService, type RecallItem, type RecallStatus } from '@/services/followUpRecallService'
+import ListState from '@/components/shared/ListState'
 
 const inputCls = 'rounded border border-gray-300 px-2 py-1 text-sm'
 const LABELS: Record<RecallStatus, string> = { NO_ANSWER: 'No answer', CALLED: 'Called', BOOKED: 'Booked', DECLINED: 'Declined' }
@@ -53,7 +54,8 @@ export default function FollowUpRecallPage() {
   const [includeClosed, setIncludeClosed] = useState(false)
   const [doctor, setDoctor] = useState('')
   const params = { ...(dateFrom ? { date_from: dateFrom } : {}), ...(includeClosed ? { include_closed: true } : {}) }
-  const { data = [], isLoading } = useQuery({ queryKey: ['follow-up-recalls', params], queryFn: () => followUpRecallService.list(params) })
+  const list = useQuery({ queryKey: ['follow-up-recalls', params], queryFn: () => followUpRecallService.list(params) })
+  const { data = [] } = list
   const doctors = useMemo(() => Array.from(new Set(data.map(r => r.doctor_name).filter(Boolean))) as string[], [data])
   const rows = doctor ? data.filter(r => r.doctor_name === doctor) : data
   return (
@@ -77,12 +79,11 @@ export default function FollowUpRecallPage() {
       </div>
       <section aria-label="Due follow-ups" className="rounded-xl border border-gray-200 bg-white">
         <h2 className="border-b border-gray-100 bg-gray-50 px-4 py-3 text-sm font-semibold text-gray-700">Due ({rows.length})</h2>
-        {isLoading ? <p className="px-4 py-3 text-sm text-gray-400">Loading…</p>
-          : rows.length === 0 ? <p className="px-4 py-3 text-sm text-gray-400">No follow-ups due.</p> : (
+        <ListState list={list} isEmpty={rows.length === 0} empty={<p className="px-4 py-3 text-sm text-gray-400">No follow-ups due.</p>}>
             <ul className="divide-y divide-gray-100">
               {rows.map(r => <RecallRow key={r.consultation_id} row={r} onDone={() => qc.invalidateQueries({ queryKey: ['follow-up-recalls'] })} />)}
             </ul>
-          )}
+        </ListState>
       </section>
     </div>
   )

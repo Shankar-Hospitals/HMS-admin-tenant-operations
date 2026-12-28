@@ -9,6 +9,7 @@ import { useWebSocket } from '@/hooks/useWebSocket'
 import LoadMore from '@/components/shared/LoadMore'
 import { ProceduresToBill } from '@/features/procedures/ProcedurePanels'
 import OpinionDesk from '@/features/opinions/OpinionDesk'
+import ListState from '@/components/shared/ListState'
 
 const TABS: { id: BillState; label: string; empty: string }[] = [
   { id: 'unpaid', label: 'Unpaid', empty: 'No unpaid bills.' },
@@ -95,17 +96,11 @@ export default function BillingHome() {
         </div>
       )}
 
-      {list.isError ? (
-        <div role="alert" className="rounded-xl border border-red-200 bg-red-50 p-6 text-center text-sm text-red-700">
-          The bills could not be loaded. <button type="button" onClick={() => { void list.refetch() }} className="font-medium underline">Try again</button>
-        </div>
-      ) : list.isLoading ? (
-        <p className="p-6 text-center text-sm text-gray-500">Loading…</p>
-      ) : list.items.length === 0 ? (
+      <ListState list={list} isEmpty={list.items.length === 0} empty={
         <p className="rounded-xl border border-gray-200 bg-white p-8 text-center text-sm text-gray-500">
           {search ? `No patient or bill matches “${search}”.` : TABS.find(t => t.id === tab)?.empty}
         </p>
-      ) : (
+      }>
         <div className="overflow-x-auto rounded-xl border border-gray-200 bg-white">
           <table className="w-full text-sm">
             <thead className="bg-gray-50 text-left text-xs text-gray-600">
@@ -129,7 +124,7 @@ export default function BillingHome() {
             </tbody>
           </table>
         </div>
-      )}
+      </ListState>
       <LoadMore list={list} label="Show more bills" />
 
       <div className="space-y-6"><ProceduresToBill /><OpinionDesk /></div>

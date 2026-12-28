@@ -8,6 +8,7 @@ import { ViewOnlyBanner } from '@/components/shared/ViewOnlyBanner'
 import PatientConsentPanel from '@/features/privacy/PatientConsentPanel'
 import CertificatesPanel from '@/features/certificates/CertificatesPanel'
 import { useAuthStore } from '@/features/auth/authStore'
+import ListState, { StaleNote } from '@/components/shared/ListState'
 
 export default function PatientsPage() {
   const viewOnly = useViewOnly()
@@ -18,13 +19,16 @@ export default function PatientsPage() {
   const [selected, setSelected] = useState<Patient | null>(null)
   const [showForm, setShowForm] = useState(false)
 
-  const { data: patients = [], isFetching } = useQuery({
+  const patientList = useQuery({
     queryKey: ['patients', search, showInactive],
     queryFn: () => patientService.list(search || undefined, { includeInactive: showInactive }),
     staleTime: 10_000,
   })
 
+  const { data: patients = [], isFetching } = patientList
+
   const { mutate: setStatus, isPending: statusPending } = useMutation({
+    meta: { failed: 'The patient was not changed.' },
     mutationFn: (patient: Patient) =>
       patient.is_active ? patientService.deactivate(patient.id) : patientService.reactivate(patient.id),
     onSuccess: (updated) => {
@@ -73,6 +77,8 @@ export default function PatientsPage() {
         Show deactivated patients
       </label>
 
+      {patients.length > 0 && <StaleNote list={patientList} />}
+
       {/* Patient list */}
       <div className="bg-white rounded-xl border border-gray-200 overflow-hidden">
         <table className="w-full text-sm">
@@ -87,7 +93,7 @@ export default function PatientsPage() {
             {patients.length === 0 ? (
               <tr>
                 <td colSpan={7} className="px-4 py-10 text-center text-gray-400">
-                  {search ? 'No patients found' : 'No patients registered yet'}
+                  <ListState list={patientList} isEmpty empty={search ? 'No patients found' : 'No patients registered yet'} />
                 </td>
               </tr>
             ) : patients.map(p => (

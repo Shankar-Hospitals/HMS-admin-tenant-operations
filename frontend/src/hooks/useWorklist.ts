@@ -10,7 +10,7 @@ export function useWorklist<T extends { id: string }>(
   fetchPage: (paging: { page: number; page_size: number }) => Promise<T[]>,
   options: { refetchInterval?: number; staleTime?: number } = {},
 ) {
-  const { data, hasNextPage, fetchNextPage, isFetchingNextPage, refetch, isLoading, isError } = useInfiniteQuery({
+  const { data, hasNextPage, fetchNextPage, isFetchingNextPage, refetch, isLoading, isError, error } = useInfiniteQuery({
     queryKey,
     queryFn: ({ pageParam }) => fetchPage({ page: pageParam, page_size: WORKLIST_PAGE_SIZE }),
     initialPageParam: 1,
@@ -20,5 +20,5 @@ export function useWorklist<T extends { id: string }>(
   // A row can move to another page between two requests, so it may arrive twice.
   const items = useMemo(() => [...new Map((data?.pages.flat() ?? []).map(item => [item.id, item])).values()], [data])
   const loadMore = useCallback(() => { void fetchNextPage() }, [fetchNextPage])
-  return { items, hasMore: hasNextPage, loadMore, isLoadingMore: isFetchingNextPage, refetch, isLoading, isError }
+  return { items, hasMore: hasNextPage, loadMore, isLoadingMore: isFetchingNextPage, refetch, isLoading, isError, error }
 }

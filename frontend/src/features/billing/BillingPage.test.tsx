@@ -89,4 +89,20 @@ describe('Billing home (HMS-R009)', () => {
     await screen.findByRole('button', { name: /^Confirm Payment/ })
     expect(screen.queryByRole('button', { name: /insurance/i })).toBeNull()
   })
+
+  it('shows why a payment was refused, with the way to a cash shift (HMS-R010)', async () => {
+    billing.pay.mockRejectedValue({ request: {}, response: { status: 409, data: { detail: 'Open a cash shift before collecting payments' } } })
+    open('/billing?visitId=visit-1&invoiceId=inv-1')
+    fireEvent.click(await screen.findByRole('button', { name: 'Confirm Payment — ₹400.00' }))
+    expect(await screen.findByRole('alert')).toHaveTextContent('Open a cash shift before collecting payments')
+    expect(screen.getByRole('link', { name: 'Open cash shift' })).toHaveAttribute('href', '/cash-shift')
+    expect(screen.queryByText('Payment Received')).toBeNull()
+  })
+
+  it('does not claim a payment failed when HMS never answered', async () => {
+    billing.pay.mockRejectedValue({ request: {} })
+    open('/billing?visitId=visit-1&invoiceId=inv-1')
+    fireEvent.click(await screen.findByRole('button', { name: 'Confirm Payment — ₹400.00' }))
+    expect(await screen.findByRole('alert')).toHaveTextContent('may or may not be recorded')
+  })
 })

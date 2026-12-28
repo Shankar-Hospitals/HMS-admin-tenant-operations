@@ -112,6 +112,7 @@ function DisplayBoardCard() {
   })
 
   const { mutate: rotate, isPending: rotating } = useMutation({
+    meta: { failed: 'The display link was not changed.' },
     mutationFn: () => tenantService.rotateDisplayToken(),
     onSuccess: () => qc.invalidateQueries({ queryKey: ['display-token'] }),
   })

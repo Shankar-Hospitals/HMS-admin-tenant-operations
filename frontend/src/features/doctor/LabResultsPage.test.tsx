@@ -98,7 +98,7 @@ describe('DoctorLabResultsPage', () => {
 
     mockedLabService.listOrders.mockRejectedValue(new Error('offline'))
     renderPage()
-    expect(await screen.findByRole('alert')).toHaveTextContent('Could not load verified Lab results')
+    expect(await screen.findByRole('alert')).toHaveTextContent('This list could not be loaded')
     cleanup()
 
     mockedLabService.listOrders.mockImplementation((params) =>

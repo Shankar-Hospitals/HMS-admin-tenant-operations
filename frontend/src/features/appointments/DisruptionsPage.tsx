@@ -6,6 +6,7 @@ import {
   affectedState, canAct, disruptionService, localIso,
   type AffectedAppointment, type Alternative, type Disruption, type DisruptionType,
 } from '@/services/disruptionService'
+import ListState from '@/components/shared/ListState'
 
 /** A-12: front desk — doctor delays, blocked periods and leave, and the affected patients. */
 
@@ -120,8 +121,8 @@ export default function DisruptionsPage() {
 
       <section aria-label="Active disruptions" className="bg-white border border-gray-200 rounded-xl p-5">
         <h2 className="font-semibold text-gray-900 mb-3">Active disruptions</h2>
-        {active.isLoading ? <p className="text-sm text-gray-400">Loading…</p> : !active.data?.length ? <p className="text-sm text-gray-500">No active disruptions.</p> : (
-          <ul className="space-y-2">{active.data.map(d => (
+        <ListState list={active} isEmpty={!active.data?.length} empty={<p className="text-sm text-gray-500">No active disruptions.</p>}>
+          <ul className="space-y-2">{active.data?.map(d => (
             <li key={d.id} className={`flex items-center justify-between border rounded-lg px-3 py-2 text-sm ${selected?.id === d.id ? 'border-primary' : ''}`}>
               <span>{d.doctor_name} · {TYPES.find(t => t[0] === d.disruption_type)?.[1]}{d.delay_minutes ? ` (+${d.delay_minutes} min)` : ''} · {format(new Date(d.start_at), 'dd MMM')} {time(d.start_at)}–{time(d.end_at)} · {d.affected_count} affected</span>
               <span className="flex gap-3">
@@ -130,7 +131,7 @@ export default function DisruptionsPage() {
               </span>
             </li>
           ))}</ul>
-        )}
+        </ListState>
       </section>
 
       {selected && (

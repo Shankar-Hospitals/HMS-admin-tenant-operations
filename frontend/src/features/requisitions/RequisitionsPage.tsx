@@ -4,6 +4,7 @@ import { Plus, ClipboardList, X } from 'lucide-react'
 import apiClient from '@/services/apiClient'
 import { useAuthStore } from '@/features/auth/authStore'
 import { useWebSocket } from '@/hooks/useWebSocket'
+import ListState from '@/components/shared/ListState'
 
 // ── Types ──────────────────────────────────────────────────────────────────
 
@@ -552,13 +553,16 @@ export default function RequisitionsPage() {
   const [viewMine, setViewMine] = useState(!isAdmin)
   const [selectedIndent, setSelectedIndent] = useState<Requisition | null>(null)
 
-  const { data: requisitions = [], isLoading } = useQuery({
+  const list = useQuery({
     queryKey: ['indents', viewMine],
     queryFn: () => fetchRequisitions(viewMine),
     refetchInterval: 30_000,
   })
 
+  const { data: requisitions = [], isLoading } = list
+
   const createMutation = useMutation({
+    meta: { failed: 'The indent was not created.' },
     mutationFn: createRequisition,
     onSuccess: () => {
       qc.invalidateQueries({ queryKey: ['indents'] })
@@ -567,6 +571,7 @@ export default function RequisitionsPage() {
   })
 
   const statusMutation = useMutation({
+    meta: { failed: 'The status was not changed.' },
     mutationFn: ({ id, status }: { id: string; status: string }) => updateStatus(id, status),
     onSuccess: (updated) => {
       qc.invalidateQueries({ queryKey: ['indents'] })
@@ -575,6 +580,7 @@ export default function RequisitionsPage() {
   })
 
   const amountMutation = useMutation({
+    meta: { failed: 'The amount was not saved.' },
     mutationFn: ({ id, amount }: { id: string; amount: number | null }) => updateAmount(id, amount),
     onSuccess: (updated) => {
       qc.invalidateQueries({ queryKey: ['indents'] })
@@ -583,6 +589,7 @@ export default function RequisitionsPage() {
   })
 
   const itemsMutation = useMutation({
+    meta: { failed: 'The items were not saved.' },
     mutationFn: ({ id, items }: { id: string; items: string }) => updateItems(id, items),
     onSuccess: (updated) => {
       qc.invalidateQueries({ queryKey: ['indents'] })
@@ -648,6 +655,8 @@ export default function RequisitionsPage() {
       <div className="bg-white rounded-2xl border border-gray-200 overflow-hidden shadow-sm">
         {isLoading ? (
           <div className="flex items-center justify-center py-20 text-sm text-gray-400">Loading…</div>
+        ) : list.isError && requisitions.length === 0 ? (
+          <ListState list={list} isEmpty empty={null} />
         ) : requisitions.length === 0 ? (
           <div className="flex flex-col items-center justify-center py-20 gap-4">
             <div className="w-14 h-14 rounded-2xl bg-blue-50 flex items-center justify-center">

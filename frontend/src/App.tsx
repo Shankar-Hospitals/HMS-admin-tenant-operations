@@ -105,7 +105,7 @@ function SessionExpiredModal() {
         <div>
           <h2 className="text-lg font-semibold text-gray-900">Session Expired</h2>
           <p className="text-sm text-gray-500 mt-1.5">
-            Your session is no longer valid — the server security key may have been rotated. Please log in again to continue.
+            You have been signed out because your session ended. Please log in again to continue.
           </p>
         </div>
         <button

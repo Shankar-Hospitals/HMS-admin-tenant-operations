@@ -27,6 +27,7 @@ import type { Visit } from '@/types/common'
 import ClinicalAlertBanner from '@/components/shared/ClinicalAlertBanner'
 import { ProcedureNurseQueue } from '@/features/procedures/ProcedurePanels'
 import { urgentRank } from '@/features/queue/newVisit'
+import ListState from '@/components/shared/ListState'
 
 function PriorityBadge({ priority }: { priority?: string }) {
   if (!priority || priority === 'normal') return null
@@ -142,28 +143,38 @@ export default function NurseVitalsPage() {
   // Awaiting Vitals = patients waiting for the nurse OR mid pre-vitals draft
   // (canonical states: WAITING_FOR_NURSE, IN_PRE_VITAL).
   // Both statuses in one request (HMS-R005).
-  const { data: nurseVisits = [], refetch: refetchRegistered } = useQuery({
+  const nurseList = useQuery({
     queryKey: ['visits', 'nurse', deptId],
     queryFn: () => visitService.list({ status: 'WAITING_FOR_NURSE,IN_PRE_VITAL', department_id: deptId }),
     refetchInterval: 30_000,
   })
+  const { data: nurseVisits = [], refetch: refetchRegistered } = nurseList
   const registeredVisits = [...nurseVisits]
     .sort((a, b) => urgentRank(a.priority) - urgentRank(b.priority) || new Date(a.created_at).getTime() - new Date(b.created_at).getTime())
 
   // ── Dispatch tab queries ─────────────────────────────────────────────────────
   // The old statuses (prescription_done, dispatched_*, billing_pending) are all this one on the server.
-  const { data: consultedVisits = [], refetch: refetchConsulted } = useQuery({
+  const consultedList = useQuery({
     queryKey: ['visits', 'CONSULTATION_COMPLETED', deptId],
     queryFn: () => visitService.list({ status: 'CONSULTATION_COMPLETED', department_id: deptId }),
     refetchInterval: 30_000,
   })
 
+  const { data: consultedVisits = [], refetch: refetchConsulted } = consultedList
+
   // Only history: its own interval is enough, live updates do not refresh it.
-  const { data: closedVisits = [] } = useQuery({
+  const closedList = useQuery({
     queryKey: ['visits', 'closed', deptId],
     queryFn: () => visitService.list({ status: 'closed', department_id: deptId }),
     refetchInterval: 30_000,
   })
+
+  const { data: closedVisits = [] } = closedList
+  // The completed tab joins both lists.
+  const completedList = {
+    isLoading: consultedList.isLoading || closedList.isLoading, isError: consultedList.isError || closedList.isError,
+    refetch: () => { void consultedList.refetch(); void closedList.refetch() },
+  }
 
   // Pharmacy queue — fetch active items to show status in dispatch cards
   const { data: pharmacyQueue = [], refetch: refetchPharmacyQueue } = useQuery({
@@ -306,6 +317,7 @@ export default function NurseVitalsPage() {
   const { mutate: dispatch, isPending: dispatching } = useMutation({
     mutationFn: ({ visitId, action }: { visitId: string; action: 'pharmacy' | 'lab' }) =>
       visitService.dispatch(visitId, action),
+    meta: { failed: 'The patient was not sent.' },
     onSuccess: () => {
       qc.invalidateQueries({ queryKey: ['visits'] })
       setDispatchConfirm(null)
@@ -318,6 +330,7 @@ export default function NurseVitalsPage() {
   const { mutate: closeVisit, isPending: closing } = useMutation({
     mutationFn: ({ visitId, billing }: { visitId: string; billing: boolean }) =>
       visitService.dispatch(visitId, billing ? 'billing' : 'close'),
+    meta: { failed: 'The visit was not closed.' },
     onSuccess: (_, vars) => {
       qc.invalidateQueries({ queryKey: ['visits'] })
       setClosingVisit(null)
@@ -438,14 +451,15 @@ export default function NurseVitalsPage() {
               <h2 className="text-sm font-semibold text-gray-700">Awaiting Vitals ({registeredVisits.length})</h2>
             </div>
             <div className="divide-y divide-gray-100">
-              {registeredVisits.length === 0 ? (
+              <ListState list={nurseList} isEmpty={registeredVisits.length === 0} empty={
                 <div className="p-8 text-center text-gray-400">
                   <svg className="w-10 h-10 mx-auto mb-2 text-gray-300" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                     <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={1.5} d="M9 12l2 2 4-4m6 2a9 9 0 11-18 0 9 9 0 0118 0z" />
                   </svg>
                   All caught up!
                 </div>
-              ) : registeredVisits.map(v => (
+              } />
+              {registeredVisits.map(v => (
                 <div key={v.id}>
                   <button
                     onClick={() => openPatient(selectedVisit?.id === v.id ? null : v)}
@@ -629,11 +643,12 @@ export default function NurseVitalsPage() {
           <div className="px-1 flex items-center justify-between">
             <h2 className="text-sm font-semibold text-gray-700">Dispatch Queue ({dispatchVisits.length})</h2>
           </div>
-          {dispatchVisits.length === 0 ? (
+          <ListState list={consultedList} isEmpty={dispatchVisits.length === 0} empty={
             <div className="bg-white rounded-xl border border-gray-200 p-10 text-center text-gray-400">
               No patients awaiting dispatch
             </div>
-          ) : dispatchVisits.map(v => {
+          } />
+          {dispatchVisits.map(v => {
             const consultationCompleted = v.status === 'CONSULTATION_COMPLETED' || v.status === 'prescription_done'
             const canPharmacy = consultationCompleted || v.status === 'dispatched_lab'
             const canLab = (consultationCompleted || v.status === 'dispatched_pharmacy') && v.has_lab_order === true
@@ -741,9 +756,9 @@ export default function NurseVitalsPage() {
             </button>
             {completedOpen && (
               <div className="divide-y divide-gray-100 border-t border-gray-100">
-                {completedVisits.length === 0 ? (
-                  <div className="p-6 text-center text-gray-400 text-sm">No completed visits yet today</div>
-                ) : completedVisits.map(v => {
+                <ListState list={completedList} isEmpty={completedVisits.length === 0}
+                  empty={<div className="p-6 text-center text-gray-400 text-sm">No completed visits yet today</div>} />
+                {completedVisits.map(v => {
                   const badge = statusBadge(v.status)
                   return (
                     <div key={v.id} className="flex items-center justify-between px-4 py-3">

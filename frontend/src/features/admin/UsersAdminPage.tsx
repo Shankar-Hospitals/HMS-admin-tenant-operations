@@ -181,12 +181,14 @@ export default function UsersAdminPage() {
   })
 
   const assignMut = useMutation({
+    meta: { failed: 'The department was not assigned.' },
     mutationFn: ({ userId, deptId }: { userId: string; deptId: string }) =>
       nurseDeptService.assign(userId, deptId),
     onSuccess: () => qc.invalidateQueries({ queryKey: ['nurse-departments'] }),
   })
 
   const unassignMut = useMutation({
+    meta: { failed: 'The department was not removed.' },
     mutationFn: ({ userId, deptId }: { userId: string; deptId: string }) =>
       nurseDeptService.unassign(userId, deptId),
     onSuccess: () => qc.invalidateQueries({ queryKey: ['nurse-departments'] }),

@@ -1,4 +1,5 @@
 import axios from 'axios'
+import { noteFailure, noteReached } from '@/lib/connectionStore'
 import { useAuthStore } from '@/features/auth/authStore'
 
 const apiClient = axios.create({
@@ -17,8 +18,9 @@ apiClient.interceptors.request.use((config) => {
 
 // On 401, attempt silent refresh then retry once; if that also fails, mark session expired
 apiClient.interceptors.response.use(
-  (response) => response,
+  (response) => { noteReached(); return response },
   async (error) => {
+    noteFailure(error)
     const originalRequest = error.config
     if (error.response?.status === 401 && !originalRequest._retry) {
       originalRequest._retry = true
