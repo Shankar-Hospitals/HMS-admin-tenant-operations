@@ -20,6 +20,7 @@ from app.core.prescription_pdf_service import canonical_prescription_snapshot
 from app.services.prescription_clinical import clinical_sections
 from app.services.translations import translation_section
 from app.services.referrals import mark_seen as mark_referral_seen
+from app.services.specialist_opinions import OpinionError, check_ready_to_complete
 from app.services.appointment_lifecycle import complete_linked_appointment
 from app.services.audit_service import record_audit
 from app.services.patient_routing import ensure_route
@@ -97,6 +98,10 @@ async def complete_consultation(session: AsyncSession, visit_id: uuid.UUID, curr
         return visit, route
     if visit.status != VisitStatus.IN_CONSULTATION.value:
         raise HTTPException(status_code=409, detail=f"Consultation cannot be completed from {visit.status}")
+    try:   # A-64: not while a specialist opinion is awaited or unread
+        await check_ready_to_complete(session, visit)
+    except OpinionError as exc:
+        raise HTTPException(status_code=exc.status_code, detail=str(exc)) from exc
 
     consultation.completed_at = consultation.completed_at or now
     consultation.status = "completed"

@@ -260,6 +260,24 @@ stateDiagram-v2
     REFERRED --> CANCELLED: referring doctor / admin, with reason
 ```
 
+### Specialist opinion (A-64)
+
+```mermaid
+stateDiagram-v2
+    [*] --> REQUESTED: visit's doctor asks a doctor or department
+    REQUESTED --> SEE_PATIENT: specialist will see the patient
+    SEE_PATIENT --> REQUESTED: back to reports only, or the patient declines at reception
+    REQUESTED --> ANSWERED: specialist signs, from the reports
+    SEE_PATIENT --> ANSWERED: specialist signs, after seeing the patient
+    REQUESTED --> DECLINED: specialist, with reason
+    SEE_PATIENT --> DECLINED: specialist, with reason
+    REQUESTED --> CANCELLED: visit's doctor / admin, with reason
+    SEE_PATIENT --> CANCELLED: visit's doctor / admin, with reason
+```
+
+The visit stays `IN_CONSULTATION` with its own doctor throughout, and cannot be completed while an opinion is
+`REQUESTED`, `SEE_PATIENT`, or `ANSWERED` and unread. `billing_status` is separate: `NONE`, `UNBILLED`, `BILLED`.
+
 ### Medical certificate (A-27)
 
 ```mermaid

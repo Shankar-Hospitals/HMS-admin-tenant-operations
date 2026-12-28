@@ -35,11 +35,13 @@ from app.models.tenant.patient_route import PatientRoute, PatientRouteConfigurat
 from app.models.tenant.pharmacy_queue import PharmacyQueue
 from app.models.tenant.prescription import Prescription, PrescriptionItem
 from app.models.tenant.queue_token import QueueToken
+from app.models.tenant.specialist_opinion import SpecialistOpinion
 from app.models.tenant.visit import Visit, VisitStatus
 from app.services.consultation_completion import complete_consultation
 from app.services.patient_routing import expire_steps, present_step, transition_service_step
 
 _TABLES = [
+    SpecialistOpinion.__table__,  # A-64: completion checks for awaited opinions
     OutboxEvent.__table__,  # A-03: emit_event() writes here in the same transaction
     Vitals.__table__, PatientAllergy.__table__, ClinicalAlert.__table__,  # A-17: PDF snapshot reads them
     Referral.__table__,  # A-18: completion marks a referral seen

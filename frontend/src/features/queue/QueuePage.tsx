@@ -13,6 +13,7 @@ import { useViewOnly } from '@/hooks/useViewOnly'
 import { ViewOnlyBanner } from '@/components/shared/ViewOnlyBanner'
 import PatientConsentPanel from '@/features/privacy/PatientConsentPanel'
 import { ProceduresToBill } from '@/features/procedures/ProcedurePanels'
+import OpinionDesk from '@/features/opinions/OpinionDesk'
 import { useAuthStore } from '@/features/auth/authStore'
 
 const PRIORITY_BADGE: Record<string, string> = {
@@ -256,6 +257,7 @@ export default function QueuePage() {
       </div>
       <ViewOnlyBanner />
       {canBillProcedures && <ProceduresToBill />}
+      {canBillProcedures && <OpinionDesk />}
 
       {/* Department filter */}
       {departments.length > 0 && (

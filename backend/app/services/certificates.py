@@ -198,7 +198,7 @@ def decode_signature(value: str) -> bytes:
         raise SignedFileError("The signature image is too large")
     if not data.startswith(_MAGIC[0][0]):
         raise SignedFileError("The signature must be a PNG image")
-    _verify_image(data)
+    verify_image(data)
     return data
 
 
@@ -209,11 +209,11 @@ def check_scan(data: bytes) -> tuple[str, str]:
         raise SignedFileError("The scan is larger than 5 MB")
     content_type, ext = sniff(data)
     if content_type != "application/pdf":
-        _verify_image(data)
+        verify_image(data)
     return content_type, ext
 
 
-def _verify_image(data: bytes) -> None:
+def verify_image(data: bytes) -> None:
     from PIL import Image, UnidentifiedImageError
 
     try:

@@ -20,7 +20,7 @@ export function WaitingForTestList({ visits, selectedId, onOpen, onCallBackIn }:
   return (
     <section aria-label="Waiting for test" className="bg-white rounded-xl border border-violet-200 overflow-hidden">
       <div className="px-4 py-2.5 bg-violet-50 border-b border-violet-200 flex items-center">
-        <h2 className="text-xs font-semibold text-violet-800">Waiting for test</h2>
+        <h2 className="text-xs font-semibold text-violet-800">Waiting for test or opinion</h2>
         <span className="ml-auto text-xs bg-violet-100 text-violet-800 px-1.5 py-0.5 rounded-full font-medium">{waiting.length}</span>
       </div>
       <ul className="divide-y divide-violet-100">

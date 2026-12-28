@@ -560,6 +560,7 @@ Review document: https://claude.ai/artifact/HqTKTn9bQqjFWprGanEZfw
 | 22 | A-61 Waiting for test during a consultation | requested 26 Dec |
 | 23 | A-62 Keep typed notes when the doctor switches patients | requested 27 Dec |
 | 24 | A-63 Keep typed notes when the doctor leaves the page | requested 27 Dec |
+| 25 | A-64 Specialist opinion on a visit | requested 28 Dec |
 
 A-24/A-25 (website), A-35 (ABDM), A-30 (insurance) and A-44 (kiosk) keep their existing places. If the hospital
 is empanelled under PM-JAY or a state scheme, A-35 moves up to order 7.
@@ -827,6 +828,23 @@ meanwhile. No API change, no migration. The app moves to a React Router data rou
 **Acceptance criteria:** if saving fails, the page stays open with the text and the reason; nothing is saved or asked when
 nothing changed; clicking twice never saves twice; a user whose session has ended can still reach the sign-in page.
 **Out of scope:** unsaved medicines on the prescription page, notes typed when the session ends, a power cut or crash.
+
+### [x] A-64 Specialist opinion on a visit
+**Scope:** the visit's doctor asks another doctor, or a department, for an opinion and keeps the patient. The specialist
+reads the visit (notes, vitals, allergies, medicines, verified lab results, attached files) and signs an opinion, either
+from the reports or after seeing the patient. The visit's doctor writes the prescription and closes the case. Further
+care by the specialist is a new visit, arranged at reception. Migration 0128 (`specialist_opinions`,
+`specialist_opinion_files`).
+**Decisions (28 Dec):** this is not a hand-over; a hand-over is only for a doctor on leave or unavailable for a long
+time. A review from reports is free and a seen patient pays the specialist's normal fee; the hospital can change both.
+**Acceptance criteria:**
+- The specialist cannot change the notes or the prescription. A signed opinion cannot be changed, and an unsigned draft
+  is not shown to the visit's doctor.
+- The consultation cannot be completed while an opinion is awaited or unread. The doctor can always cancel the request.
+- Reception adds the fee only if the patient agrees, and the token follows. Urgent patients get the token first.
+- Two doctors taking one department request, or two receptionists billing one opinion, never both succeed.
+- Open requests follow the visit's current doctor.
+**Out of scope:** the hand-over itself, specialist tokens on the display board, earlier opinions in the History tab.
 
 ## Track A — Billing (weeks 3–6)
 

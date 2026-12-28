@@ -84,6 +84,16 @@ async def _allocate_token_number(session: AsyncSession, scope_key: str, counter_
     return result.scalar_one()
 
 
+async def reserve_token_number(session: AsyncSession, department_id: uuid.UUID | None,
+                               tenant_timezone: str | None) -> tuple[int, date]:
+    """The next number of a consultation queue, for a patient who joins it without a queue token (A-64).
+
+    Same counter as walk-ins and check-ins, so the number is never given to anyone else that day.
+    """
+    counter_date = tenant_local_date(tenant_timezone)
+    return await _allocate_token_number(session, resolve_scope("consultation", department_id), counter_date), counter_date
+
+
 async def allocate_and_create_token(
     session: AsyncSession,
     token_factory: Callable[[int, str, date], QueueToken],

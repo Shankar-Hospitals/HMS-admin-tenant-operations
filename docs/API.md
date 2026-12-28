@@ -396,6 +396,40 @@ The notes wait encrypted in Redis, without a patient or visit id, until the work
   summary, diagnosis, vitals, allergies, lab tests, referring doctor; no phone or Aadhaar). Stored write-once as
   document type `referral_letter`; a new version only when the content changed.
 
+## Specialist opinions (A-64)
+
+The visit's doctor asks for an opinion and keeps the patient. Paths are under `/api/v1/opinions`. "Visit's doctor" means
+the doctor the visit has now, or a hospital_admin. "Specialist" means the doctor asked, or any doctor of the department
+asked until one of them takes the request. Every change is audited, without clinical text.
+
+| Method | Path | Who | Notes |
+| --- | --- | --- | --- |
+| POST | `` | visit's doctor (not admin) | Asks a doctor or a department. 201. 409 unless the visit is in consultation, or if that doctor or department already has an open request on it. |
+| GET | `/mine` | doctor | Requests on the caller's open visits: awaited, declined, or answered and unread. |
+| GET | `/visit/{visit_id}` | visit's doctor | All requests on a visit. Never includes an unsigned draft. |
+| POST | `/{id}/files` | visit's doctor | Multipart `file`, `label`. PDF, JPEG or PNG, up to 10 MB, 10 files per request. |
+| GET | `/{id}/files/{file_id}` | visit's doctor, specialist | The file. |
+| POST | `/{id}/cancel` | visit's doctor | `{reason}`. If the fee was billed, reception is told a refund is due; nothing is refunded automatically. |
+| POST | `/{id}/read` | visit's doctor | Marks a signed opinion as read. |
+| GET | `/incoming` | doctor | Open requests, urgent first, then those answered in the last 7 days. |
+| GET | `/{id}/case` | specialist | The visit, read only: saved notes, vitals, allergies, medicines, verified lab results. No phone number. |
+| GET | `/{id}/lab-reports/{order_id}` | specialist | Link to a verified lab report of this visit. |
+| POST | `/{id}/see-patient`, `/{id}/reports-only` | specialist | Chooses to see the patient, or goes back to the reports. |
+| POST | `/{id}/call-in` | specialist | Calls the patient in, once they have a token. |
+| PUT | `/{id}/draft` | specialist | Saves a draft. |
+| POST | `/{id}/sign` | specialist | Final. The opinion cannot be changed afterwards. |
+| POST | `/{id}/decline` | specialist | `{reason}`. |
+| GET | `/reception` | reception, billing | Fees to add, refunds due, and patients advised to book with the specialist (24 hours). |
+| POST | `/{id}/bill` | reception, billing | Adds the fee to the visit bill and gives the token. |
+| POST | `/{id}/patient-declines` | reception, billing | `{reason}`. No charge; the specialist answers from the reports. |
+| GET, PUT | `/settings` | hospital_admin | `{review_fee, visit_fee}`. Default `"0"` and `null`; `null` means the specialist's own consultation fee. |
+
+- The token number comes from the specialist department's daily counter and is kept on the opinion. It is not a queue
+  token, so it is not on the display board.
+- An urgent patient, or one with no fee to pay, gets the token at once. The urgent fee is still added at reception.
+- `POST` complete-consultation returns 409 while an opinion on the visit is awaited or unread.
+- `test_wait.tests` on `GET /api/v1/visits` also lists open opinions, so a patient sent away shows as back when answered.
+
 ## Schedule H/H1/X drug register (A-19)
 
 A new report in the existing Pharmacy reports framework (`/api/v1/pharmacy-dashboard`), so it uses the same
