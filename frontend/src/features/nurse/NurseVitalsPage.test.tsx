@@ -27,7 +27,7 @@ const fill = (name: string, value: string) =>
 beforeEach(async () => {
   vi.clearAllMocks()
   vi.mocked(visitService.list).mockImplementation(async params =>
-    (params?.status === 'WAITING_FOR_NURSE' ? [visit] : []) as never)
+    (params?.status?.includes('WAITING_FOR_NURSE') ? [visit] : []) as never)
   vi.mocked(vitalsService.get).mockRejectedValue(new Error('none'))
   vi.mocked(vitalsService.record).mockResolvedValue({} as never)
   render(
@@ -94,11 +94,16 @@ describe('Nurse vitals form', () => {
 describe('Nurse vitals form when moving between patients', () => {
   const value = (name: string) => document.querySelector<HTMLInputElement>(`[name="${name}"]`)?.value
 
+  it('asks for the visits in three requests (HMS-R005)', async () => {
+    const asked = vi.mocked(visitService.list).mock.calls.map(([params]) => params?.status)
+    expect(asked.sort()).toEqual(['CONSULTATION_COMPLETED', 'WAITING_FOR_NURSE,IN_PRE_VITAL', 'closed'])
+  })
+
   it('starts the next patient empty and reloads the first patient\'s own draft', async () => {
     cleanup()
     const second = { ...visit, id: 'visit-2', patient_id: 'patient-2', patient_name: 'Second Patient' }
     vi.mocked(visitService.list).mockImplementation(async params =>
-      (params?.status === 'WAITING_FOR_NURSE' ? [visit, second] : []) as never)
+      (params?.status?.includes('WAITING_FOR_NURSE') ? [visit, second] : []) as never)
     vi.mocked(vitalsService.get).mockImplementation(async id => {
       if (id === 'visit-1') return { status: 'draft', pulse: 111, allergies: 'Penicillin', general_condition: 'stable' } as never
       throw new Error('none')

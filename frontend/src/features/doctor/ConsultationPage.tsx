@@ -4,7 +4,7 @@
  * Shows: patient info, vitals summary, SOAP notes form, ICD-10 diagnosis
  * Handles visits in WAITING_FOR_DOCTOR → "Call In" moves them to IN_CONSULTATION
  */
-import { Fragment, useState, useCallback, useEffect, useRef } from 'react'
+import { Fragment, useState, useEffect, useMemo, useRef } from 'react'
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
 import { useNavigate, useLocation } from 'react-router-dom'
 import { useForm, useFieldArray } from 'react-hook-form'
@@ -17,6 +17,7 @@ import { visitService, vitalsService, consultationService } from '@/services/vis
 import { patientService } from '@/services/patientService'
 import { labService } from '@/services/labService'
 import { useWebSocket } from '@/hooks/useWebSocket'
+import { useRefreshSoon } from '@/hooks/useRefreshSoon'
 import type { Visit, Vitals, PatientHistoryItem, Consultation } from '@/types/common'
 import ClinicalAlertBanner from '@/components/shared/ClinicalAlertBanner'
 import BookFollowUpButton from '@/components/shared/BookFollowUpButton'
@@ -47,14 +48,8 @@ function PriorityBadge({ priority }: { priority?: string }) {
   return null
 }
 
-const COMPLETED_STATUSES = [
-  'prescription_done',
-  'dispatched_pharmacy',
-  'dispatched_lab',
-  'dispatched_both',
-  'billing_pending',
-  'closed',
-] as const
+// The old statuses (prescription_done, dispatched_*, billing_pending) are all CONSULTATION_COMPLETED on the server.
+const COMPLETED_STATUSES = 'CONSULTATION_COMPLETED,closed'
 
 const diagnosisList = z.array(z.object({
   code: z.string(),
@@ -209,18 +204,14 @@ export default function ConsultationPage() {
   const navigate = useNavigate()
   const location = useLocation()
 
-  const { data: visits = [], refetch } = useQuery({
-    queryKey: ['visits', 'vitals_done'],
-    queryFn: () => visitService.list({ status: 'vitals_done' }),
+  // Waiting, and already with the doctor (called in, or saved but not yet completed): one request (HMS-R005)
+  const { data: openVisits = [], refetch } = useQuery({
+    queryKey: ['visits', 'doctor-open'],
+    queryFn: () => visitService.list({ status: 'vitals_done,in_consultation' }),
     refetchInterval: 30_000,
   })
-
-  // Patients already with the doctor: called in, or consultation saved but not yet completed
-  const { data: inConsultationVisits = [], refetch: refetchInConsultation } = useQuery({
-    queryKey: ['visits', 'in_consultation'],
-    queryFn: () => visitService.list({ status: 'in_consultation' }),
-    refetchInterval: 30_000,
-  })
+  const inConsultationVisits = useMemo(() => openVisits.filter(v => v.status === 'IN_CONSULTATION'), [openVisits])
+  const visits = openVisits.filter(v => v.status !== 'IN_CONSULTATION')
 
   // Count of patients still being prepared by nurse
   const { data: preparingVisits = [] } = useQuery({
@@ -230,17 +221,14 @@ export default function ConsultationPage() {
   })
 
   // All statuses that come after consultation (completed for the day)
-  const completedQueries = COMPLETED_STATUSES.map(status =>
-    // eslint-disable-next-line react-hooks/rules-of-hooks
-    useQuery({
-      queryKey: ['visits', status],
-      queryFn: () => visitService.list({ status }),
-      refetchInterval: 30_000,
-    })
-  )
+  // Only history: the doctor's own actions and its interval refresh it, live updates do not.
+  const { data: finishedVisits = [] } = useQuery({
+    queryKey: ['visits', 'doctor-finished'],
+    queryFn: () => visitService.list({ status: COMPLETED_STATUSES }),
+    refetchInterval: 30_000,
+  })
   const todayStr = new Date().toLocaleDateString('en-CA')
-  const completedVisits = completedQueries
-    .flatMap(q => q.data ?? [])
+  const completedVisits = finishedVisits
     .filter(v => new Date(v.created_at).toLocaleDateString('en-CA') === todayStr)
     .sort((a, b) => new Date(b.created_at).getTime() - new Date(a.created_at).getTime())
 
@@ -250,13 +238,7 @@ export default function ConsultationPage() {
     enabled: !!selectedVisit && activeTab === 'history',
   })
 
-  const onUpdate = useCallback(() => {
-    refetch()
-    refetchInConsultation()
-    completedQueries.forEach(q => q.refetch())
-  // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [refetch, refetchInConsultation])
-
+  const onUpdate = useRefreshSoon(refetch)
   useWebSocket('visit:update', onUpdate)
 
   const {
@@ -679,7 +661,7 @@ export default function ConsultationPage() {
           </div>
         )}
 
-        <CoverList onTaken={() => { refetch(); refetchInConsultation() }} />
+        <CoverList onTaken={() => { refetch() }} />
 
         {/* Completed Today — expandable */}
         <div className="bg-white rounded-xl border border-gray-200 overflow-hidden">

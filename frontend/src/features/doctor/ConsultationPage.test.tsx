@@ -84,7 +84,7 @@ beforeEach(() => {
   vi.clearAllMocks()
   navigateMock.mockClear()
   mockedVisitService.list.mockImplementation(({ status }: { status?: string } = {}) =>
-    Promise.resolve(status === 'vitals_done' ? [visit as unknown as Visit] : []),
+    Promise.resolve(status?.includes('vitals_done') ? [visit as unknown as Visit] : []),
   )
   mockedVisitService.updateStatus.mockResolvedValue({ ...visit, status: 'IN_CONSULTATION' } as never)
   mockedVitalsService.get.mockResolvedValue(null as never)
@@ -194,7 +194,7 @@ describe('ConsultationPage — A-49 abnormal vitals', () => {
   it('marks the patient in the doctor queue and in the consultation header', async () => {
     const flag = { field: 'spo2', label: 'SpO2', value: 88, unit: '%', direction: 'low' as const, limit: 92, text: 'SpO2 88 %, below 92' }
     mockedVisitService.list.mockImplementation(({ status }: { status?: string } = {}) =>
-      Promise.resolve(status === 'vitals_done' ? [{ ...visit, vital_flags: [flag] } as unknown as Visit] : []))
+      Promise.resolve(status?.includes('vitals_done') ? [{ ...visit, vital_flags: [flag] } as unknown as Visit] : []))
     mockedVitalsService.get.mockResolvedValue({ id: 'vt1', visit_id: 'visit-1', recorded_at: '2026-12-14T08:00:00Z', flags: [flag] } as never)
     renderPage()
     expect(await screen.findByRole('img', { name: 'Abnormal vitals: SpO2 88 %, below 92' })).toBeInTheDocument()
@@ -207,7 +207,7 @@ describe('ConsultationPage — resuming a saved consultation', () => {
   it('keeps the form locked until the saved consultation has loaded', async () => {
     const savedVisit = { ...visit, id: 'visit-5', status: 'IN_CONSULTATION', patient_name: 'Meena Saved' }
     mockedVisitService.list.mockImplementation(({ status }: { status?: string } = {}) =>
-      Promise.resolve(status === 'in_consultation' ? [savedVisit as unknown as Visit] : []))
+      Promise.resolve(status?.includes('in_consultation') ? [savedVisit as unknown as Visit] : []))
     let resolveGet: (value: unknown) => void = () => {}
     mockedConsultationService.get.mockImplementation(() => new Promise(resolve => { resolveGet = resolve }) as never)
     renderPage()
@@ -236,7 +236,7 @@ describe('ConsultationPage — A-47 advice, diagnosis and amendments', () => {
 
   function withCompletedVisit() {
     mockedVisitService.list.mockImplementation(({ status }: { status?: string } = {}) =>
-      Promise.resolve(status === 'closed' ? [completedVisit as unknown as Visit] : []))
+      Promise.resolve(status?.includes('closed') ? [completedVisit as unknown as Visit] : []))
     mockedConsultationService.get.mockResolvedValue(completed as never)
   }
 
@@ -378,7 +378,7 @@ describe('ConsultationPage — switching between patients', () => {
 
   beforeEach(() => {
     mockedVisitService.list.mockImplementation(({ status }: { status?: string } = {}) =>
-      Promise.resolve((status === 'vitals_done' ? [ravi] : status === 'in_consultation' ? [asha] : []) as unknown as Visit[]))
+      Promise.resolve((status?.includes('vitals_done') ? [ravi, asha] : []) as unknown as Visit[]))
     mockedVisitService.updateStatus.mockResolvedValue({ ...ravi, status: 'IN_CONSULTATION' } as never)
     mockedConsultationService.get.mockResolvedValue(ashaNotes as never)
   })
@@ -407,11 +407,11 @@ describe('ConsultationPage — switching between patients', () => {
   })
 
   it('returning from the prescription page resumes that patient once, not again when the lists refresh', async () => {
-    let inConsultation = [asha]
+    let visitsNow = [ravi, asha]
     mockedVisitService.list.mockImplementation(({ status }: { status?: string } = {}) =>
-      Promise.resolve((status === 'vitals_done' ? [ravi] : status === 'in_consultation' ? inConsultation : []) as unknown as Visit[]))
+      Promise.resolve((status?.includes('vitals_done') ? visitsNow : []) as unknown as Visit[]))
     mockedVisitService.updateStatus.mockImplementation(async () => {
-      inConsultation = [asha, { ...ravi, status: 'IN_CONSULTATION' }]
+      visitsNow = [asha, { ...ravi, status: 'IN_CONSULTATION' }]
       return { ...ravi, status: 'IN_CONSULTATION' } as never
     })
     renderPage([{ pathname: '/', state: { resumeVisitId: 'visit-asha' } }])
@@ -426,6 +426,15 @@ describe('ConsultationPage — switching between patients', () => {
     fireEvent.click(screen.getByRole('button', { name: /ravi waiting.*in consultation/i }))
     await new Promise(resolve => setTimeout(resolve, 0))
     expect(complaint()).toHaveValue('Knee pain')
+  })
+})
+
+describe('ConsultationPage — requests (HMS-R005)', () => {
+  it('asks once for the waiting and called-in patients and once for the finished ones', async () => {
+    renderPage()
+    await screen.findByRole('button', { name: /call in/i })
+    const asked = mockedVisitService.list.mock.calls.map(([params]) => params?.status)
+    expect(asked.sort()).toEqual(['CONSULTATION_COMPLETED,closed', 'vitals_done,in_consultation', 'vitals_recorded'])
   })
 })
 
@@ -461,7 +470,7 @@ describe('ConsultationPage — waiting for test (A-61)', () => {
     test_wait: { sent_at: new Date(Date.now() - 12 * 60_000).toISOString(), note: null, tests: [{ name: 'ECG', done: back }], back },
   })
   const listAway = (...visits: unknown[]) => mockedVisitService.list.mockImplementation(({ status }: { status?: string } = {}) =>
-    Promise.resolve((status === 'in_consultation' ? visits : []) as Visit[]))
+    Promise.resolve((status?.includes('in_consultation') ? visits : []) as Visit[]))
 
   it('saves unfinished notes, sends the patient and frees the form for the next one', async () => {
     mockedConsultationService.create.mockResolvedValue({ id: 'c1', visit_id: 'visit-1', status: 'draft' } as never)
@@ -534,7 +543,7 @@ describe('ConsultationPage — typed notes are kept when switching patients (A-6
 
   beforeEach(() => {
     mockedVisitService.list.mockImplementation(({ status }: { status?: string } = {}) => Promise.resolve(
-      (status === 'vitals_done' ? [visit, second] : status === 'in_consultation' ? [inRoom] : []) as unknown as Visit[]))
+      (status?.includes('vitals_done') ? [visit, second, inRoom] : []) as unknown as Visit[]))
     mockedConsultationService.create.mockResolvedValue({ id: 'c1', visit_id: 'visit-1', status: 'draft' } as never)
   })
 
@@ -556,7 +565,7 @@ describe('ConsultationPage — typed notes are kept when switching patients (A-6
   it('updates a saved consultation when another patient is opened, and only if something changed', async () => {
     mockedConsultationService.get.mockImplementation((id: string) => Promise.resolve({ id: `c-${id}`, visit_id: id, status: 'draft', chief_complaint: `Saved ${id}` } as never))
     mockedVisitService.list.mockImplementation(({ status }: { status?: string } = {}) => Promise.resolve(
-      (status === 'in_consultation' ? [inRoom, { ...inRoom, id: 'visit-4', patient_name: 'Kiran Patient' }] : []) as unknown as Visit[]))
+      (status?.includes('in_consultation') ? [inRoom, { ...inRoom, id: 'visit-4', patient_name: 'Kiran Patient' }] : []) as unknown as Visit[]))
     renderPage()
     fireEvent.click(await screen.findByText('Meena Patient'))
     await waitFor(() => expect(complaint()).toHaveValue('Saved visit-3'))

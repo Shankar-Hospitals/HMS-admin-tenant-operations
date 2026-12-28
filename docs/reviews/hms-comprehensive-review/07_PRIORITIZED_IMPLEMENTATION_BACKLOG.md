@@ -199,7 +199,7 @@ Priority: P0 must be fixed before the stage it blocks, P1 next, P2 useful, P3 la
 | Risks | Results depend on server hardware |
 | Rollback | Configuration can be reverted |
 | Business approval required | No |
-| Status | Proposed, not started |
+| Status | Done, waiting for review; repeat the run on the staging server |
 
 ### HMS-R006
 

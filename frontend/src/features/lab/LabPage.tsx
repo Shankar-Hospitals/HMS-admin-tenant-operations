@@ -5,10 +5,11 @@
  * Features: per-test critical flags, normal ranges, PDF/image upload, sample rejection,
  *           doctor notification via WebSocket on results ready.
  */
-import { useRef, useState, useCallback } from 'react'
+import { useRef, useState } from 'react'
 import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { labService } from '@/services/labService'
 import { useWebSocket } from '@/hooks/useWebSocket'
+import { useRefreshSoon } from '@/hooks/useRefreshSoon'
 import LoadMore from '@/components/shared/LoadMore'
 import { useWorklist } from '@/hooks/useWorklist'
 import type { CriticalValue, LabOrder } from '@/types/common'
@@ -49,8 +50,9 @@ export default function LabPage() {
   const worklist = useWorklist(['lab-orders'], labService.listOrders, { refetchInterval: 30_000 })
   const { items: orders, refetch } = worklist
 
-  useWebSocket('lab:update', useCallback(() => refetch(), [refetch]))
-  useWebSocket('visit:update', useCallback(() => refetch(), [refetch]))
+  const refreshSoon = useRefreshSoon(refetch)
+  useWebSocket('lab:update', refreshSoon)
+  useWebSocket('visit:update', refreshSoon)
 
   const openResultsModal = (order: LabOrder) => {
     const initial: Record<string, string> = {}

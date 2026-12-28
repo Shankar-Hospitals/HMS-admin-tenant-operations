@@ -2,7 +2,7 @@ from typing import Optional
 import uuid
 from datetime import date, datetime
 
-from sqlalchemy import Date, DateTime, ForeignKey, Integer, String, Text, UniqueConstraint, func
+from sqlalchemy import Date, DateTime, ForeignKey, Index, Integer, String, Text, UniqueConstraint, func
 from sqlalchemy.orm import Mapped, mapped_column
 
 from app.db.base import Base
@@ -12,6 +12,7 @@ class QueueToken(Base):
     __tablename__ = "queue_tokens"
     __table_args__ = (
         UniqueConstraint("token_scope", "token_date", "token_no", name="uq_queue_tokens_scope_date_token_no"),
+        Index("ix_queue_tokens_issued_at", "issued_at"),
     )
 
     id: Mapped[uuid.UUID] = mapped_column(primary_key=True, default=uuid.uuid4)

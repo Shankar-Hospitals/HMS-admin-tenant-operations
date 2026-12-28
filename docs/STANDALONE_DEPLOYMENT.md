@@ -147,6 +147,10 @@ target.
 - **Worker queue**: dead outbox events and stuck notifications. The queries are in `docs/GO_LIVE_RUNBOOK.md`,
   section 6.
 
+- **Load**: `scripts/load/morning_rush.py` plays 50 staff with their pages open while patients arrive (HMS-R005).
+  It creates made-up patients, so run it only against a test hospital, never against a hospital in use. The top of the
+  file explains the settings.
+
 ## 6. Optional: picture suggestions from the notes (A-60)
 
 A small language model on this server suggests patient-screen pictures from the doctor's notes. It needs no internet

@@ -163,6 +163,8 @@ Endpoints:
   A bill-level `discount` is spread over the new lines (to the paisa) before GST. A non-zero `tax` is refused (422):
   GST comes from the lines. Returns the visit bill (201). No longer 409 when a draft exists: the charges are added.
 - `GET /api/v1/billing/visit/{visit_id}` — the live visit bill when there is one, else the latest invoice.
+- `GET /api/v1/billing/queue-bills` — the same bill for every visit with a queue token from the last 24 hours, in one
+  call: `[{visit_id, id, status, total, razorpay_order_id}]` (HMS-R005; the queue page asked once per patient).
 - `GET /api/v1/billing/visit/{visit_id}/statement` — every live invoice of the visit with its lines, totals,
   paid, balance and a GST summary by rate.
 - `GET /api/v1/billing/{invoice_id}/lines` — the invoice's lines.
@@ -989,7 +991,8 @@ whole table. By default they return today's rows (hospital time zone) plus older
 
 - `date_from`, `date_to` (`YYYY-MM-DD`): every row of those days instead, whatever its status. 422 if reversed.
 - `patient_id` (visits) or `visit_id` (lab, billing): every row of that patient or visit.
-- `status` narrows any of these. `page` starts at 1; `page_size` is 100 by default and at most 200.
+- `status` narrows any of these. `GET /visits` takes several, separated by commas (HMS-R005):
+  `status=WAITING_FOR_NURSE,IN_PRE_VITAL`. `page` starts at 1; `page_size` is 100 by default and at most 200.
 - `X-Total-Count` is the number of matching rows on all pages.
 - Today's rows come first (visits: emergency, then senior citizen), then older rows, newest first. Bills are newest first.
 

@@ -1,13 +1,14 @@
-import { useState, useCallback, useEffect } from 'react'
+import { useState, useCallback, useEffect, useMemo } from 'react'
 import { useLocation, useNavigate, useSearchParams } from 'react-router-dom'
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
 import { useWebSocket } from '@/hooks/useWebSocket'
+import { useRefreshSoon } from '@/hooks/useRefreshSoon'
 import { queueService } from '@/services/queueService'
 import { patientService } from '@/services/patientService'
 import { useFollowUpEligibility } from '@/services/patientClinicalService'
-import { departmentService, doctorService, billingService } from '@/services/clinicalService'
+import { departmentService, doctorService, billingService, type QueueBill } from '@/services/clinicalService'
 import { RegisterPatientModal } from '@/components/shared/RegisterPatientModal'
-import type { Doctor, Patient, QueueToken, Invoice } from '@/types/common'
+import type { Doctor, Patient, QueueToken } from '@/types/common'
 import { issueErrorFrom, type IssueError } from './issueError'
 import { isUrgentPriority, type NewVisitState } from './newVisit'
 import { useViewOnly } from '@/hooks/useViewOnly'
@@ -90,6 +91,15 @@ export default function QueuePage() {
     refetchInterval: 30_000,
   })
 
+  // Billing is not shown to monitoring roles (operations manager): no bill request at all.
+  const { data: bills } = useQuery({
+    queryKey: ['queue-bills'],
+    queryFn: () => billingService.listQueueBills(),
+    refetchInterval: 12_000,
+    enabled: !viewOnly,
+  })
+  const billByVisit = useMemo(() => new Map(bills?.map(bill => [bill.visit_id, bill])), [bills])
+
   const { data: patients = [] } = useQuery({
     queryKey: ['patients', patientSearch],
     queryFn: () => patientService.list(patientSearch || undefined),
@@ -123,10 +133,13 @@ export default function QueuePage() {
     staleTime: 30_000,
   })
 
-  useWebSocket('queue:update', useCallback(() => { refetch() }, [refetch]))
+  useWebSocket('queue:update', useRefreshSoon(() => {
+    refetch()
+    qc.invalidateQueries({ queryKey: ['queue-bills'] })
+  }))
   useWebSocket('pos:payment', useCallback(() => {
     refetch()
-    qc.invalidateQueries({ queryKey: ['invoice-by-visit'] })
+    qc.invalidateQueries({ queryKey: ['queue-bills'] })
   }, [refetch, qc]))
 
   // Arriving from Register Visit → Walk-In opens the issue form directly.
@@ -184,6 +197,7 @@ export default function QueuePage() {
     onError: (error) => setIssueError(issueErrorFrom(error)),
     onSuccess: (token) => {
       qc.invalidateQueries({ queryKey: ['queue'] })
+      qc.invalidateQueries({ queryKey: ['queue-bills'] })
       qc.invalidateQueries({ queryKey: ['opinions'] })
       closeIssue()
       if (token.visit_id && !waiveFee) {
@@ -218,14 +232,14 @@ export default function QueuePage() {
   // ── Payment recovery actions (receptionist) ────────────────────────────────
   const { mutate: resendPos } = useMutation({
     mutationFn: (invoiceId: string) => billingService.resendPos(invoiceId),
-    onSuccess: () => qc.invalidateQueries({ queryKey: ['invoice-by-visit'] }),
+    onSuccess: () => qc.invalidateQueries({ queryKey: ['queue-bills'] }),
   })
 
   const { mutate: admitPatient } = useMutation({
     mutationFn: (invoiceId: string) => billingService.admitPatient(invoiceId),
     onSuccess: () => {
       qc.invalidateQueries({ queryKey: ['queue'] })
-      qc.invalidateQueries({ queryKey: ['invoice-by-visit'] })
+      qc.invalidateQueries({ queryKey: ['queue-bills'] })
     },
   })
 
@@ -233,7 +247,7 @@ export default function QueuePage() {
     mutationFn: (invoiceId: string) => billingService.syncPayment(invoiceId),
     onSuccess: () => {
       qc.invalidateQueries({ queryKey: ['queue'] })
-      qc.invalidateQueries({ queryKey: ['invoice-by-visit'] })
+      qc.invalidateQueries({ queryKey: ['queue-bills'] })
     },
   })
 
@@ -356,7 +370,7 @@ export default function QueuePage() {
                 </td>
                 <td className="px-4 py-3">
                   {token.visit_id
-                    ? <PaymentCell visitId={token.visit_id} />
+                    ? <PaymentCell bill={billByVisit.get(token.visit_id)} />
                     : <span className="text-xs text-gray-400">—</span>
                   }
                 </td>
@@ -368,7 +382,7 @@ export default function QueuePage() {
                     <div className="flex items-center gap-2 flex-wrap">
                       {token.visit_id && (
                         <PaymentActions
-                          visitId={token.visit_id}
+                          bill={billByVisit.get(token.visit_id)}
                           onResendPos={resendPos}
                           onSyncAndAdmit={syncAndAdmit}
                           onAdmitManually={admitPatient}
@@ -443,7 +457,7 @@ export default function QueuePage() {
                       <td className="px-4 py-3 text-gray-500 text-xs">{token.doctor_name || '—'}</td>
                       <td className="px-4 py-3">
                         {token.visit_id
-                          ? <PaymentCell visitId={token.visit_id} />
+                          ? <PaymentCell bill={billByVisit.get(token.visit_id)} />
                           : <span className="text-xs text-gray-400">—</span>
                         }
                       </td>
@@ -1020,62 +1034,42 @@ function ConfirmRow({ label, value, sub, highlight }: { label: string; value: st
 }
 
 // ── Payment status chip shown in the Payment column ───────────────────────────
-function PaymentCell({ visitId }: { visitId: string }) {
-  // Billing is not shown to monitoring roles (operations manager): no invoice request at all.
-  const viewOnly = useViewOnly()
-  const { data: invoice, isLoading } = useQuery<Invoice>({
-    queryKey: ['invoice-by-visit', visitId],
-    queryFn: () => billingService.getByVisit(visitId),
-    refetchInterval: 12_000,
-    retry: false,
-    enabled: !viewOnly,
-  })
+function PaymentCell({ bill }: { bill?: QueueBill }) {
+  if (!bill) return <span className="text-xs text-gray-400">—</span>
 
-  if (viewOnly) return <span className="text-xs text-gray-400">—</span>
-
-  if (isLoading) return <span className="text-xs text-gray-400">—</span>
-  if (!invoice)  return <span className="text-xs text-gray-400">—</span>
-
-  const isPaid = invoice.status === 'paid'
+  const isPaid = bill.status === 'paid'
   return (
     <span className={`inline-flex items-center text-xs px-2 py-0.5 rounded-full font-medium border ${
       isPaid
         ? 'bg-green-50 text-green-700 border-green-200'
         : 'bg-amber-50 text-amber-700 border-amber-200'
     }`}>
-      {isPaid ? `✓ Paid ₹${Number(invoice.total).toFixed(0)}` : `⏳ ₹${Number(invoice.total).toFixed(0)} pending`}
+      {isPaid ? `✓ Paid ₹${Number(bill.total).toFixed(0)}` : `⏳ ₹${Number(bill.total).toFixed(0)} pending`}
     </span>
   )
 }
 
 // ── Payment recovery actions shown in the Actions column for pre_billing ──────
 function PaymentActions({
-  visitId,
+  bill,
   onResendPos,
   onSyncAndAdmit,
   onAdmitManually,
 }: {
-  visitId: string
+  bill?: QueueBill
   onResendPos: (id: string) => void
   onSyncAndAdmit: (id: string) => void
   onAdmitManually: (id: string) => void
 }) {
-  const { data: invoice } = useQuery<Invoice>({
-    queryKey: ['invoice-by-visit', visitId],
-    queryFn: () => billingService.getByVisit(visitId),
-    refetchInterval: 12_000,
-    retry: false,
-  })
+  if (!bill || bill.status === 'paid') return null
 
-  if (!invoice || invoice.status === 'paid') return null
-
-  const hasPosOrder = !!invoice.razorpay_order_id
+  const hasPosOrder = !!bill.razorpay_order_id
 
   return (
     <>
       {hasPosOrder && (
         <button
-          onClick={() => onResendPos(invoice.id)}
+          onClick={() => onResendPos(bill.id)}
           title="Re-send payment request to POS kiosk"
           className="px-2 py-1 text-xs font-medium rounded-md bg-blue-50 text-blue-700 border border-blue-200 hover:bg-blue-100 whitespace-nowrap"
         >
@@ -1084,7 +1078,7 @@ function PaymentActions({
       )}
       {hasPosOrder && (
         <button
-          onClick={() => onSyncAndAdmit(invoice.id)}
+          onClick={() => onSyncAndAdmit(bill.id)}
           title="Check Razorpay and admit if paid"
           className="px-2 py-1 text-xs font-medium rounded-md bg-purple-50 text-purple-700 border border-purple-200 hover:bg-purple-100 whitespace-nowrap"
         >
@@ -1092,7 +1086,7 @@ function PaymentActions({
         </button>
       )}
       <button
-        onClick={() => onAdmitManually(invoice.id)}
+        onClick={() => onAdmitManually(bill.id)}
         title="Mark as cash paid and admit to queue"
         className="px-2 py-1 text-xs font-medium rounded-md bg-green-50 text-green-700 border border-green-200 hover:bg-green-100 whitespace-nowrap"
       >

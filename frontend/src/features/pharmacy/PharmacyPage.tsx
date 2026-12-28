@@ -8,6 +8,7 @@ import { useCallback, useState } from 'react'
 import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { pharmacyService } from '@/services/pharmacyService'
 import { useWebSocket } from '@/hooks/useWebSocket'
+import { useRefreshSoon } from '@/hooks/useRefreshSoon'
 import LoadMore from '@/components/shared/LoadMore'
 import { useWorklist } from '@/hooks/useWorklist'
 import CancelOrderDialog from './CancelOrderDialog'
@@ -30,8 +31,9 @@ export default function PharmacyPage() {
   const worklist = useWorklist(['pharmacy'], pharmacyService.list, { refetchInterval: 30_000 })
   const { items, refetch } = worklist
 
-  useWebSocket('pharmacy:update', useCallback(() => refetch(), [refetch]))
-  useWebSocket('visit:update', useCallback(() => refetch(), [refetch]))
+  const refreshSoon = useRefreshSoon(refetch)
+  useWebSocket('pharmacy:update', refreshSoon)
+  useWebSocket('visit:update', refreshSoon)
 
   const cancelOrder = useMutation({
     mutationFn: ({ id, reason }: { id: string; reason: string }) => pharmacyService.updateStatus(id, 'cancelled', reason),

@@ -130,6 +130,18 @@ def test_visits_default_to_today_and_older_open_work(small):
     assert exc.value.status_code == 422
 
 
+def test_one_request_can_ask_for_several_statuses(small):
+    """HMS-R005: a page that shows two lists does not need two requests."""
+    waiting = _visit(small, "WAITING_FOR_NURSE")
+    preparing = _visit(small, "IN_PRE_VITAL")
+    _visit(small, "CLOSED")
+    assert set(_visits(small, status_filter="WAITING_FOR_NURSE, IN_PRE_VITAL")[0]) == {waiting, preparing}
+    for unknown in ("WAITING_FOR_NURSE,nonsense", "WAITING_FOR_NURSE,"):
+        with pytest.raises(HTTPException) as exc:
+            _visits(small, status_filter=unknown)
+        assert exc.value.status_code == 422
+
+
 def test_pages_do_not_overlap_and_todays_emergency_comes_first(small):
     old = [_visit(small, "WAITING_FOR_DOCTOR", OLD - timedelta(minutes=i), "emergency") for i in range(2)]
     waiting = [_visit(small, "WAITING_FOR_DOCTOR", NOW, "normal") for _ in range(4)]   # the same instant
