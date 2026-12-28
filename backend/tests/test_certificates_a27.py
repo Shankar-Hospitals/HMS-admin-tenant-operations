@@ -3,7 +3,8 @@ import asyncio
 import base64
 import io
 import uuid
-from datetime import date, timedelta
+from datetime import date, datetime, timedelta
+from zoneinfo import ZoneInfo
 
 import pytest
 from fastapi import HTTPException
@@ -31,6 +32,11 @@ def tenant():
         yield schema
     finally:
         _run(_drop(schema))
+
+
+def _today() -> date:
+    """The hospital's date, which the certificate uses. After midnight in India it is still yesterday in UTC."""
+    return datetime.now(ZoneInfo("Asia/Kolkata")).date()
 
 
 @pytest.fixture(autouse=True)
@@ -100,7 +106,7 @@ def _png() -> bytes:
 
 
 def _sick_leave(visit_id, **kw):
-    today = date.today()
+    today = _today()
     return CertificateCreate(visit_id=visit_id, kind="sick_leave", from_date=today, to_date=today + timedelta(days=2),
                              **kw)
 
@@ -132,7 +138,7 @@ def test_a_doctor_issues_only_for_their_own_visit(tenant):
 
 def test_certificate_input_rules():
     v = uuid.uuid4()
-    today = date.today()
+    today = _today()
     with pytest.raises(ValidationError):
         CertificateCreate(visit_id=v, kind="sick_leave", from_date=today)                       # needs both dates
     with pytest.raises(ValidationError):
@@ -191,7 +197,7 @@ def test_numbers_are_per_hospital():
 def test_sick_leave_certificate_text_snapshot_and_pdf(tenant):
     doctor_id, doctor = _doctor(tenant, "Asha Rao")
     visit_id, patient_id, uhid = _visit(tenant, doctor_id)
-    today = date.today()
+    today = _today()
     cert = _call(tenant, lambda s: api.issue_certificate(
         _sick_leave(visit_id, diagnosis="Acute viral fever", remarks="Review if fever persists"),
         session=s, current_user=doctor))
@@ -243,7 +249,7 @@ def test_template_wording_is_used_and_kept_after_the_template_changes(tenant):
     template = _call(tenant, lambda s: api.create_template(CertificateTemplateCreate(
         kind="fitness", name="Fitness to join duty", body="{patient_name} (UHID {uhid}) is fit to join duty on "
         "{from_date}. {{Office copy}}"), session=s, current_user=admin))
-    fit_from = date.today() + timedelta(days=1)
+    fit_from = _today() + timedelta(days=1)
     cert = _call(tenant, lambda s: api.issue_certificate(CertificateCreate(
         visit_id=visit_id, kind="fitness", from_date=fit_from, template_id=template.id), session=s, current_user=doctor))
     expected = f"Test Certificate (UHID {uhid}) is fit to join duty on {svc.fmt_date(fit_from)}. {{Office copy}}"
