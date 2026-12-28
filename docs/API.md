@@ -976,6 +976,11 @@ visit.
 - Paying a pharmacy bill at the billing counter dispenses the order in the same transaction (it was refused with 409).
 - `POST /api/v1/routing/steps/{id}/complete` returns 409 for pharmacy, lab and billing steps: they follow the department's
   work (see `docs/STATE_DIAGRAMS.md`).
+- `GET /api/v1/routing/steps?tab=waiting|arrived|not_arrived` (HMS-R008) returns today's steps of one tab, and
+  `?q=` finds steps of the last 30 days by patient name, phone, UHID or today's token (a number of up to three digits is
+  only a token). Both add `patient_name`, `uhid`, `token_no`, `doctor_name` and `actions`: what this user may do now
+  (`present`, `start`, `complete`). Pharmacy, lab and billing see their own steps, also of patients still on their way;
+  doctors see their own patients. Paging as for the worklists below. Without `tab` or `q` the call is unchanged.
 
 ## Worklists: one page at a time (HMS-R004)
 

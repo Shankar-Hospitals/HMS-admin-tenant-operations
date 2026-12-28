@@ -199,7 +199,7 @@ Priority: P0 must be fixed before the stage it blocks, P1 next, P2 useful, P3 la
 | Risks | Results depend on server hardware |
 | Rollback | Configuration can be reverted |
 | Business approval required | No |
-| Status | Done, waiting for review; repeat the run on the staging server |
+| Status | Done, merged 28 Dec; repeat the run on the staging server |
 
 ### HMS-R006
 
@@ -223,7 +223,7 @@ Priority: P0 must be fixed before the stage it blocks, P1 next, P2 useful, P3 la
 | Risks | Hidden caller; search first |
 | Rollback | Revert the PR |
 | Business approval required | No |
-| Status | Done, waiting for review |
+| Status | Done, merged 28 Dec |
 
 ### HMS-R007
 
@@ -247,7 +247,7 @@ Priority: P0 must be fixed before the stage it blocks, P1 next, P2 useful, P3 la
 | Risks | Extra locking between modules; fix lock order |
 | Rollback | Revert the PR; steps remain readable |
 | Business approval required | Yes, BD-05 |
-| Status | Done, waiting for review |
+| Status | Done, merged 28 Dec |
 
 ### HMS-R008
 
@@ -271,7 +271,7 @@ Priority: P0 must be fixed before the stage it blocks, P1 next, P2 useful, P3 la
 | Risks | Showing names to more roles; keep to roles that serve the patient |
 | Rollback | Revert the PR |
 | Business approval required | No |
-| Status | Proposed, not started |
+| Status | Done, waiting for review |
 
 ### HMS-R009
 

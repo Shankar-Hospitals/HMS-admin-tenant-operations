@@ -1,6 +1,9 @@
 import uuid
-from fastapi import APIRouter, Depends, HTTPException, Query
-from sqlalchemy import select
+from datetime import timedelta
+from typing import Literal
+
+from fastapi import APIRouter, Depends, HTTPException, Query, Response
+from sqlalchemy import case, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.dependencies import require_role
@@ -8,9 +11,14 @@ from app.api.dependencies import get_facility_id
 from app.db.engine import get_session
 from app.models.tenant.patient_route import PatientRoute, PatientRouteStep
 from app.models.tenant.doctor import Doctor
+from app.models.tenant.patient import Patient
+from app.models.tenant.queue_token import QueueToken
 from app.models.tenant.visit import Visit
-from app.schemas.patient_route import PatientRouteRead, PatientRouteStepRead, RouteOutcomeRequest, RoutePresentationRequest
-from app.services.patient_routing import expire_steps, present_step, record_outcome, transition_service_step
+from app.schemas.patient_route import PatientRouteRead, PatientRouteStepRead, PatientRouteWorkItem, RouteOutcomeRequest, RoutePresentationRequest
+from app.services import patient_search, worklist
+from app.services.patient_routing import (
+    DESTINATION_ROLES, allowed_actions, expire_steps, present_step, record_outcome, transition_service_step,
+)
 
 router = APIRouter()
 _READ_ROLES = ("doctor", "receptionist", "nurse", "pharmacist", "lab_technician", "billing_officer", "hospital_admin")
@@ -44,22 +52,82 @@ async def visit_routing(visit_id: uuid.UUID, session: AsyncSession = Depends(get
     return await _read(route, session)
 
 
-@router.get("/routing/steps", response_model=list[PatientRouteStepRead])
-async def list_route_steps(destination: str | None = Query(None), status: str | None = Query(None), session: AsyncSession = Depends(get_session), current_user: dict = Depends(require_role("operations_manager", *_READ_ROLES)), facility_id: uuid.UUID = Depends(get_facility_id)):
+TABS = {"waiting": ("AWAITING_PATIENT",), "arrived": ("PRESENTED", "PRESENTED_LATE", "IN_SERVICE"), "not_arrived": ("NOT_PRESENTED",)}
+SEARCH_DAYS = 30
+
+
+@router.get("/routing/steps", response_model=list[PatientRouteWorkItem])
+async def list_route_steps(
+    destination: str | None = Query(None),
+    status: str | None = Query(None),
+    tab: Literal["waiting", "arrived", "not_arrived"] | None = Query(None, description="Today's steps of one tab of the routing screen"),
+    q: str | None = Query(None, min_length=1, max_length=100, description=f"Name, phone, UHID or today's token; looks back {SEARCH_DAYS} days"),
+    page: worklist.Page = 1,
+    page_size: worklist.PageSize = worklist.DEFAULT_PAGE_SIZE,
+    response: Response = None,
+    session: AsyncSession = Depends(get_session),
+    current_user: dict = Depends(require_role("operations_manager", *_READ_ROLES)),
+    facility_id: uuid.UUID = Depends(get_facility_id),
+):
+    """With ``tab`` or ``q`` (HMS-R008): the routing screen, with the patient, token and doctor. Each department sees its
+    own steps, also of patients still on their way; a doctor sees their own patients."""
     role = current_user.get("role")
-    if role == "doctor":
-        raise HTTPException(status_code=403, detail="Doctors must request an authorized Visit routing summary")
-    stmt = select(PatientRouteStep).join(PatientRoute, PatientRoute.id == PatientRouteStep.route_id).where(PatientRoute.facility_id == facility_id).order_by(PatientRouteStep.presentation_deadline_at).limit(100)
-    if role in {"pharmacist", "lab_technician", "billing_officer"}:
-        owned = {"pharmacist": "PHARMACY", "lab_technician": "LAB", "billing_officer": "BILLING"}[role]
-        stmt = stmt.where(PatientRouteStep.destination == owned, PatientRouteStep.status.in_(["PRESENTED", "PRESENTED_LATE", "IN_SERVICE", "COMPLETED"]))
-    elif status is None:
-        stmt = stmt.where(PatientRouteStep.status == "AWAITING_PATIENT")
+    q = (q or "").strip()
+    owned = {role_: destination_ for destination_, role_ in DESTINATION_ROLES.items()}.get(role)
+    stmt = select(PatientRouteStep).join(PatientRoute, PatientRoute.id == PatientRouteStep.route_id).where(PatientRoute.facility_id == facility_id)
+    if owned:
+        stmt = stmt.where(PatientRouteStep.destination == owned)
     if destination:
         stmt = stmt.where(PatientRouteStep.destination == destination.upper())
     if status:
         stmt = stmt.where(PatientRouteStep.status == status.upper())
-    return (await session.execute(stmt)).scalars().all()
+
+    if tab is None and not q:
+        if role == "doctor":
+            raise HTTPException(status_code=403, detail="Doctors must request an authorized Visit routing summary")
+        if owned:
+            stmt = stmt.where(PatientRouteStep.status.in_(["PRESENTED", "PRESENTED_LATE", "IN_SERVICE", "COMPLETED"]))
+        elif status is None:
+            stmt = stmt.where(PatientRouteStep.status == "AWAITING_PATIENT")
+        return (await session.execute(stmt.order_by(PatientRouteStep.presentation_deadline_at).limit(100))).scalars().all()
+
+    if role == "doctor":
+        stmt = stmt.join(Visit, Visit.id == PatientRoute.visit_id).join(Doctor, Doctor.id == Visit.doctor_id).where(
+            Doctor.user_id == uuid.UUID(str(current_user["sub"])))
+    start = await worklist.today_start(session)
+    if tab:
+        stmt = stmt.where(PatientRouteStep.status.in_(TABS[tab]))
+    if q:
+        stmt = stmt.join(Patient, Patient.id == PatientRoute.patient_id).where(
+            PatientRouteStep.created_at >= start - timedelta(days=SEARCH_DAYS),
+            patient_search.matches(q, PatientRoute.visit_id, today_start=start))
+        order = (case((PatientRouteStep.status.in_([s for names in TABS.values() for s in names]), 0), else_=1), PatientRouteStep.created_at.desc())
+    else:
+        stmt = stmt.where(PatientRouteStep.created_at >= start)
+        order = (PatientRouteStep.presentation_deadline_at,)
+    steps = await worklist.fetch(session, stmt, order_by=order, key=PatientRouteStep.id, page=page, page_size=page_size, response=response)
+    return await _work_items(session, steps, role)
+
+
+async def _work_items(session: AsyncSession, steps: list[PatientRouteStep], role: str | None) -> list[PatientRouteWorkItem]:
+    routes = await worklist.load(session, PatientRoute, (s.route_id for s in steps))
+    patients = await worklist.load(session, Patient, (r.patient_id for r in routes.values()))
+    visits = await worklist.load(session, Visit, (s.visit_id for s in steps))
+    doctors = await worklist.load(session, Doctor, (v.doctor_id for v in visits.values()))
+    tokens = dict((await session.execute(select(QueueToken.visit_id, QueueToken.token_no).where(
+        QueueToken.visit_id.in_(visits)).order_by(QueueToken.issued_at))).all()) if visits else {}
+    items = []
+    for step in steps:
+        item = PatientRouteWorkItem.model_validate(step)
+        route, visit = routes[step.route_id], visits[step.visit_id]
+        patient, doctor = patients[route.patient_id], doctors.get(visit.doctor_id)
+        item.patient_name = f"{patient.first_name} {patient.last_name}"
+        item.uhid = patient.uhid
+        item.token_no = tokens.get(step.visit_id)
+        item.doctor_name = doctor.full_name if doctor else None
+        item.actions = allowed_actions(role, step.destination, step.status)
+        items.append(item)
+    return items
 
 
 @router.post("/routing/steps/{step_id}/present", response_model=PatientRouteStepRead)

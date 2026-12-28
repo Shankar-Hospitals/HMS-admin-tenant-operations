@@ -58,6 +58,19 @@ def authorize_destination(current_user: dict, destination: str, *, operation: st
     raise HTTPException(status_code=403, detail="You are not authorized for this route destination")
 
 
+def allowed_actions(role: str | None, destination: str, status: str) -> list[str]:
+    """The buttons to offer (HMS-R008): exactly what ``present``, ``start`` and ``complete`` accept from this role."""
+    operation = {"AWAITING_PATIENT": "present", "NOT_PRESENTED": "present", "PRESENTED": "start", "PRESENTED_LATE": "start",
+                 "IN_SERVICE": "complete"}.get(status)
+    if operation is None or (operation == "complete" and destination in OWNED_DESTINATIONS):
+        return []
+    try:
+        authorize_destination({"role": role}, destination, operation=operation)
+    except HTTPException:
+        return []
+    return [operation]
+
+
 def _event(session: AsyncSession, route: PatientRoute, step: PatientRouteStep | None, event_type: str, previous: str | None, new: str, current_user: dict, *, reason: str | None = None, channel: str | None = None) -> None:
     session.add(PatientRouteEvent(
         id=uuid.uuid4(), route_id=route.id, step_id=step.id if step else None,

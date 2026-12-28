@@ -889,6 +889,10 @@ Also closes a second shortcut: `verify-payment` set "dispensed" without taking s
 **Default used (BD-05, not yet confirmed):** if a department starts work on a patient nobody confirmed, the patient is
 recorded as arrived. No migration; steps left open before this change are not corrected.
 
+### [x] HMS-R008 The routing screen finds patients by name, phone, UHID or token
+Tabs for waiting, arrived and not arrived; departments also see patients on their way. No migration.
+**Out of scope:** an EXIT step can be confirmed as arrived, but no role can finish it.
+
 ## Track A — Billing (weeks 3–6)
 
 ### [ ] A-13 Service/tariff master and rate plans — week 3

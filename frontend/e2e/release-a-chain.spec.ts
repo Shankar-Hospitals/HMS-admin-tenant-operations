@@ -484,13 +484,17 @@ test.describe.serial('Release A deterministic OPD chain', () => {
     const pharmacyStep = routeForPharmacyBody.steps.find(step => step.destination === 'PHARMACY')
     expect(pharmacyStep, JSON.stringify(routeForPharmacyBody)).toBeTruthy()
     expect(pharmacyStep!.status).toBe('AWAITING_PATIENT')
-    const pharmacyPresentResponse = await request.post(`/api/v1/routing/steps/${pharmacyStep!.id}/present`, {
-      headers: nurseHeaders,
-      data: { channel: 'RECEPTION' },
-    })
-    expect(pharmacyPresentResponse.ok(), await pharmacyPresentResponse.text()).toBeTruthy()
 
+    // HMS-R008: the pharmacist finds the patient by name on the routing screen; no internal id is shown.
     await login(page, pharmacist)
+    await page.goto('/routing')
+    await page.getByLabel('Find a patient').fill('RA5 Chain')
+    const row = page.getByRole('listitem').filter({ hasText: 'RA5 Chain Patient' })
+    await expect(row).toHaveCount(1)
+    await expect(page.locator('main')).not.toContainText(visitId)
+    await row.getByRole('button', { name: 'Confirm arrival' }).click()
+    await expect(row.getByText('Arrived')).toBeVisible()
+
     await ensureCashShift(page)   // A-16: the pharmacy invoice is paid at the counter
     await page.goto('/pharmacy')
     await expect(page.getByText('RA5 Chain Patient', { exact: true })).toBeVisible()
