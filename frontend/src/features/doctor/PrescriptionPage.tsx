@@ -15,6 +15,7 @@ import { visitService, consultationService } from '@/services/visitService'
 import { prescriptionService, SAFETY_OVERRIDE_REQUIRED, type MedicineItemCreate, type SafetyWarning } from '@/services/clinicalService'
 import SafetyWarningsDialog from './SafetyWarningsDialog'
 import TemplateBar from './TemplateBar'
+import PrescriptionVersionHistory from './PrescriptionVersionHistory'
 import { templateService, type ClinicalTemplate } from '@/services/templateService'
 import { masterDataService, type FormularyMedicineSearchResult, type LabTestMaster } from '@/services/masterDataService'
 import CompleteConsultationDialog from '@/components/shared/CompleteConsultationDialog'
@@ -22,7 +23,7 @@ import PatientScreenControl from '@/features/patient-screen/PatientScreenControl
 import { clearPrescription, clearScreen, usePatientScreen } from '@/features/patient-screen/patientScreenStore'
 import { usePatientScreenSetting } from '@/features/patient-screen/usePatientScreenSetting'
 
-type AfterSave = 'leave' | 'display' | 'complete' | 'test'
+type AfterSave = 'leave' | 'display' | 'complete' | 'test' | 'amend'
 
 function errorMessage(error: unknown, fallback: string): string {
   const response = (error as { response?: { status?: number; data?: { detail?: unknown } } })?.response
@@ -224,6 +225,12 @@ export default function PrescriptionPage() {
     enabled: !!visitId,
   })
 
+  // HMS-R002: after completion the prescription is read-only; "Amend" unlocks it and a reason is required to save.
+  const locked = visit?.status === 'CLOSED' || visit?.status === 'CONSULTATION_COMPLETED'
+  const [amending, setAmending] = useState(false)
+  const [amendReason, setAmendReason] = useState('')
+  const [amended, setAmended] = useState(false)
+
   const {
     register,
     handleSubmit,
@@ -294,6 +301,20 @@ export default function PrescriptionPage() {
     return medicines.length > 0 || lab_tests.length > 0 || !!instructions?.trim()
   }
 
+  const cancelAmendment = () => {
+    if (savedForm.current !== null) reset(JSON.parse(savedForm.current) as RxForm)
+    resetSaveError()
+    setAmending(false)
+    setAmendReason('')
+  }
+
+  const saveAmendment = () => {
+    // Taking every medicine off is a valid amendment; the form's own rule is for new prescriptions.
+    const values = getValues()
+    if (values.medicines.length === 0) return void submitPrescription(values, 'amend')
+    return void handleSubmit(data => submitPrescription(data, 'amend'))()
+  }
+
   const showToPatient = async () => {
     try {
       patientScreen.showPrescription(await prescriptionService.patientView(visitId!))
@@ -332,6 +353,10 @@ export default function PrescriptionPage() {
         safety_override_reason: reasons[index]?.trim() || undefined,
       }))
 
+  // Compared as sent to the server: validated form data orders its keys differently from the raw form values.
+  const medicinesChanged = (data: RxForm) => savedForm.current === null
+    || JSON.stringify(medicinesPayload(JSON.parse(savedForm.current) as RxForm)) !== JSON.stringify(medicinesPayload(data))
+
   // A-61: the tests are saved first, then the patient leaves for them and the next one can be called.
   const { mutate: sendForTest, isPending: isSending, error: sendError, reset: resetSendError } = useMutation({
     mutationFn: () => visitService.sendForTest(visitId!),
@@ -351,7 +376,12 @@ export default function PrescriptionPage() {
   const [preparing, setPreparing] = useState(false)
 
   const { mutate: savePrescription, isPending, error: saveError, reset: resetSaveError } = useMutation({
-    mutationFn: ({ data, reasons }: { data: RxForm; reasons?: Record<number, string>; after: AfterSave; snapshot: string }) => prescriptionService.create({
+    mutationFn: ({ data, reasons, after }: { data: RxForm; reasons?: Record<number, string>; after: AfterSave; snapshot: string }) => after === 'amend' ? prescriptionService.update(visitId!, {
+      // Unchanged medicines are left out, so advice can still be corrected while the pharmacy works on the order.
+      medicines: medicinesChanged(data) ? medicinesPayload(data, reasons) : undefined,
+      instructions: data.instructions ?? '',
+      amendment_reason: amendReason.trim(),
+    }) : prescriptionService.create({
       visit_id: visitId!,
       medicines: medicinesPayload(data, reasons),
       instructions: data.instructions,
@@ -363,6 +393,13 @@ export default function PrescriptionPage() {
       qc.invalidateQueries({ queryKey: ['visits'] })
       if (after === 'complete') {
         completeConsultation()
+        return
+      }
+      if (after === 'amend') {
+        setAmending(false)
+        setAmendReason('')
+        setAmended(true)
+        qc.invalidateQueries({ queryKey: ['prescription-versions', visitId] })
         return
       }
       if (after === 'test') {
@@ -546,7 +583,25 @@ export default function PrescriptionPage() {
         </button>
       </div>
 
-      <form onSubmit={handleSubmit(d => submitPrescription(d))} className="space-y-5">
+      {locked && (
+        <div role="status" className="bg-emerald-50 border border-emerald-200 rounded-xl p-4 text-sm text-emerald-800 flex items-start justify-between gap-3">
+          <p>
+            {amended ? 'The amendment is saved. ' : 'The consultation is completed, so this prescription is locked. '}
+            {existingPrescription ? 'Changes are saved as an amendment with a reason, and earlier versions are kept.'
+              : 'It has no prescription. To prescribe now, see the patient in a new visit.'}
+          </p>
+          {existingPrescription && !amending && (
+            <button type="button" onClick={() => { resetSaveError(); setAmended(false); setAmending(true) }}
+              className="shrink-0 border border-emerald-700 text-emerald-800 px-3 py-1 rounded-lg text-xs font-medium hover:bg-emerald-100">
+              Amend
+            </button>
+          )}
+        </div>
+      )}
+      {locked && <PrescriptionVersionHistory visitId={visitId!} />}
+
+      <form onSubmit={handleSubmit(d => { if (!locked) return submitPrescription(d) })}>
+        <fieldset disabled={locked && !amending} className="space-y-5">
         <TemplateBar kinds={['rx_set', 'order_set']} label="Rx sets & order sets" onInsert={insertTemplate}
           saveKind="rx_set" saveLabel="Save medicines as Rx set" buildContent={currentRxSet} />
         <div className="bg-white rounded-xl border border-gray-200 overflow-hidden">
@@ -669,8 +724,8 @@ export default function PrescriptionPage() {
           </div>
         </div>
 
-        {/* Lab Tests */}
-        <div className="bg-white rounded-xl border border-gray-200 overflow-hidden">
+        {/* Lab Tests: a completed visit's orders are with the lab and are not part of an amendment */}
+        {!locked && <div className="bg-white rounded-xl border border-gray-200 overflow-hidden">
           <div className="px-5 py-3 bg-gray-50 border-b border-gray-200 flex items-center justify-between">
             <h2 className="text-sm font-semibold text-gray-700">Lab Tests</h2>
             <button
@@ -720,7 +775,7 @@ export default function PrescriptionPage() {
               ))}
             </div>
           )}
-        </div>
+        </div>}
 
         {/* Instructions */}
         <div className="bg-white rounded-xl border border-gray-200 p-5">
@@ -752,7 +807,24 @@ export default function PrescriptionPage() {
         {sendError && (
           <p role="alert" className="text-sm text-red-700 bg-red-50 border border-red-200 rounded-lg px-3 py-2">{errorMessage(sendError, 'The patient could not be sent for the test.')}</p>
         )}
-        <div className="flex gap-3">
+        {amending && (
+          <div className="space-y-2">
+            <label className="block text-sm font-medium text-gray-700" htmlFor="rx-amendment-reason">Reason for amendment *</label>
+            <textarea id="rx-amendment-reason" value={amendReason} onChange={e => setAmendReason(e.target.value)} rows={2} maxLength={1000}
+              className={rx_input(false)} placeholder="For example: pharmacy is out of stock, strength corrected" />
+            <div className="flex gap-3">
+              <button type="button" disabled={busy} onClick={cancelAmendment}
+                className="border border-gray-300 text-gray-700 px-5 py-2.5 rounded-lg text-sm font-medium hover:bg-gray-50">
+                Cancel amendment
+              </button>
+              <button type="button" disabled={busy || amendReason.trim().length < 3} onClick={saveAmendment}
+                className="bg-amber-700 text-white px-6 py-2.5 rounded-lg text-sm font-medium hover:bg-amber-800 disabled:opacity-60">
+                {isPending ? 'Saving…' : 'Save amendment'}
+              </button>
+            </div>
+          </div>
+        )}
+        {!locked && <div className="flex gap-3">
           <button type="button" onClick={backToConsultation}
             className="border border-gray-300 text-gray-700 px-5 py-2.5 rounded-lg text-sm font-medium hover:bg-gray-50">
             Back
@@ -779,7 +851,8 @@ export default function PrescriptionPage() {
           >
             Complete Consultation
           </button>
-        </div>
+        </div>}
+        </fieldset>
       </form>
       <CompleteConsultationDialog
         open={showCompleteDialog}

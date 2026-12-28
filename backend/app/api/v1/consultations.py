@@ -24,6 +24,7 @@ from app.services import consultation_versions
 from app.services.visit_workflow import VisitTransitionSource, VisitWorkflowService
 from app.services.consultation_completion import complete_consultation
 from app.services.audit_service import get_audit_request_context, record_audit
+from app.services.clinical_visit_access import require_assigned_doctor
 from app.websocket.manager import ws_manager
 
 logger = logging.getLogger(__name__)
@@ -214,6 +215,7 @@ async def update_consultation(
     visit = (await session.execute(select(Visit).where(Visit.id == visit_id).with_for_update())).scalar_one_or_none()
     if not visit:
         raise HTTPException(status_code=404, detail="Visit not found")
+    await require_assigned_doctor(session, visit, current_user)   # HMS-R003
 
     # A-47: a completed (or already amended) consultation changes only through a controlled amendment with a
     # reason; each amendment is stored as a new version and the earlier text is kept unchanged.

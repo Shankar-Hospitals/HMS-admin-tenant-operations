@@ -6,7 +6,7 @@ import uuid
 from datetime import datetime, timezone
 from typing import List, Optional
 
-from fastapi import APIRouter, Depends, File, HTTPException, Query, UploadFile, status
+from fastapi import APIRouter, Depends, File, HTTPException, Query, Response, UploadFile, status
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -14,10 +14,13 @@ from app.api.dependencies import get_facility_id
 from app.core.dependencies import require_role, require_feature
 from app.db.engine import get_session
 from app.models.tenant.doctor import Doctor
+from app.models.tenant.lab_critical_alert import LabCriticalAlert
 from app.models.tenant.lab_order import LabOrder, LabResult, LAB_STATUS_TRANSITIONS, can_transition_lab_order
 from app.models.tenant.patient import Patient
 from app.models.tenant.visit import Visit
+from app.schemas.lab_critical import CriticalAlertSummary, LabVerify
 from app.schemas.lab import LabOrderCreate, LabOrderRead, LabResultCreate, LabResultRead, NurseLabOrderRead, ReceptionLabOrderRead
+from app.services import lab_critical, worklist
 from app.services.audit_service import record_audit
 from app.services.clinical_visit_access import authorized_clinical_visit
 from app.services.lab_order_service import reject_duplicate_test_ids, snapshot_lab_test
@@ -130,11 +133,21 @@ async def create_lab_order(
 async def list_lab_orders(
     status_filter: Optional[str] = Query(None, alias="status"),
     visit_id: Optional[uuid.UUID] = Query(None),
+    date_from: worklist.DateFrom = None,
+    date_to: worklist.DateTo = None,
+    page: worklist.Page = 1,
+    page_size: worklist.PageSize = worklist.DEFAULT_PAGE_SIZE,
+    response: Response = None,
     session: AsyncSession = Depends(get_session),
     current_user: dict = Depends(require_role("nurse", "doctor", "lab_technician", "receptionist", "hospital_admin")),
     facility_id: uuid.UUID = Depends(get_facility_id),
 ):
-    stmt = select(LabOrder).where(LabOrder.facility_id == facility_id).order_by(LabOrder.ordered_at.asc())
+    """One page of lab orders (HMS-R004): ordered or completed today, or older and not finished; all for one visit."""
+    start = await worklist.today_start(session)
+    stmt = select(LabOrder).where(LabOrder.facility_id == facility_id, *await worklist.scope(
+        session, LabOrder.ordered_at, start=start, date_from=date_from, date_to=date_to, everything=visit_id is not None,
+        still_open=LabOrder.status.not_in(("completed", "rejected", "cancelled")),
+        also_today=LabOrder.completed_at >= start))
     if status_filter:
         stmt = stmt.where(LabOrder.status == status_filter)
     if visit_id:
@@ -154,12 +167,11 @@ async def list_lab_orders(
     if current_user.get("role") == "lab_technician":
         stmt = stmt.where(LabOrder.status.notin_(["completed"]))
 
-    rows = (await session.execute(stmt)).scalars().all()
-    if current_user.get("role") == "nurse":
-        return [await _nurse_projection(order, session) for order in rows]
-    if current_user.get("role") == "receptionist":
-        return [await _reception_projection(order, session) for order in rows]
-    return [await _enrich_order(o, session) for o in rows]
+    rows = await worklist.fetch(session, stmt, order_by=worklist.today_first(LabOrder.ordered_at, start),
+                                key=LabOrder.id, page=page, page_size=page_size, response=response)
+    contexts = await _contexts(rows, session)
+    project = {"nurse": _nurse_projection, "receptionist": _reception_projection}.get(current_user.get("role"), _enrich)
+    return [project(order, *contexts[order.id]) for order in rows]
 
 
 @router.patch("/{order_id}/status", response_model=LabOrderRead)
@@ -264,9 +276,10 @@ async def enter_lab_results(
         uhid=patient.uhid if patient else None,
         results=payload.results,
         notes=payload.notes,
-        critical_flags=payload.critical_flags,
         reported_by_user_id=uuid.UUID(current_user["sub"]),
     )
+    lab_critical.store_flags(result, await lab_critical.assess(   # HMS-R017
+        session, order, payload.results, payload.critical_flags, patient))
     session.add(result)
     order.status = "result_ready"
     order.result_ready_at = order.result_ready_at or datetime.now(timezone.utc)
@@ -277,7 +290,7 @@ async def enter_lab_results(
         resource_type="lab_result",
         resource_id=result.id,
         visit_id=order.visit_id,
-        new_value={"results": payload.results, "notes": payload.notes, "status": order.status},
+        new_value={"results": payload.results, "notes": payload.notes, "status": order.status, "flags": result.flags},
     )
     await session.commit()
     await session.refresh(result)
@@ -298,6 +311,7 @@ async def enter_lab_results(
 @router.post("/{order_id}/verify", response_model=LabOrderRead)
 async def verify_lab_results(
     order_id: uuid.UUID,
+    payload: Optional[LabVerify] = None,
     session: AsyncSession = Depends(get_session),
     current_user: dict = Depends(require_role("lab_technician", "hospital_admin")),
     facility_id: uuid.UUID = Depends(get_facility_id),
@@ -311,6 +325,10 @@ async def verify_lab_results(
     )).scalar_one_or_none()
     if not result:
         raise HTTPException(status_code=400, detail="No results available for verification")
+    visit = await session.get(Visit, order.visit_id)
+    patient = await session.get(Patient, visit.patient_id) if visit else None
+    alerted = await lab_critical.confirm_before_verification(   # HMS-R017
+        session, order, result, patient, confirmed=bool(payload and payload.critical_confirmed), current_user=current_user)
     result.verified_by_user_id = uuid.UUID(current_user["sub"])
     result.verified_at = datetime.now(timezone.utc)
     order.verified_at = result.verified_at
@@ -333,7 +351,6 @@ async def verify_lab_results(
     # the order still "result_ready" and can safely re-attempt both steps;
     # create_lab_invoice_if_needed's own unique-constraint idempotency check
     # guarantees only one invoice is ever created even under concurrent retries.
-    visit = await session.get(Visit, order.visit_id)
     try:
         await create_lab_invoice_if_needed(
             session,
@@ -361,6 +378,9 @@ async def verify_lab_results(
         "event": "lab_results_verified",
         "visit_id": str(order.visit_id),
     })
+    if alerted:
+        await ws_manager.broadcast(current_user.get("tenant_schema", "public"), "lab:update", {
+            "event": "lab_critical_alert", "order_id": str(order.id), "visit_id": str(order.visit_id)})
     return await _enrich_order(order, session)
 
 
@@ -538,20 +558,26 @@ async def get_lab_results(
     return result
 
 
-async def _projection_context(order: LabOrder, session: AsyncSession) -> tuple[Visit, Patient, Optional[Doctor], Optional[LabResult]]:
-    visit = await session.get(Visit, order.visit_id)
-    if visit is None:
-        raise HTTPException(status_code=404, detail="Lab visit not found")
-    patient = await session.get(Patient, visit.patient_id)
-    if patient is None:
-        raise HTTPException(status_code=404, detail="Lab patient not found")
-    doctor = await session.get(Doctor, visit.doctor_id) if visit.doctor_id else None
-    result = await session.scalar(select(LabResult).where(LabResult.lab_order_id == order.id))
-    return visit, patient, doctor, result
+async def _contexts(orders: list[LabOrder], session: AsyncSession) -> dict[uuid.UUID, tuple]:
+    """Visit, patient, doctor, result and critical alert of each order, in one query per table (HMS-R004)."""
+    visits = await worklist.load(session, Visit, (o.visit_id for o in orders))
+    patients = await worklist.load(session, Patient, (v.patient_id for v in visits.values()))
+    doctors = await worklist.load(session, Doctor, (v.doctor_id for v in visits.values()))
+    results = {r.lab_order_id: r for r in (await session.scalars(
+        select(LabResult).where(LabResult.lab_order_id.in_([o.id for o in orders])))).all()} if orders else {}
+    critical = [order_id for order_id, r in results.items() if r.critical_flags]
+    alerts = {a.lab_order_id: a for a in (await session.scalars(
+        select(LabCriticalAlert).where(LabCriticalAlert.lab_order_id.in_(critical)))).all()} if critical else {}
+    contexts = {}
+    for order in orders:
+        visit = visits.get(order.visit_id)
+        contexts[order.id] = (visit, patients.get(visit.patient_id) if visit else None,
+                              doctors.get(visit.doctor_id) if visit else None, results.get(order.id), alerts.get(order.id))
+    return contexts
 
 
-async def _nurse_projection(order: LabOrder, session: AsyncSession) -> NurseLabOrderRead:
-    visit, patient, doctor, result = await _projection_context(order, session)
+def _nurse_projection(order: LabOrder, visit: Visit, patient: Patient, doctor: Doctor | None,
+                      result: LabResult | None, _alert: LabCriticalAlert | None) -> NurseLabOrderRead:
     tests = [{
         "test_code": test.get("test_code"),
         "test_name": test.get("test_name") or test.get("test"),
@@ -571,8 +597,8 @@ async def _nurse_projection(order: LabOrder, session: AsyncSession) -> NurseLabO
     )
 
 
-async def _reception_projection(order: LabOrder, session: AsyncSession) -> ReceptionLabOrderRead:
-    visit, patient, _, _ = await _projection_context(order, session)
+def _reception_projection(order: LabOrder, visit: Visit, patient: Patient, doctor: Doctor | None,
+                          result: LabResult | None, _alert: LabCriticalAlert | None) -> ReceptionLabOrderRead:
     return ReceptionLabOrderRead(
         id=order.id, patient_id=patient.id, patient_name=f"{patient.first_name} {patient.last_name}".strip(),
         visit_id=visit.id, appointment_id=visit.appointment_id,
@@ -582,6 +608,11 @@ async def _reception_projection(order: LabOrder, session: AsyncSession) -> Recep
 
 
 async def _enrich_order(order: LabOrder, session) -> LabOrderRead:
+    return _enrich(order, *(await _contexts([order], session))[order.id])
+
+
+def _enrich(order: LabOrder, visit: Visit | None, patient: Patient | None, doctor: Doctor | None,
+            lab_result: LabResult | None, alert: LabCriticalAlert | None) -> LabOrderRead:
     item = LabOrderRead.model_validate(order)
     # Legacy free-text prescriptions stored {"test_name": ...} with no
     # test_id/test_code — normalise those (read-compat only) to the older
@@ -595,19 +626,13 @@ async def _enrich_order(order: LabOrder, session) -> LabOrderRead:
                 t = {"test": t["test_name"], "notes": t.get("notes")}
             normalised.append(t)
         item.tests = normalised
-    visit = await session.get(Visit, order.visit_id)
-    if visit:
-        patient = await session.get(Patient, visit.patient_id)
-        doctor = await session.get(Doctor, visit.doctor_id) if visit.doctor_id else None
-        if patient:
-            item.patient_name = f"{patient.first_name} {patient.last_name}"
-        if doctor:
-            item.doctor_name = doctor.full_name
-    lab_result = (await session.execute(
-        select(LabResult).where(LabResult.lab_order_id == order.id)
-    )).scalar_one_or_none()
+    if patient:
+        item.patient_name = f"{patient.first_name} {patient.last_name}"
+    if doctor:
+        item.doctor_name = doctor.full_name
     if lab_result:
-        from app.schemas.lab import LabResultRead
         item.result = LabResultRead.model_validate(lab_result)
+    if alert:
+        item.critical_alert = CriticalAlertSummary.model_validate(alert)
     return item
 

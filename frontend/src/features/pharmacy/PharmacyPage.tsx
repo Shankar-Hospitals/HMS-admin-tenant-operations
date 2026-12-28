@@ -5,9 +5,11 @@
  * Pharmacist can Dispense (opens billing modal) or Cancel any active order (asks for a reason first).
  */
 import { useCallback, useState } from 'react'
-import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
+import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { pharmacyService } from '@/services/pharmacyService'
 import { useWebSocket } from '@/hooks/useWebSocket'
+import LoadMore from '@/components/shared/LoadMore'
+import { useWorklist } from '@/hooks/useWorklist'
 import CancelOrderDialog from './CancelOrderDialog'
 import PharmacyDispenseModal from './PharmacyDispenseModal'
 import { errorMessage } from './errorMessage'
@@ -25,11 +27,8 @@ export default function PharmacyPage() {
   const [dispenseItem, setDispenseItem] = useState<PharmacyQueueItem | null>(null)
   const [cancelItem, setCancelItem] = useState<PharmacyQueueItem | null>(null)
 
-  const { data: items = [], refetch } = useQuery({
-    queryKey: ['pharmacy'],
-    queryFn: () => pharmacyService.list(),
-    refetchInterval: 30_000,
-  })
+  const worklist = useWorklist(['pharmacy'], pharmacyService.list, { refetchInterval: 30_000 })
+  const { items, refetch } = worklist
 
   useWebSocket('pharmacy:update', useCallback(() => refetch(), [refetch]))
   useWebSocket('visit:update', useCallback(() => refetch(), [refetch]))
@@ -56,7 +55,7 @@ export default function PharmacyPage() {
   }, [qc])
 
   const active = items.filter((i: PharmacyQueueItem) => i.status !== 'dispensed' && i.status !== 'cancelled')
-  // The queue API returns every order ever made; only today's dispensed orders belong in "dispensed today".
+  // "Load older orders" and a tablet left open overnight can bring earlier days; only today's dispensed orders belong in "dispensed today".
   const dispensed = items.filter((i: PharmacyQueueItem) => i.status === 'dispensed' && isToday(i.updated_at))
 
   return (
@@ -78,6 +77,8 @@ export default function PharmacyPage() {
           {active.map((item: PharmacyQueueItem) => <PharmacyCard key={item.id} item={item} onCancel={handleCancel} onDispense={handleDispense} />)}
         </div>
       )}
+
+      <LoadMore list={worklist} label="Load older orders" />
 
       {/* Dispensed (collapsed) */}
       {dispensed.length > 0 && (

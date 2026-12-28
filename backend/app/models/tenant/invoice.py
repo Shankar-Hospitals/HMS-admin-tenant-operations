@@ -22,6 +22,8 @@ class Invoice(Base, TimestampMixin):
     __table_args__ = (
         UniqueConstraint("pharmacy_dispense_id", name="uq_invoices_pharmacy_dispense"),
         UniqueConstraint("lab_order_id", name="uq_invoices_lab_order_id"),
+        Index("ix_invoices_created_at", "created_at"),
+        Index("ix_invoices_status", "status"),
         Index("uq_invoices_open_visit_bill", "visit_id", unique=True,
               postgresql_where=text("source = 'visit' AND status NOT IN ('cancelled', 'refunded')"),
               sqlite_where=text("source = 'visit' AND status NOT IN ('cancelled', 'refunded')")),

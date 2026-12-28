@@ -851,6 +851,29 @@ from reports is free unless the hospital sets a fee.
 - Open requests follow the visit's current doctor.
 **Out of scope:** the hand-over itself, skipping vitals for an urgent patient, earlier opinions in the History tab.
 
+## Release 1 — findings of the 27 Dec review (HMS-R tasks)
+
+Full scope and acceptance criteria: `docs/reviews/hms-comprehensive-review/07_PRIORITIZED_IMPLEMENTATION_BACKLOG.md`.
+Approved to start on 28 Dec. HMS-R030 (A-22, MocDoc import) is dropped.
+
+### [x] HMS-R001, R003 Only the visit's doctor changes the visit and its notes
+**Decision 28 Dec (BD-01):** another doctor takes a patient over only when the doctor is on leave or unavailable for
+long, and it is recorded. Asking a colleague for a review is a separate flow where the first doctor keeps the patient.
+**Out of scope:** moving the bill's doctor on a hand-over.
+
+### [x] HMS-R002 Completed prescriptions are locked and amended with a reason — migration 0129
+**Default used (BD-02, not yet confirmed):** amend with a reason; earlier versions are kept.
+
+### [x] HMS-R004 Lists show today's and open work, one page at a time — migration 0130 (indexes)
+**Measured on 30,000 visits, pharmacy orders and bills and 10,000 lab orders, all still open:** each list under 0.25 s
+and under 100 KB (before: up to 50 s and 48.9 MB, and an error for closed visits).
+**Out of scope:** the repeated visit requests of the nurse and doctor pages (R021).
+
+### [x] HMS-R017 Critical lab results are confirmed and alert the doctor — migration 0131
+**Default used (BD-03, not yet confirmed):** the lab head sets the limits. HMS has none built in, so nothing is critical by
+itself until limits are entered under Logo & Colors in the admin menu (`/admin/branding`).
+**Out of scope:** SMS or phone alerts, reading values from an uploaded PDF, abnormal ranges by sex and age.
+
 ## Track A — Billing (weeks 3–6)
 
 ### [ ] A-13 Service/tariff master and rate plans — week 3
@@ -916,7 +939,7 @@ migrate existing values.
 **Acceptance criteria:** concurrent registrations get unique sequential UHIDs; Aadhaar not readable in DB;
 search by last 4 works.
 
-### [ ] A-22 MocDoc import — weeks 6–7 — depends A-21
+### [ ] A-22 MocDoc import — dropped by decision of 28 Dec
 **Scope:** import scripts (CSV/Excel from MocDoc export): patients (keep MocDoc UHID), doctors, schedules,
 future appointments, pharmacy opening stock by batch. Dedup report (phone + name + DOB). `--dry-run` mode
 producing an error and duplicate report; idempotent re-runs.

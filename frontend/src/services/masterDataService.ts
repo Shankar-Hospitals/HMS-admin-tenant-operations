@@ -1,4 +1,5 @@
 import apiClient from './apiClient'
+import type { LabCriticalLimit } from '@/types/common'
 
 export interface ICD10Code {
   id: string
@@ -59,6 +60,7 @@ export interface LabTestMaster {
   price: number
   unit?: string
   reference_range?: string
+  critical_limits?: LabCriticalLimit[] | null
   is_active: boolean
 }
 

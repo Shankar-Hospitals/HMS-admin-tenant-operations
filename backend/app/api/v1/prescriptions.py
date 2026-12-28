@@ -14,6 +14,7 @@ from sqlalchemy.orm import selectinload
 from app.api.dependencies import get_facility_id
 from app.core.dependencies import require_role
 from app.db.engine import get_session
+from app.models.public.user import User
 from app.models.tenant.doctor import Doctor
 from app.models.tenant.document import DOCUMENT_TYPE_PRESCRIPTION
 from app.models.tenant.patient import Patient
@@ -34,8 +35,9 @@ from app.schemas.prescription import (
     PrescriptionSafetyCheck,
     PrescriptionSafetyCheckRead,
     PrescriptionUpdate,
+    PrescriptionVersionRead,
 )
-from app.services import prescription_safety
+from app.services import prescription_safety, prescription_versions
 from app.services.document_service import (
     DocumentIntegrityError,
     get_version as get_document_version,
@@ -47,7 +49,7 @@ from app.services.prescription_document import (
     ensure_prescription_document,
     prescription_document_storage as _prescription_document_storage,
 )
-from app.services.clinical_visit_access import authorized_clinical_visit
+from app.services.clinical_visit_access import authorized_clinical_visit, require_assigned_doctor
 from app.services.audit_service import record_audit
 from app.services.lab_order_service import save_prescribed_lab_tests, visit_lab_tests
 from app.services.translations import translation_section
@@ -284,6 +286,8 @@ async def create_prescription(
         current_user=current_user,
         facility_id=facility_id if isinstance(facility_id, uuid.UUID) else None,
     )
+    await session.refresh(visit, with_for_update=True)   # completion and this save cannot cross
+    prescription_versions.refuse_if_locked(visit)   # HMS-R002
 
     patient = await session.get(Patient, visit.patient_id)
     uhid = patient.uhid if patient else None
@@ -365,49 +369,88 @@ async def update_prescription(
     visit_id: uuid.UUID,
     payload: PrescriptionUpdate,
     session: AsyncSession = Depends(get_session),
-    _: dict = Depends(require_role("doctor", "hospital_admin", "super_admin")),
+    current_user: dict = Depends(require_role("doctor", "hospital_admin")),
 ):
+    """Edit the prescription during the consultation, or amend it with a reason afterwards (HMS-R002)."""
+    # The visit is locked first, as in complete_consultation, so completion and an edit cannot cross. NO KEY UPDATE:
+    # a dispense being started refers to both rows and must not wait for them (it holds the pharmacy order).
+    visit = await session.scalar(select(Visit).where(Visit.id == visit_id).with_for_update(key_share=True))
     rx = (await session.execute(
         select(Prescription).options(selectinload(Prescription.items)).where(Prescription.visit_id == visit_id)
-    )).scalar_one_or_none()
+        .with_for_update(key_share=True)
+    )).scalar_one_or_none() if visit else None
     if not rx:
         raise HTTPException(status_code=404, detail="Prescription not found for this visit")
+    await require_assigned_doctor(session, visit, current_user)   # HMS-R003
+    locked = prescription_versions.is_locked(visit)
+    if locked and not (payload.amendment_reason or "").strip():
+        raise HTTPException(status_code=422, detail="The consultation is completed. An amendment needs a reason")
+    if not locked:
+        prescription_versions.refuse_if_locked(visit)   # a cancelled visit
 
+    old_value = {"medicines": rx.medicines, "instructions": rx.instructions, "version": rx.version}
     item_source = payload.items if payload.items is not None else payload.medicines
+    normalized_items = new_items = None
     if item_source is not None:
-        normalized_items = []
-        for item in item_source:
-            normalized_items.append(await _normalize_medicine_item(session, item))
-        visit = await session.get(Visit, rx.visit_id)
-        if visit:
-            await _apply_safety_checks(session, visit, item_source, normalized_items, _)  # A-26
-        rx.medicines = normalized_items
-        rx.items = [_prescription_item_from_data(item, normalized_items[i]) for i, item in enumerate(item_source)]
-    if payload.consultation_id is not None:
-        rx.consultation_id = payload.consultation_id
-    if payload.doctor_id is not None:
-        rx.doctor_id = payload.doctor_id
-    if payload.instructions is not None:
-        rx.instructions = payload.instructions
+        normalized_items = [await _normalize_medicine_item(session, item) for item in item_source]
+        await _apply_safety_checks(session, visit, item_source, normalized_items, current_user)  # A-26
+        new_items = [_prescription_item_from_data(item, normalized_items[i]) for i, item in enumerate(item_source)]
+    if locked:
+        await prescription_versions.amend(
+            session, rx, medicines=normalized_items, items=new_items, instructions=payload.instructions,
+            reason=payload.amendment_reason, current_user=current_user)
+    else:
+        if normalized_items is not None:
+            rx.medicines = normalized_items
+            rx.items = new_items
+        if payload.consultation_id is not None:
+            rx.consultation_id = payload.consultation_id
+        if payload.doctor_id is not None:
+            rx.doctor_id = payload.doctor_id
+        if payload.instructions is not None:
+            rx.instructions = payload.instructions
 
     record_audit(
         session,
-        current_user=_,
-        action="UPDATE",
+        current_user=current_user,
+        action="AMEND" if locked else "UPDATE",
         resource_type="prescription",
         resource_id=rx.id,
+        patient_id=visit.patient_id,
         visit_id=visit_id,
-        new_value={"medicines": rx.medicines, "instructions": rx.instructions},
+        old_value=old_value,
+        new_value={"medicines": rx.medicines, "instructions": rx.instructions, "version": rx.version},
+        reason=payload.amendment_reason.strip() if locked else None,
     )
 
     await session.commit()
-    loaded = await session.execute(
-        select(Prescription)
-        .options(selectinload(Prescription.items))
-        .where(Prescription.id == rx.id)
-    )
-    rx = loaded.scalar_one()
+    rx = (await session.execute(
+        select(Prescription).options(selectinload(Prescription.items)).where(Prescription.id == rx.id)
+        .execution_options(populate_existing=True)
+    )).scalar_one()
+    if locked:
+        await ws_manager.broadcast(current_user.get("tenant_schema", "public"), "pharmacy:update", {
+            "event": "prescription_amended", "prescription_id": str(rx.id), "visit_id": str(visit_id)})
     return rx
+
+
+@router.get("/{visit_id}/versions", response_model=list[PrescriptionVersionRead])
+async def list_prescription_versions(
+    visit_id: uuid.UUID,
+    session: AsyncSession = Depends(get_session),
+    _: dict = Depends(require_role("doctor", "nurse", "pharmacist", "hospital_admin")),
+):
+    """HMS-R002: the stored versions, oldest first: at completion, then one per amendment."""
+    rx_id = await session.scalar(select(Prescription.id).where(Prescription.visit_id == visit_id))
+    if not rx_id:
+        raise HTTPException(status_code=404, detail="Prescription not found for this visit")
+    versions = await prescription_versions.list_versions(session, rx_id)
+    authors = {v.created_by for v in versions if v.created_by}
+    names = dict((await session.execute(select(User.id, User.full_name).where(User.id.in_(authors)))).tuples().all()) if authors else {}
+    return [PrescriptionVersionRead(
+        version=v.version, medicines=v.snapshot.get("medicines") or [], instructions=v.snapshot.get("instructions"),
+        reason=v.reason, created_by_name=names.get(v.created_by), created_by_role=v.created_by_role,
+        created_at=v.created_at) for v in versions]
 
 
 @router.get("/{visit_id}", response_model=PrescriptionRead)

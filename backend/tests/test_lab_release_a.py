@@ -131,8 +131,8 @@ async def ctx():
     ])
     await session.flush()
     session.add_all([
-        Visit(id=visit_a_id, facility_id=facility_id, patient_id=patient_a_id, uhid="LABRA3-A", doctor_id=doctor_a_id, department_id=department_id, status="CONSULTATION_COMPLETED"),
-        Visit(id=visit_b_id, facility_id=facility_id, patient_id=patient_b_id, uhid="LABRA3-B", doctor_id=doctor_b_id, department_id=department_id, status="CONSULTATION_COMPLETED"),
+        Visit(id=visit_a_id, facility_id=facility_id, patient_id=patient_a_id, uhid="LABRA3-A", doctor_id=doctor_a_id, department_id=department_id, status="IN_CONSULTATION"),
+        Visit(id=visit_b_id, facility_id=facility_id, patient_id=patient_b_id, uhid="LABRA3-B", doctor_id=doctor_b_id, department_id=department_id, status="IN_CONSULTATION"),
     ])
     await session.commit()
     await session.close()

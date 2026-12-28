@@ -5,8 +5,8 @@ import uuid
 from datetime import date, datetime, timezone
 from typing import List, Optional
 
-from fastapi import APIRouter, Depends, HTTPException, Query, status
-from sqlalchemy import and_, or_, select
+from fastapi import APIRouter, Depends, HTTPException, Query, Response, status
+from sqlalchemy import and_, case, func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.api.dependencies import get_facility_id
@@ -22,11 +22,13 @@ from app.models.tenant.prescription import Prescription
 from app.models.tenant.nurse_department import NurseDepartment
 from app.models.tenant.queue_token import QueueToken
 from app.models.tenant.visit import Visit, VisitStatus
-from app.schemas.visit import SendForTest, VisitCreate, VisitDispatch, VisitRead, VisitStatusUpdate, VisitTestWaitRead
+from app.schemas.visit import (
+    SendForTest, VisitCoverRead, VisitCreate, VisitDispatch, VisitHandOver, VisitRead, VisitStatusUpdate, VisitTestWaitRead,
+)
 from app.schemas.tat import VisitTATRead
-from app.services import patient_allergies, patient_merge, tariff, visit_test_wait, vital_flags
+from app.services import patient_allergies, patient_merge, tariff, visit_handover, visit_test_wait, vital_flags, worklist
 from app.services.audit_service import record_audit
-from app.services.clinical_visit_access import authorized_clinical_visit
+from app.services.clinical_visit_access import authorized_clinical_visit, linked_doctor, require_assigned_doctor
 from app.schemas.patient_allergy import AllergyRead
 from app.services.queue_sla import PRIORITY_ORDER
 from app.services.tat import build_visit_tat
@@ -129,9 +131,15 @@ async def list_visits(
     status_filter: Optional[str] = Query(None, alias="status"),
     department_id: Optional[uuid.UUID] = Query(None),
     open_only: bool = Query(False),
+    date_from: worklist.DateFrom = None,
+    date_to: worklist.DateTo = None,
+    page: worklist.Page = 1,
+    page_size: worklist.PageSize = worklist.DEFAULT_PAGE_SIZE,
+    response: Response = None,
     session: AsyncSession = Depends(get_session),
     current_user: dict = Depends(require_role("operations_manager", *ALLOWED_ROLES)),
 ):
+    """One page (HMS-R004): today's visits plus older ones still open; all of them for one patient or a date range."""
     # Normalize so case/legacy-alias differences between frontend and backend
     # (e.g. "registered" vs "REGISTERED") never silently return an empty list.
     if status_filter:
@@ -181,13 +189,21 @@ async def list_visits(
     elif department_id:
         stmt = stmt.where(Visit.department_id == department_id)
 
-    stmt = stmt.order_by(Visit.created_at.desc())
-
-    rows = (await session.execute(stmt)).scalars().all()
+    start = await worklist.today_start(session)
+    for condition in await worklist.scope(
+        session, Visit.created_at, start=start, date_from=date_from, date_to=date_to, everything=patient_id is not None,
+        still_open=Visit.status.not_in((VisitStatus.CLOSED.value, VisitStatus.CANCELLED.value)),
+    ):
+        stmt = stmt.where(condition)
+    # An emergency patient is on the first page however many are waiting.
+    priority = (select(case(PRIORITY_ORDER, value=QueueToken.priority, else_=PRIORITY_ORDER["normal"])).where(QueueToken.visit_id == Visit.id)
+                .order_by(QueueToken.issued_at.desc()).limit(1).correlate(Visit).scalar_subquery())
+    rows = await worklist.fetch(
+        session, stmt, order_by=worklist.today_first(Visit.created_at, start, func.coalesce(priority, PRIORITY_ORDER["normal"])),
+        key=Visit.id, page=page, page_size=page_size, response=response)
 
     # Batch-fetch today's queue tokens to enrich visits with priority & token_no.
     # Keyed by visit_id first since a patient may have multiple same-day visits.
-    today_start = datetime.combine(date.today(), datetime.min.time()).replace(tzinfo=timezone.utc)
     token_by_visit: dict[uuid.UUID, QueueToken] = {}
     token_by_patient: dict[uuid.UUID, QueueToken] = {}
     if rows:
@@ -198,7 +214,7 @@ async def list_visits(
             .where(
                 or_(
                     QueueToken.visit_id.in_(visit_ids),
-                    and_(QueueToken.visit_id.is_(None), QueueToken.patient_id.in_(patient_ids), QueueToken.issued_at >= today_start),
+                    and_(QueueToken.visit_id.is_(None), QueueToken.patient_id.in_(patient_ids), QueueToken.issued_at >= start),
                 )
             )
             .order_by(QueueToken.issued_at.asc())   # earliest first → latest overwrites in dict
@@ -221,28 +237,67 @@ async def list_visits(
     flags_by_visit = await vital_flags.flags_for_visits(session, [v.id for v in rows])   # A-49
     waits = await visit_test_wait.waits_for_visits(session, rows)   # A-61
 
+    patients = await worklist.load(session, Patient, (v.patient_id for v in rows))
+    doctors = await worklist.load(session, Doctor, (v.doctor_id for v in rows))
+    departments = await worklist.load(session, Department, (v.department_id for v in rows))
+    fees: dict[tuple, float | None] = {}   # the same for every visit of a doctor on one rate plan
+
     items = []
     for v in rows:
         item = VisitRead.model_validate(v)
         item.vital_flags = flags_by_visit.get(v.id, [])
         item.test_wait = VisitTestWaitRead(**waits[v.id]) if v.id in waits else None
-        patient = await session.get(Patient, v.patient_id)
-        doctor = await session.get(Doctor, v.doctor_id) if v.doctor_id else None
-        dept = await session.get(Department, v.department_id) if v.department_id else None
+        patient, doctor, dept = patients.get(v.patient_id), doctors.get(v.doctor_id), departments.get(v.department_id)
         item.patient_name = f"{patient.first_name} {patient.last_name}" if patient else None
         item.doctor_name = doctor.full_name if doctor else None
         item.department_name = dept.name if dept else None
         item.has_lab_order = v.id in lab_visit_ids
-        item.doctor_consultation_fee = await _prefill_fee(session, v, doctor)
+        fee_key = (v.doctor_id, v.rate_plan_id, v.facility_id)
+        if fee_key not in fees:
+            fees[fee_key] = await _prefill_fee(session, v, doctor)
+        item.doctor_consultation_fee = fees[fee_key]
         qt = token_by_visit.get(v.id) or token_by_patient.get(v.patient_id)
         item.priority = qt.priority if qt else "normal"
         item.token_no = qt.token_no if qt else None
         items.append(item)
 
-    # Sort by priority (emergency, then urgent, first; same order as the queue), then token number ascending
-    items.sort(key=lambda x: (PRIORITY_ORDER.get(x.priority or "normal", PRIORITY_ORDER["normal"]), x.token_no or 999999))
+    # Today's visits first, then by priority (emergency, then urgent, first; same order as the queue) and token number. Tokens restart every day.
+    is_older = {v.id: worklist.as_utc(v.created_at) < start for v in rows}
+    items.sort(key=lambda x: (is_older[x.id], PRIORITY_ORDER.get(x.priority or "normal", PRIORITY_ORDER["normal"]), x.token_no or 999999))
 
     return items
+
+
+@router.get("/cover", response_model=List[VisitCoverRead])
+async def list_visits_to_cover(
+    session: AsyncSession = Depends(get_session),
+    current_user: dict = Depends(require_role("doctor")),
+    facility_id: uuid.UUID = Depends(get_facility_id),
+):
+    """HMS-R003: colleagues' patients in the doctor's department who are waiting or in consultation."""
+    doctor = await linked_doctor(session, current_user)
+    return [VisitCoverRead(**row) for row in
+            await visit_handover.visits_to_cover(session, doctor, facility_id)]
+
+
+@router.post("/{visit_id}/hand-over", response_model=VisitRead)
+async def hand_over_visit(
+    visit_id: uuid.UUID,
+    payload: VisitHandOver,
+    session: AsyncSession = Depends(get_session),
+    current_user: dict = Depends(require_role("doctor", "hospital_admin")),
+    facility_id: uuid.UUID = Depends(get_facility_id),
+):
+    """HMS-R003: the assigned doctor is on leave or unavailable for long, so another doctor of the department takes
+    the patient. A doctor takes over personally; a hospital admin may assign any doctor of the department."""
+    visit = await visit_handover.hand_over(
+        session, visit_id=visit_id, to_doctor_id=payload.doctor_id, reason=payload.reason,
+        note=payload.note, current_user=current_user, facility_id=facility_id)
+    await session.commit()
+    tenant = current_user.get("tenant_schema", "public")
+    await ws_manager.broadcast(tenant, "visit:update", {"event": "visit_handed_over", "visit_id": str(visit_id)})
+    await ws_manager.broadcast(tenant, "queue:update", {"event": "token_updated", "visit_id": str(visit_id)})
+    return await get_visit(visit_id, session, current_user)
 
 
 @router.get("/{visit_id}", response_model=VisitRead)
@@ -306,11 +361,21 @@ async def transition_visit_status(
     visit_id: uuid.UUID,
     payload: VisitStatusUpdate,
     session: AsyncSession = Depends(get_session),
-    current_user: dict = Depends(require_role(*ALLOWED_ROLES)),
+    current_user: dict = Depends(require_role("doctor", "hospital_admin")),
 ):
-    visit = await session.get(Visit, visit_id)
+    """Call a waiting patient in (HMS-R001). This is the only move staff may ask for directly.
+
+    Every other state is set by the action that earns it: check-in and token issue, pre-vitals, completing the
+    consultation, cancelling the token.
+    """
+    if payload.status != VisitStatus.IN_CONSULTATION:
+        raise HTTPException(status_code=409, detail=(
+            "A visit can only be moved to IN_CONSULTATION here. Pre-vitals, completing the consultation and "
+            "cancelling the token set the other states."))
+    visit = await session.scalar(select(Visit).where(Visit.id == visit_id).with_for_update())
     if not visit:
         raise HTTPException(status_code=404, detail="Visit not found")
+    await require_assigned_doctor(session, visit, current_user)   # HMS-R003
 
     try:
         visit = await VisitWorkflowService.transition(
@@ -318,20 +383,15 @@ async def transition_visit_status(
             visit,
             payload.status,
             current_user.get("sub"),
-            VisitTransitionSource.RECEPTION,
+            VisitTransitionSource.DOCTOR if current_user.get("role") == "doctor" else "HOSPITAL_ADMIN",
         )
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
-
-    if visit.status == VisitStatus.CLOSED.value:
-        await _complete_queue_token(visit, session)
 
     await session.commit()
     await session.refresh(visit)
 
     tenant = current_user.get("tenant_schema", "public")
-    if visit.status == VisitStatus.CLOSED.value:
-        await ws_manager.broadcast(tenant, "queue:update", {"event": "token_completed", "patient_id": str(visit.patient_id)})
     await ws_manager.broadcast(tenant, "visit:update", {
         "event": "visit_status_changed",
         "visit_id": str(visit.id),

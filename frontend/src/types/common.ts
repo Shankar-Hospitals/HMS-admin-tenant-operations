@@ -389,6 +389,40 @@ export interface LabOrder {
   patient_name?: string
   doctor_name?: string
   result?: LabResult
+  critical_alert?: {
+    created_at: string
+    informed_name?: string | null
+    informed_at?: string | null
+    acknowledged_by_name?: string | null
+    acknowledged_at?: string | null
+    acknowledgement_note?: string | null
+  } | null
+}
+
+/** HMS-R017 */
+export interface LabResultFlag {
+  level: 'critical' | 'abnormal' | 'unchecked'
+  direction: 'low' | 'high' | null
+  limit: number | null
+  source: 'limits' | 'range' | 'staff'
+}
+
+export interface CriticalValue {
+  key: string
+  test_name: string
+  value?: string | number | null
+  unit?: string | null
+  direction: 'low' | 'high' | null
+  limit: number | null
+}
+
+/** A result below `low` or above `high` is critical for this sex and age (years, `age_to` not included). */
+export interface LabCriticalLimit {
+  sex: 'male' | 'female' | null
+  age_from: number | null
+  age_to: number | null
+  low: number | null
+  high: number | null
 }
 
 export interface LabResult {
@@ -397,6 +431,7 @@ export interface LabResult {
   results: Record<string, string>
   notes?: string
   critical_flags?: Record<string, boolean>
+  flags?: Record<string, LabResultFlag> | null
   report_url?: string
   reported_by_user_id?: UUID
   reported_at: string

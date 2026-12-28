@@ -7,7 +7,7 @@ import logging
 import uuid
 from datetime import datetime, timezone
 from decimal import Decimal
-from typing import List
+from typing import Annotated, List
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request, status
 from fastapi.encoders import jsonable_encoder
@@ -59,7 +59,7 @@ from app.schemas.invoice import (
     RefundCreate,
     VisitStatement,
 )
-from app.services import billing_controls
+from app.services import billing_controls, worklist
 from app.services.invoice_lines import (
     LineInput,
     add_lines,
@@ -154,14 +154,26 @@ async def billing_config(
 @router.get("", response_model=List[InvoiceRead])
 async def list_invoices(
     visit_id: uuid.UUID | None = None,
+    status_filter: Annotated[str | None, Query(alias="status")] = None,
+    date_from: worklist.DateFrom = None,
+    date_to: worklist.DateTo = None,
+    page: worklist.Page = 1,
+    page_size: worklist.PageSize = worklist.DEFAULT_PAGE_SIZE,
+    response: Response = None,
     session: AsyncSession = Depends(get_session),
     _: dict = Depends(require_role("receptionist", "billing_officer", "hospital_admin")),
 ):
-    stmt = select(Invoice).order_by(Invoice.created_at.desc())
+    """One page of bills, newest first (HMS-R004): today's and unpaid older ones; all of them for a visit or dates."""
+    start = await worklist.today_start(session)
+    stmt = select(Invoice).where(*await worklist.scope(
+        session, Invoice.created_at, start=start, date_from=date_from, date_to=date_to, everything=visit_id is not None,
+        still_open=Invoice.status.in_(("draft", "pending", "partially_paid"))))
     if visit_id:
         stmt = stmt.where(Invoice.visit_id == visit_id)
-    rows = (await session.execute(stmt)).scalars().all()
-    return rows
+    if status_filter:
+        stmt = stmt.where(Invoice.status == status_filter)
+    return await worklist.fetch(session, stmt, order_by=(Invoice.created_at.desc(),), key=Invoice.id,
+                                page=page, page_size=page_size, response=response)
 
 
 def _invoice_to_snapshot(invoice: Invoice, visit: Visit | None, patient: Patient | None,

@@ -29,6 +29,17 @@ export interface PrescriptionCreate {
   lab_tests?: { test_id: string; notes?: string }[]
 }
 
+/** HMS-R002: the prescription as it stood at completion or after one amendment. */
+export interface PrescriptionVersion {
+  version: number
+  medicines: { medicine?: string; strength?: string | null; dose?: string | null; frequency?: string | null;
+    duration?: string | null; quantity?: string | null }[]
+  instructions?: string | null
+  reason?: string | null
+  created_by_name?: string | null
+  created_at: string
+}
+
 export interface InvoiceCreate {
   visit_id: string
   /** Added to the visit's open bill. GST comes from the tariff service or ``gst_rate`` (default 0). */
@@ -58,8 +69,12 @@ export const prescriptionService = {
   create: (data: PrescriptionCreate) =>
     apiClient.post<Prescription>('/prescriptions', data).then(r => r.data),
 
-  update: (visitId: string, data: Omit<PrescriptionCreate, 'visit_id'>) =>
+  /** After the consultation is completed this is an amendment and needs ``amendment_reason`` (HMS-R002). */
+  update: (visitId: string, data: Omit<PrescriptionCreate, 'visit_id'> & { amendment_reason?: string }) =>
     apiClient.patch<Prescription>(`/prescriptions/${visitId}`, data).then(r => r.data),
+
+  versions: (visitId: string) =>
+    apiClient.get<PrescriptionVersion[]>(`/prescriptions/${visitId}/versions`).then(r => r.data),
 
   get: (visitId: string) =>
     apiClient.get<Prescription>(`/prescriptions/${visitId}`).then(r => r.data),

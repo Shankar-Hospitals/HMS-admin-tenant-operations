@@ -21,6 +21,7 @@ from app.api.v1.prescriptions import check_prescription_safety, create_prescript
 from app.core.config import settings
 from app.db.base import Base
 from app.models.tenant.audit_log import AuditLog
+from app.models.tenant.doctor import Doctor
 from app.models.tenant.dosage_form import DosageForm
 from app.models.tenant.generic_medicine import GenericMedicine
 from app.models.tenant.medicine_product import MedicineProduct
@@ -60,7 +61,8 @@ async def ctx():
     await session.execute(text(f'SET search_path TO "{schema}", public'))
 
     form = DosageForm(id=uuid.uuid4(), code="TAB", name="Tablet", calculation_type="UNIT")
-    session.add(form)
+    doctor = Doctor(id=uuid.uuid4(), user_id=uuid.UUID(DOCTOR["sub"]), full_name="Test Doctor", specialization="General")
+    session.add_all([form, doctor])
     await session.flush()
     products = {}
     for code, generic_name, klass, brand in (
@@ -79,7 +81,7 @@ async def ctx():
         session.add(product)
         products[code] = product
     await session.commit()
-    yield {"session": session, "products": products, "schema": schema}
+    yield {"session": session, "products": products, "schema": schema, "doctor": doctor}
     await session.close()
     async with engine.begin() as conn:
         await conn.execute(text(f'DROP SCHEMA "{schema}" CASCADE'))
@@ -183,13 +185,15 @@ async def test_no_warnings_for_known_no_allergies_and_safety_check_stores_nothin
 async def test_update_prescription_is_checked_too(ctx):
     s, p = ctx["session"], ctx["products"]
     patient, visit = await _visit(s)
+    visit.doctor_id = ctx["doctor"].id   # HMS-R003: only the assigned doctor changes a prescription
+    await s.commit()
     await _prescribe(s, visit, [_item(p["PCM"])])
     await _allergy(s, patient, "Penicillin")
     with pytest.raises(HTTPException) as exc:
-        await update_prescription(visit.id, PrescriptionUpdate(items=[_item(p["AMOX"])]), session=s, _=DOCTOR)
+        await update_prescription(visit.id, PrescriptionUpdate(items=[_item(p["AMOX"])]), session=s, current_user=DOCTOR)
     assert exc.value.status_code == 422
     rx = await update_prescription(visit.id, PrescriptionUpdate(items=[_item(p["AMOX"], reason="Skin test negative")]),
-                                   session=s, _=DOCTOR)
+                                   session=s, current_user=DOCTOR)
     assert rx.items[0].safety_override_reason == "Skin test negative"
 
 

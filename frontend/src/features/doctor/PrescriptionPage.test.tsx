@@ -20,7 +20,7 @@ vi.mock('@/services/visitService', () => ({
   consultationService: { update: vi.fn() },
 }))
 vi.mock('@/services/clinicalService', () => ({
-  prescriptionService: { create: vi.fn(), get: vi.fn(), safetyCheck: vi.fn(), patientView: vi.fn() },
+  prescriptionService: { create: vi.fn(), update: vi.fn(), versions: vi.fn(), get: vi.fn(), safetyCheck: vi.fn(), patientView: vi.fn() },
   SAFETY_OVERRIDE_REQUIRED: 'SAFETY_OVERRIDE_REQUIRED',
 }))
 vi.mock('@/services/patientClinicalService', () => ({ patientClinicalService: { getPatientScreen: vi.fn().mockResolvedValue({ enabled: true }) } }))
@@ -56,6 +56,7 @@ beforeEach(() => {
   vi.mocked(patientClinicalService.getPatientScreen).mockResolvedValue({ enabled: true })
   mockedVisitService.get.mockResolvedValue(visit as never)
   mockedPrescriptionService.get.mockResolvedValue(null as never)
+  mockedPrescriptionService.versions.mockResolvedValue([])
   mockedPrescriptionService.safetyCheck.mockResolvedValue({ warnings: [], blocking: false })
   vi.mocked(templateService.list).mockResolvedValue([])
 })
@@ -390,5 +391,66 @@ describe('PrescriptionPage — save and send for test (A-61)', () => {
     expect(await screen.findByText(/Only a patient in consultation/)).toBeInTheDocument()
     expect(navigateMock).not.toHaveBeenCalled()
     expect(mockedPrescriptionService.create).not.toHaveBeenCalled()   // nothing had changed
+  })
+})
+
+describe('PrescriptionPage — HMS-R002 locked prescription', () => {
+  const saved = {
+    id: 'rx-1', visit_id: 'visit-1', instructions: 'Rest', lab_tests: [], medicines: [{}],
+    items: [{ medicine: 'Dolo', medicine_product_id: 'p1', dose: '1', frequency: 'BD', duration: '5 days', route: 'oral' }],
+  }
+  beforeEach(() => {
+    mockedVisitService.get.mockResolvedValue({ ...visit, status: 'CLOSED' } as never)
+    mockedPrescriptionService.get.mockResolvedValue(saved as never)
+    mockedPrescriptionService.update.mockResolvedValue(saved as never)
+  })
+  const openAmendment = async () => {
+    renderPage()
+    await screen.findByDisplayValue('5 days')
+    fireEvent.click(await screen.findByRole('button', { name: 'Amend' }))
+  }
+  const save = () => screen.getByRole('button', { name: 'Save amendment' })
+  const giveReason = () => fireEvent.change(screen.getByLabelText(/reason for amendment/i), { target: { value: 'Strength corrected' } })
+
+  it('is read-only after completion and offers only an amendment', async () => {
+    renderPage()
+    expect(await screen.findByText(/this prescription is locked/i)).toBeInTheDocument()
+    expect(await screen.findByDisplayValue('5 days')).toBeDisabled()
+    expect(screen.queryByRole('button', { name: 'Save Prescription' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'Complete Consultation' })).not.toBeInTheDocument()
+  })
+
+  it('saves changed medicines as an amendment with the reason, never as a new prescription', async () => {
+    await openAmendment()
+    expect(save()).toBeDisabled()
+    giveReason()
+    fireEvent.change(screen.getByDisplayValue('5 days'), { target: { value: '3 days' } })
+    fireEvent.click(save())
+    await waitFor(() => expect(mockedPrescriptionService.update).toHaveBeenCalledWith('visit-1', expect.objectContaining({
+      amendment_reason: 'Strength corrected', medicines: [expect.objectContaining({ duration: '3 days' })],
+    })))
+    expect(await screen.findByText(/the amendment is saved/i)).toBeInTheDocument()
+    expect(mockedPrescriptionService.create).not.toHaveBeenCalled()
+  })
+
+  it('leaves unchanged medicines out, so advice can be corrected while the pharmacy works', async () => {
+    await openAmendment()
+    giveReason()
+    fireEvent.change(screen.getByDisplayValue('Rest'), { target: { value: 'Rest and fluids' } })
+    fireEvent.click(save())
+    await waitFor(() => expect(mockedPrescriptionService.update).toHaveBeenCalledWith('visit-1', {
+      amendment_reason: 'Strength corrected', instructions: 'Rest and fluids', medicines: undefined,
+    }))
+  })
+
+  it('shows why the server refused and puts the saved text back on cancel', async () => {
+    mockedPrescriptionService.update.mockRejectedValue({ response: { status: 409, data: { detail: 'The pharmacy has started this order.' } } })
+    await openAmendment()
+    giveReason()
+    fireEvent.change(screen.getByDisplayValue('5 days'), { target: { value: '3 days' } })
+    fireEvent.click(save())
+    expect(await screen.findByText(/the pharmacy has started this order/i)).toBeInTheDocument()
+    fireEvent.click(screen.getByRole('button', { name: 'Cancel amendment' }))
+    expect(await screen.findByDisplayValue('5 days')).toBeDisabled()
   })
 })

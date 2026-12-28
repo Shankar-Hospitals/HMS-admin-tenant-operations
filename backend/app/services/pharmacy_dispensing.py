@@ -242,7 +242,10 @@ async def validate_pharmacy_dispense(
         raise ValueError("Pharmacy dispense is not awaiting validation")
 
     items = (await session.execute(
-        select(PrescriptionItem).where(PrescriptionItem.prescription_id == prescription.id)
+        select(PrescriptionItem).where(
+            PrescriptionItem.prescription_id == prescription.id,
+            PrescriptionItem.superseded_at.is_(None),
+        )
     )).scalars().all()
     if not items:
         raise ValueError("Prescription has no medicine items")

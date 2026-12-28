@@ -3,6 +3,7 @@ import uuid
 from typing import Optional
 
 from sqlalchemy import Boolean, Numeric, String, Text
+from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import Mapped, mapped_column
 
 from app.db.base import Base, TimestampMixin
@@ -37,4 +38,6 @@ class LabTestMaster(Base, TimestampMixin):
     price: Mapped[float] = mapped_column(Numeric(10, 2), nullable=False, default=0.0)
     unit: Mapped[Optional[str]] = mapped_column(String(50), nullable=True)
     reference_range: Mapped[Optional[str]] = mapped_column(String(200), nullable=True)
+    # HMS-R017: [{"sex": "male" | "female" | null, "age_from", "age_to" (years), "low", "high"}], set by the hospital.
+    critical_limits: Mapped[Optional[list]] = mapped_column(JSONB, nullable=True)
     is_active: Mapped[bool] = mapped_column(Boolean, nullable=False, default=True, index=True)
