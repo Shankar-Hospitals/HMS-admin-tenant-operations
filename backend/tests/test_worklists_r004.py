@@ -66,11 +66,11 @@ def small():
         _run(_drop(t.schema))
 
 
-NOW = datetime.now(timezone.utc)
-OLD = NOW - timedelta(days=10)
+OLD = datetime.now(timezone.utc) - timedelta(days=10)   # "now" is read in each test: a long run can pass midnight
 
 
-def _visit(t, status, created=NOW, priority=None):
+def _visit(t, status, created=None, priority=None):
+    created = created or datetime.now(timezone.utc)
     visit_id = uuid.uuid4()
     _run(_exec(t.schema, "INSERT INTO visits (id, facility_id, patient_id, uhid, doctor_id, status, created_at)"
                          " VALUES (:v, :f, :p, 'W-0', :d, :s, :c)",
@@ -82,8 +82,9 @@ def _visit(t, status, created=NOW, priority=None):
     return visit_id
 
 
-def _order(t, status, changed=NOW):
+def _order(t, status, changed=None):
     """A pharmacy order and a lab order in ``status``; returns (pharmacy id, lab id)."""
+    changed = changed or datetime.now(timezone.utc)
     visit_id, rx, pq, lab = _visit(t, "CLOSED", changed), uuid.uuid4(), uuid.uuid4(), uuid.uuid4()
     pharmacy_status, lab_status = status
     _run(_exec(t.schema, "INSERT INTO prescriptions (id, visit_id, uhid, status, version, medicines)"
@@ -144,8 +145,9 @@ def test_one_request_can_ask_for_several_statuses(small):
 
 def test_pages_do_not_overlap_and_todays_emergency_comes_first(small):
     old = [_visit(small, "WAITING_FOR_DOCTOR", OLD - timedelta(minutes=i), "emergency") for i in range(2)]
-    waiting = [_visit(small, "WAITING_FOR_DOCTOR", NOW, "normal") for _ in range(4)]   # the same instant
-    emergency = _visit(small, "WAITING_FOR_DOCTOR", NOW + timedelta(seconds=1), "emergency")
+    now = datetime.now(timezone.utc)
+    waiting = [_visit(small, "WAITING_FOR_DOCTOR", now, "normal") for _ in range(4)]   # the same instant
+    emergency = _visit(small, "WAITING_FOR_DOCTOR", now + timedelta(seconds=1), "emergency")
     pages = [_visits(small, page=p, page_size=3) for p in (1, 2, 3, 4)]
     assert [len(ids) for ids, _ in pages] == [3, 3, 1, 0] and all(total == 7 for _, total in pages)
     assert pages[0][0][0] == emergency
@@ -155,8 +157,9 @@ def test_pages_do_not_overlap_and_todays_emergency_comes_first(small):
 
 
 def test_an_urgent_patient_is_on_the_first_page_before_ordinary_ones(small):
-    ordinary = [_visit(small, "WAITING_FOR_DOCTOR", NOW, "normal") for _ in range(3)]
-    urgent = _visit(small, "WAITING_FOR_DOCTOR", NOW + timedelta(seconds=1), "urgent")
+    now = datetime.now(timezone.utc)
+    ordinary = [_visit(small, "WAITING_FOR_DOCTOR", now, "normal") for _ in range(3)]
+    urgent = _visit(small, "WAITING_FOR_DOCTOR", now + timedelta(seconds=1), "urgent")
     first, total = _visits(small, page=1, page_size=2)
     assert first[0] == urgent and first[1] in ordinary and total == 4
 
