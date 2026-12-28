@@ -190,7 +190,7 @@ export default function LabPage() {
       )}
 
       {toConfirm && (
-        <div className="fixed inset-0 bg-black/40 z-50 flex items-center justify-center p-4">
+        <div className="fixed inset-0 !mt-0 bg-black/40 z-50 flex items-center justify-center p-4">
           <div role="alertdialog" aria-modal="true" aria-labelledby="confirm-critical" className="bg-white rounded-2xl shadow-xl w-full max-w-lg p-5 space-y-4">
             <h2 id="confirm-critical" className="font-semibold text-red-800">Critical result for {toConfirm.order.patient_name || 'this patient'}</h2>
             <ul className="space-y-1 text-sm font-medium text-gray-900">

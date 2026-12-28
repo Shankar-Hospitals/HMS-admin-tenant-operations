@@ -61,7 +61,7 @@ export default function CoverList({ onTaken }: { onTaken: () => void }) {
                 <>
                   <select aria-label="Why the doctor cannot see the patient" value={reason}
                     onChange={e => setReason(e.target.value as HandOverReason | '')} className={FIELD}>
-                    <option value="">Why can the doctor not see the patient?</option>
+                    <option value="">Choose the reason</option>
                     <option value="ON_LEAVE">Doctor is on leave</option>
                     <option value="UNAVAILABLE">Doctor is unavailable for a long time</option>
                   </select>
