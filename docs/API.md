@@ -930,6 +930,24 @@ Consultation and prescription writes by a doctor other than the visit's doctor r
 `prescription_amended` to the pharmacy. Asking a colleague for a review is not a hand-over: the first doctor keeps the
 visit.
 
+## Worklists: one page at a time (HMS-R004)
+
+`GET /api/v1/visits`, `/api/v1/pharmacy`, `/api/v1/lab` and `/api/v1/billing` still return a plain list, but never the
+whole table. By default they return today's rows (hospital time zone) plus older ones that are still open:
+
+| List | Older rows kept | Date used |
+| --- | --- | --- |
+| visits | not `CLOSED` or `CANCELLED` | created |
+| pharmacy | not `dispensed` or `cancelled` | last change |
+| lab | not `completed`, `rejected` or `cancelled`; also completed today | ordered |
+| billing | `draft`, `pending`, `partially_paid` | created |
+
+- `date_from`, `date_to` (`YYYY-MM-DD`): every row of those days instead, whatever its status. 422 if reversed.
+- `patient_id` (visits) or `visit_id` (lab, billing): every row of that patient or visit.
+- `status` narrows any of these. `page` starts at 1; `page_size` is 100 by default and at most 200.
+- `X-Total-Count` is the number of matching rows on all pages.
+- Today's rows come first (visits: emergency, then senior citizen), then older rows, newest first. Bills are newest first.
+
 ## Follow-up recall (A-53)
 
 | Method | Path | Roles | Notes |

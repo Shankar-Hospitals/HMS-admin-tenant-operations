@@ -85,8 +85,9 @@ export interface VisitToCover {
 }
 
 export const visitService = {
-  list: (params?: { patient_id?: string; status?: string; department_id?: string; open_only?: boolean }) =>
-    apiClient.get<Visit[]>('/visits', { params }).then(r => r.data),
+  /** Today's visits plus older open ones, today's first; one page, the largest the server gives (HMS-R004). */
+  list: (params?: { patient_id?: string; status?: string; department_id?: string; open_only?: boolean; date_from?: string; date_to?: string; page?: number; page_size?: number }) =>
+    apiClient.get<Visit[]>('/visits', { params: { page_size: 200, ...params } }).then(r => r.data),
 
   get: (id: string) =>
     apiClient.get<Visit>(`/visits/${id}`).then(r => r.data),

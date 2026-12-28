@@ -3,7 +3,7 @@ from typing import Optional
 import uuid
 from datetime import datetime
 
-from sqlalchemy import DateTime, ForeignKey, String
+from sqlalchemy import Index, DateTime, ForeignKey, String
 from sqlalchemy.orm import Mapped, mapped_column
 
 from app.db.base import Base, TimestampMixin
@@ -48,6 +48,7 @@ class VisitStatus(StrEnum):
 
 class Visit(Base, TimestampMixin):
     __tablename__ = "visits"
+    __table_args__ = (Index("ix_visits_created_at", "created_at"),)
 
     id: Mapped[uuid.UUID] = mapped_column(primary_key=True, default=uuid.uuid4)
     facility_id: Mapped[Optional[uuid.UUID]] = mapped_column(nullable=True, index=True)
@@ -56,7 +57,7 @@ class Visit(Base, TimestampMixin):
     doctor_id: Mapped[Optional[uuid.UUID]] = mapped_column(ForeignKey("doctors.id"), nullable=True)
     appointment_id: Mapped[Optional[uuid.UUID]] = mapped_column(ForeignKey("appointments.id"))
     department_id: Mapped[Optional[uuid.UUID]] = mapped_column(ForeignKey("departments.id"), index=True)
-    status: Mapped[str] = mapped_column(String(40), nullable=False, default=VisitStatus.REGISTERED.value)
+    status: Mapped[str] = mapped_column(String(40), nullable=False, index=True, default=VisitStatus.REGISTERED.value)
     closed_at: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True))
     arrived_at: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True))
     registered_at: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True))

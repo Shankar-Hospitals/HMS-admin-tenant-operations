@@ -841,6 +841,11 @@ long, and it is recorded. Asking a colleague for a review is a separate flow whe
 ### [x] HMS-R002 Completed prescriptions are locked and amended with a reason — migration 0128
 **Default used (BD-02, not yet confirmed):** amend with a reason; earlier versions are kept.
 
+### [x] HMS-R004 Lists show today's and open work, one page at a time — migration 0129 (indexes)
+**Measured on 30,000 visits, pharmacy orders and bills and 10,000 lab orders, all still open:** each list under 0.25 s
+and under 100 KB (before: up to 50 s and 48.9 MB, and an error for closed visits).
+**Out of scope:** the repeated visit requests of the nurse and doctor pages (R021).
+
 ## Track A — Billing (weeks 3–6)
 
 ### [ ] A-13 Service/tariff master and rate plans — week 3

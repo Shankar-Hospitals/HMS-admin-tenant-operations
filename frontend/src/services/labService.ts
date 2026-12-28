@@ -7,7 +7,7 @@ export interface LabResultPayload {
 }
 
 export const labService = {
-  listOrders: (params?: { status?: string; visit_id?: string }) =>
+  listOrders: (params?: { status?: string; visit_id?: string; date_from?: string; date_to?: string; page?: number; page_size?: number }) =>
     apiClient.get<LabOrder[]>('/lab', { params }).then(r => r.data),
 
   updateStatus: (orderId: string, new_status: string) =>

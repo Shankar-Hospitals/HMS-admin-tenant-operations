@@ -34,10 +34,10 @@ class LabOrder(Base):
     uhid: Mapped[str] = mapped_column(String(20), nullable=False, index=True)
     # e.g. [{"test": "CBC", "notes": "fasting required"}]
     tests: Mapped[Optional[list]] = mapped_column(JSONB)
-    status: Mapped[str] = mapped_column(String(20), nullable=False, default="ordered")
+    status: Mapped[str] = mapped_column(String(20), nullable=False, index=True, default="ordered")
     # status: ordered | sample_pending | sample_collected | processing | result_ready | verified | completed | rejected
     ordered_at: Mapped[datetime] = mapped_column(
-        DateTime(timezone=True), server_default=func.now(), nullable=False
+        DateTime(timezone=True), server_default=func.now(), nullable=False, index=True
     )
     sample_collected_at: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True))
     processing_started_at: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True))

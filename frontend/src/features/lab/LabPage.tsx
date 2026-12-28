@@ -6,9 +6,10 @@
  *           doctor notification via WebSocket on results ready.
  */
 import { useRef, useState, useCallback } from 'react'
-import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
+import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { labService } from '@/services/labService'
 import { useWebSocket } from '@/hooks/useWebSocket'
+import { LoadMore, useWorklist } from '@/hooks/useWorklist'
 import type { LabOrder } from '@/types/common'
 
 const STATUS_FLOW: Record<string, { next: string; label: string; color: string } | null> = {
@@ -39,11 +40,8 @@ export default function LabPage() {
   const [reportFile, setReportFile] = useState<File | null>(null)
   const fileRef = useRef<HTMLInputElement>(null)
 
-  const { data: orders = [], refetch } = useQuery({
-    queryKey: ['lab-orders'],
-    queryFn: () => labService.listOrders(),
-    refetchInterval: 30_000,
-  })
+  const worklist = useWorklist(['lab-orders'], labService.listOrders, { refetchInterval: 30_000 })
+  const { items: orders, refetch } = worklist
 
   useWebSocket('lab:update', useCallback(() => refetch(), [refetch]))
   useWebSocket('visit:update', useCallback(() => refetch(), [refetch]))
@@ -125,6 +123,8 @@ export default function LabPage() {
           ))}
         </div>
       )}
+
+      <LoadMore list={worklist} label="Load older orders" />
 
       {resulted.length > 0 && (
         <details className="group">

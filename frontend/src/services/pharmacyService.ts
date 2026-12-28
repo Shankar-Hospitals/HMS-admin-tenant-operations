@@ -63,7 +63,7 @@ export const pharmacyService = {
   locations: () =>
     apiClient.get<PharmacyLocationOption[]>('/pharmacy/inventory/locations').then(r => r.data),
 
-  list: (params?: { status?: string }) =>
+  list: (params?: { status?: string; date_from?: string; date_to?: string; page?: number; page_size?: number }) =>
     apiClient.get<PharmacyQueueItem[]>('/pharmacy', { params }).then(r => r.data),
 
   updateStatus: (id: string, status: string, notes?: string) =>

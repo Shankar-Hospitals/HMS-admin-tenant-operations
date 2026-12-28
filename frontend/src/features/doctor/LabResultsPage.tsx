@@ -10,6 +10,7 @@
 import { useState, useCallback } from 'react'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { useWebSocket } from '@/hooks/useWebSocket'
+import { LoadMore, useWorklist } from '@/hooks/useWorklist'
 import { labService } from '@/services/labService'
 import { visitService } from '@/services/visitService'
 import type { LabOrder, Visit } from '@/types/common'
@@ -74,11 +75,9 @@ export default function DoctorLabResultsPage() {
 
   // The Lab API applies doctor, tenant, and facility scope before returning
   // verified orders. Fetch Visit display metadata only for those authorized IDs.
-  const { data: verifiedOrders = [], isLoading: encountersLoading, isError: encountersError } = useQuery({
-    queryKey: ['verified-lab-result-orders'],
-    queryFn: () => labService.listOrders({ status: 'verified' }),
-    staleTime: 5 * 60 * 1000,
-  })
+  const worklist = useWorklist(['verified-lab-result-orders'],
+    paging => labService.listOrders({ status: 'verified', ...paging }), { staleTime: 5 * 60 * 1000 })
+  const { items: verifiedOrders, isLoading: encountersLoading, isError: encountersError } = worklist
 
   const verifiedVisitIds = [...new Set(verifiedOrders.map(order => order.visit_id))]
   const { data: encounters = [] } = useQuery({
@@ -205,6 +204,8 @@ export default function DoctorLabResultsPage() {
             </div>
           </div>
         </div>
+
+        {worklist.hasMore && <div className="mb-6"><LoadMore list={worklist} label="Load older results" /></div>}
 
         {/* Results Table */}
         {encountersLoading ? (

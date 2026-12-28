@@ -9,7 +9,7 @@ from decimal import Decimal, ROUND_HALF_UP
 from datetime import datetime, timezone
 from typing import List, Optional
 
-from fastapi import APIRouter, Depends, HTTPException, Query, status
+from fastapi import APIRouter, Depends, HTTPException, Query, Response, status
 from sqlalchemy import and_, func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
@@ -17,6 +17,7 @@ from sqlalchemy.orm import selectinload
 from app.api.dependencies import get_facility_id
 from app.core.dependencies import ensure_feature_enabled, require_permission, require_role, require_feature
 from app.core.razorpay_service import create_razorpay_order
+from app.services import worklist
 from app.services.razorpay_keys import tenant_razorpay_keys
 from app.db.engine import get_session
 from app.models.tenant.dosage_form import DosageForm
@@ -1019,27 +1020,39 @@ async def search_formulary_medicines(
 @router.get("", response_model=List[PharmacyQueueRead])
 async def list_pharmacy_queue(
     status_filter: Optional[str] = Query(None, alias="status"),
+    date_from: worklist.DateFrom = None,
+    date_to: worklist.DateTo = None,
+    page: worklist.Page = 1,
+    page_size: worklist.PageSize = worklist.DEFAULT_PAGE_SIZE,
+    response: Response = None,
     session: AsyncSession = Depends(get_session),
     _: dict = Depends(require_permission("PHARMACY_QUEUE_VIEW")),
 ):
-    """Returns pharmacy queue items, optionally filtered by status."""
-    stmt = select(PharmacyQueue).order_by(PharmacyQueue.updated_at.asc())
+    """One page of pharmacy orders (HMS-R004): changed today, or older and not finished. Dates are the last change."""
+    start = await worklist.today_start(session)
+    stmt = select(PharmacyQueue).where(*await worklist.scope(
+        session, PharmacyQueue.updated_at, start=start, date_from=date_from, date_to=date_to,
+        still_open=PharmacyQueue.status.not_in(("dispensed", "cancelled"))))
     if status_filter:
         stmt = stmt.where(PharmacyQueue.status == status_filter)
-    rows = (await session.execute(stmt)).scalars().all()
+    rows = await worklist.fetch(session, stmt, order_by=worklist.today_first(PharmacyQueue.updated_at, start),
+                                key=PharmacyQueue.id, page=page, page_size=page_size, response=response)
+    prescriptions = await worklist.load(session, Prescription, (pq.prescription_id for pq in rows))
+    visits = await worklist.load(session, Visit, (rx.visit_id for rx in prescriptions.values()))
+    patients = await worklist.load(session, Patient, (visit.patient_id for visit in visits.values()))
 
     items = []
     for pq in rows:
         item = PharmacyQueueRead.model_validate(pq)
-        rx = await session.get(Prescription, pq.prescription_id)
+        rx = prescriptions.get(pq.prescription_id)
         if rx:
             item.visit_id = rx.visit_id
             item.medicines = rx.medicines
             item.has_safety_overrides = any(m.get("safety_override_reason") for m in rx.medicines or [])
-            visit = await session.get(Visit, rx.visit_id)
+            visit = visits.get(rx.visit_id)
             if visit:
                 item.patient_id = visit.patient_id
-                patient = await session.get(Patient, visit.patient_id)
+                patient = patients.get(visit.patient_id)
                 if patient:
                     item.patient_name = f"{patient.first_name} {patient.last_name}"
         items.append(item)
