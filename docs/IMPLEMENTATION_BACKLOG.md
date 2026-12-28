@@ -846,6 +846,11 @@ long, and it is recorded. Asking a colleague for a review is a separate flow whe
 and under 100 KB (before: up to 50 s and 48.9 MB, and an error for closed visits).
 **Out of scope:** the repeated visit requests of the nurse and doctor pages (R021).
 
+### [x] HMS-R017 Critical lab results are confirmed and alert the doctor — migration 0130
+**Default used (BD-03, not yet confirmed):** the lab head sets the limits. HMS has none built in, so nothing is critical by
+itself until limits are entered under Logo & Colors in the admin menu (`/admin/branding`).
+**Out of scope:** SMS or phone alerts, reading values from an uploaded PDF, abnormal ranges by sex and age.
+
 ## Track A — Billing (weeks 3–6)
 
 ### [ ] A-13 Service/tariff master and rate plans — week 3

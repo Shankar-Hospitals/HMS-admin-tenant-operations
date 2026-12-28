@@ -21,6 +21,7 @@ from app.api.v1.tariff import router as tariff_router
 from app.api.v1.doctor_schedules import router as doctor_schedules_router
 from app.api.v1.disruptions import router as disruptions_router
 from app.api.v1.lab import router as lab_router
+from app.api.v1.lab_critical import router as lab_critical_router
 from app.api.v1.nurse_departments import router as nurse_departments_router
 from app.api.v1.nurse_roster import router as nurse_roster_router
 from app.api.v1.notification_templates import router as notification_templates_router
@@ -116,4 +117,5 @@ api_router.include_router(recall_router, prefix="/pharmacy/recalls", tags=["phar
 api_router.include_router(transfer_router, prefix="/pharmacy/transfers", tags=["pharmacy-transfer"], **_tenant_guard)
 api_router.include_router(inventory_count_router, prefix="/pharmacy/inventory-counts", tags=["pharmacy-inventory-count"], **_tenant_guard)
 api_router.include_router(lab_router, prefix="/lab", tags=["lab"], **_tenant_guard)
+api_router.include_router(lab_critical_router, prefix="/lab", tags=["lab"], **_tenant_guard)  # HMS-R017
 api_router.include_router(requisitions_router, prefix="/indents", tags=["indents"], **_tenant_guard)

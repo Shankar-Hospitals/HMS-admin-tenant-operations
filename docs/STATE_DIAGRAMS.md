@@ -30,6 +30,20 @@ stateDiagram-v2
     Back --> WithDoctor: POST /visits/{id}/call-back-in
 ```
 
+### Critical lab result alert (HMS-R017)
+
+```mermaid
+stateDiagram-v2
+    [*] --> Open: lab confirms a critical value and verifies
+    Open --> Open: lab records who was told by phone
+    Open --> Escalated: not acknowledged in time, or no doctor on the visit
+    Open --> Acknowledged: the visit's doctor
+    Escalated --> Acknowledged: the visit's doctor, or a department doctor or hospital admin with a note
+    Acknowledged --> [*]
+```
+
+`Escalated` is worked out from the time, not stored.
+
 ### Prescription (HMS-R002)
 
 ```mermaid

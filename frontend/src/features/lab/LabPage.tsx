@@ -9,8 +9,11 @@ import { useRef, useState, useCallback } from 'react'
 import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { labService } from '@/services/labService'
 import { useWebSocket } from '@/hooks/useWebSocket'
-import { LoadMore, useWorklist } from '@/hooks/useWorklist'
-import type { LabOrder } from '@/types/common'
+import LoadMore from '@/components/shared/LoadMore'
+import { useWorklist } from '@/hooks/useWorklist'
+import type { CriticalValue, LabOrder } from '@/types/common'
+import { errorMessage } from '@/features/pharmacy/errorMessage'
+import { criticalText, flagLabel } from './criticalText'
 
 const STATUS_FLOW: Record<string, { next: string; label: string; color: string } | null> = {
   ordered:          { next: 'sample_pending',   label: 'Await Sample',     color: 'blue' },
@@ -36,6 +39,9 @@ export default function LabPage() {
   const qc = useQueryClient()
   const [enterResultsFor, setEnterResultsFor] = useState<LabOrder | null>(null)
   const [testResults, setTestResults] = useState<Record<string, string>>({})
+  const [markedCritical, setMarkedCritical] = useState<Record<string, boolean>>({})
+  // HMS-R017: the order whose critical values the lab must confirm before they are verified.
+  const [toConfirm, setToConfirm] = useState<{ order: LabOrder; critical: CriticalValue[] } | null>(null)
   const [labNotes, setLabNotes] = useState('')
   const [reportFile, setReportFile] = useState<File | null>(null)
   const fileRef = useRef<HTMLInputElement>(null)
@@ -53,10 +59,24 @@ export default function LabPage() {
       if (key) initial[key] = ''
     })
     setTestResults(initial)
+    setMarkedCritical({})
     setLabNotes('')
     setReportFile(null)
     setEnterResultsFor(order)
   }
+
+  const { mutate: verify, isPending: verifying, error: verifyError, reset: resetVerify } = useMutation({
+    mutationFn: ({ order, confirmed }: { order: LabOrder; confirmed: boolean }) => labService.verifyResults(order.id, confirmed),
+    onSuccess: () => {
+      setToConfirm(null)
+      qc.invalidateQueries({ queryKey: ['lab-orders'] })
+      qc.invalidateQueries({ queryKey: ['lab-critical-alerts'] })
+    },
+    onError: (error, { order }) => {
+      const critical = criticalToConfirm(error)
+      if (critical) setToConfirm({ order, critical })
+    },
+  })
 
   const { mutate: advance } = useMutation({
     mutationFn: ({ id, status }: { id: string; status: string }) => {
@@ -65,13 +85,19 @@ export default function LabPage() {
         if (order) openResultsModal(order)
         return Promise.resolve({} as any)
       }
-      if (status === 'verified') return labService.verifyResults(id)
       return labService.updateStatus(id, status)
     },
     onSuccess: (_, vars) => {
       if (vars.status !== 'result_ready') qc.invalidateQueries({ queryKey: ['lab-orders'] })
     },
   })
+
+  const advanceOrder = ({ id, status }: { id: string; status: string }) => {
+    const order = orders.find(o => o.id === id)
+    if (status !== 'verified' || !order) return advance({ id, status })
+    resetVerify()
+    verify({ order, confirmed: false })
+  }
 
   const { mutate: rejectOrder } = useMutation({
     mutationFn: (id: string) => labService.rejectOrder(id),
@@ -87,6 +113,7 @@ export default function LabPage() {
       const labResult = await labService.enterResults(enterResultsFor!.id, {
         results: Object.keys(results).length ? results : undefined,
         notes: labNotes.trim() || undefined,
+        ...(Object.values(markedCritical).some(Boolean) && { critical_flags: markedCritical }),
       })
       if (reportFile) {
         await labService.uploadReport(enterResultsFor!.id, reportFile)
@@ -112,6 +139,10 @@ export default function LabPage() {
         </p>
       </div>
 
+      {verifyError && !toConfirm && (
+        <p role="alert" className="text-sm text-red-700">{errorMessage(verifyError, 'The results could not be verified. Try again.')}</p>
+      )}
+
       {active.length === 0 ? (
         <div className="bg-white rounded-xl border border-gray-200 p-10 text-center text-gray-400">
           No pending lab orders
@@ -119,7 +150,7 @@ export default function LabPage() {
       ) : (
         <div className="space-y-3">
           {active.map(order => (
-            <LabOrderCard key={order.id} order={order} onAdvance={advance} onReject={rejectOrder} />
+            <LabOrderCard key={order.id} order={order} onAdvance={advanceOrder} onReject={rejectOrder} />
           ))}
         </div>
       )}
@@ -136,7 +167,7 @@ export default function LabPage() {
           </summary>
           <div className="mt-2 space-y-2">
             {resulted.map(order => (
-              <LabOrderCard key={order.id} order={order} onAdvance={advance} onReject={rejectOrder} />
+              <LabOrderCard key={order.id} order={order} onAdvance={advanceOrder} onReject={rejectOrder} />
             ))}
           </div>
         </details>
@@ -152,10 +183,32 @@ export default function LabPage() {
           </summary>
           <div className="mt-2 space-y-2">
             {rejected.map(order => (
-              <LabOrderCard key={order.id} order={order} onAdvance={advance} onReject={rejectOrder} />
+              <LabOrderCard key={order.id} order={order} onAdvance={advanceOrder} onReject={rejectOrder} />
             ))}
           </div>
         </details>
+      )}
+
+      {toConfirm && (
+        <div className="fixed inset-0 bg-black/40 z-50 flex items-center justify-center p-4">
+          <div role="alertdialog" aria-modal="true" aria-labelledby="confirm-critical" className="bg-white rounded-2xl shadow-xl w-full max-w-lg p-5 space-y-4">
+            <h2 id="confirm-critical" className="font-semibold text-red-800">Critical result for {toConfirm.order.patient_name || 'this patient'}</h2>
+            <ul className="space-y-1 text-sm font-medium text-gray-900">
+              {toConfirm.critical.map(value => <li key={value.key}>{criticalText(value)}</li>)}
+            </ul>
+            <p className="text-sm text-gray-600">Check the sample and the typed value. After you confirm, the doctor is alerted at once.</p>
+            {verifyError && !criticalToConfirm(verifyError) && (
+              <p role="alert" className="text-sm text-red-700">{errorMessage(verifyError, 'The results could not be verified. Try again.')}</p>
+            )}
+            <div className="flex gap-3">
+              <button type="button" onClick={() => setToConfirm(null)} className="flex-1 border border-gray-300 text-gray-700 py-2.5 rounded-lg text-sm font-medium hover:bg-gray-50">Go back</button>
+              <button type="button" disabled={verifying} onClick={() => verify({ order: toConfirm.order, confirmed: true })}
+                className="flex-1 bg-red-700 text-white py-2.5 rounded-lg text-sm font-medium hover:bg-red-800 disabled:opacity-50">
+                {verifying ? 'Saving…' : 'Values are correct, verify'}
+              </button>
+            </div>
+          </div>
+        </div>
       )}
 
       {/* Enter Results Modal */}
@@ -204,6 +257,11 @@ export default function LabPage() {
                         placeholder="Enter value…"
                         className="flex-1 border border-gray-300 rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-primary/30"
                       />
+                      <label className="flex items-center gap-1.5 text-xs text-gray-600">
+                        <input type="checkbox" aria-label={`Mark ${test} critical`} checked={!!markedCritical[test]}
+                          onChange={e => setMarkedCritical(p => ({ ...p, [test]: e.target.checked }))} />
+                        Critical
+                      </label>
                     </div>
                   ))}
                 </div>
@@ -255,6 +313,36 @@ export default function LabPage() {
             </div>
           </div>
         </div>
+      )}
+    </div>
+  )
+}
+
+/** The values that still need a confirmation, when that is why verifying was refused. */
+function criticalToConfirm(error: unknown): CriticalValue[] | null {
+  const detail = (error as { response?: { data?: { detail?: { code?: string; critical?: CriticalValue[] } } } } | null)?.response?.data?.detail
+  return detail?.code === 'CRITICAL_CONFIRMATION_REQUIRED' ? detail.critical ?? [] : null
+}
+
+function ResultFlags({ order }: { order: LabOrder }) {
+  const flags = Object.entries(order.result?.flags ?? {})
+  const alert = order.critical_alert
+  if (flags.length === 0) return null
+  return (
+    <div className="mt-2 space-y-1 text-xs">
+      <div className="flex flex-wrap gap-1.5">
+        {flags.map(([key, flag]) => (
+          <span key={key} className={`rounded px-2 py-0.5 font-medium ${flag.level === 'critical' ? 'bg-red-100 text-red-800' : 'bg-amber-50 text-amber-800'}`}>
+            {key} {String(order.result?.results?.[key] ?? '')}: {flagLabel(flag)}
+          </span>
+        ))}
+      </div>
+      {alert && (
+        <p className={alert.acknowledged_at ? 'text-gray-600' : 'font-medium text-red-700'}>
+          {alert.acknowledged_at
+            ? `Acknowledged by ${alert.acknowledged_by_name}, ${new Date(alert.acknowledged_at).toLocaleString()}`
+            : 'No doctor has acknowledged this yet'}
+        </p>
       )}
     </div>
   )
@@ -321,6 +409,7 @@ function LabOrderCard({
               ))}
             </div>
           </div>
+          <ResultFlags order={order} />
         </div>
 
         <div className="flex flex-col gap-2 shrink-0">

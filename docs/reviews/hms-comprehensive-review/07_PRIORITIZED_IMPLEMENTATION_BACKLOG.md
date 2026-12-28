@@ -487,7 +487,7 @@ Priority: P0 must be fixed before the stage it blocks, P1 next, P2 useful, P3 la
 | Risks | Wrong limits cause alarm fatigue; lab head must sign them off |
 | Rollback | Hospital setting to turn alerts off |
 | Business approval required | Yes, BD-03 |
-| Status | Proposed, not started |
+| Status | Done, waiting for review; the lab head must enter the limits |
 
 ### HMS-R018
 

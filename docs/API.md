@@ -948,6 +948,26 @@ whole table. By default they return today's rows (hospital time zone) plus older
 - `X-Total-Count` is the number of matching rows on all pages.
 - Today's rows come first (visits: emergency, then senior citizen), then older rows, newest first. Bills are newest first.
 
+## Critical lab results (HMS-R017)
+
+Results are compared on the server when they are entered and again when they are verified. `result.flags` maps each
+result key to `{level: critical|abnormal|unchecked, direction, limit, source: limits|range|staff}`. `critical` comes from
+the test's critical limits or from the lab (`critical_flags` in the request), `abnormal` from a plain reference range such
+as `12-16`, and `unchecked` means that the test has limits but the result is not a plain number in the test's unit.
+
+| Method | Path | Roles | Notes |
+| --- | --- | --- | --- |
+| POST | `/api/v1/lab/{order_id}/verify` | lab_technician, hospital_admin | Optional `{critical_confirmed}`. 409 `{code: CRITICAL_CONFIRMATION_REQUIRED, critical: [...]}` while a critical value is not confirmed. Confirming opens an alert and sends `lab:update`. |
+| GET | `/api/v1/lab/critical-alerts` | doctor, lab_technician, hospital_admin | Alerts not acknowledged. Doctor: own patients', and the department's once escalated. Admin: escalated. Lab: all. |
+| POST | `/api/v1/lab/critical-alerts/{id}/acknowledge` | doctor, hospital_admin | `{note?}`; the note is required unless the caller is the visit's doctor (422). The first acknowledgement stands. Audited. |
+| POST | `/api/v1/lab/critical-alerts/{id}/inform` | lab_technician, hospital_admin | `{name}` of the person told by phone. The alert stays open. 409 once acknowledged. Audited. |
+| GET, PUT | `/api/v1/lab/critical-settings` | lab_technician (read), hospital_admin | `{enabled, escalation_minutes}`; default on, 30 minutes (5 to 1440). Off: no confirmation and no alerts. |
+| PUT | `/api/v1/lab/tests/{test_id}/critical-limits` | hospital_admin | `{limits: [{sex, age_from, age_to, low, high}]}`, replaces the list. No limits are built in. Audited. |
+
+An alert is escalated when it has waited `escalation_minutes`, or at once when the visit has no doctor. It follows the
+visit's current doctor after a hand-over. When sex or age is unknown, every limit that cannot be ruled out applies.
+`GET /api/v1/lab` adds `critical_alert` (who was told, who acknowledged, when) to the order.
+
 ## Follow-up recall (A-53)
 
 | Method | Path | Roles | Notes |

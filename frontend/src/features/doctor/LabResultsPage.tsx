@@ -10,10 +10,12 @@
 import { useState, useCallback } from 'react'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { useWebSocket } from '@/hooks/useWebSocket'
-import { LoadMore, useWorklist } from '@/hooks/useWorklist'
+import LoadMore from '@/components/shared/LoadMore'
+import { useWorklist } from '@/hooks/useWorklist'
 import { labService } from '@/services/labService'
 import { visitService } from '@/services/visitService'
-import type { LabOrder, Visit } from '@/types/common'
+import type { LabOrder, LabResultFlag, Visit } from '@/types/common'
+import { flagLabel } from '@/features/lab/criticalText'
 
 interface ResultEncounter {
   visit: Visit
@@ -36,6 +38,7 @@ interface LabResultDisplay {
   unit: string
   referenceRange: string
   criticalFlag: boolean
+  flag?: LabResultFlag
   status: string
   verifiedAt?: string
   verifiedBy?: string
@@ -50,8 +53,12 @@ function formatDate(dateStr: string | undefined): string {
   })
 }
 
-function CriticalBadge({ isCritical }: { isCritical?: boolean }) {
-  if (!isCritical) return <span className="text-gray-400">—</span>
+function CriticalBadge({ isCritical, flag }: { isCritical?: boolean; flag?: LabResultFlag }) {
+  if (!isCritical) {
+    const label = flagLabel(flag)
+    return label ? <span className="inline-block px-2 py-1 text-xs font-semibold text-amber-800 bg-amber-50 rounded">{label}</span>
+      : <span className="text-gray-400">—</span>
+  }
   return <span className="inline-block px-2 py-1 text-xs font-semibold text-red-700 bg-red-100 rounded">CRITICAL</span>
 }
 
@@ -131,6 +138,7 @@ export default function DoctorLabResultsPage() {
         unit: test.unit || '—',
         referenceRange: test.reference_range || '—',
         criticalFlag: resultKey ? Boolean(criticalFlags[resultKey]) : false,
+        flag: resultKey ? order.result?.flags?.[resultKey] : undefined,
         status: order.status,
         verifiedAt: order.result?.verified_at,
         verifiedBy: order.result?.verified_by_user_id,
@@ -239,7 +247,7 @@ export default function DoctorLabResultsPage() {
                     <th className="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">Result</th>
                     <th className="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">Unit</th>
                     <th className="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">Reference Range</th>
-                    <th className="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">Critical</th>
+                    <th className="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">Flag</th>
                     <th className="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">Status</th>
                     <th className="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">Verified</th>
                   </tr>
@@ -255,7 +263,7 @@ export default function DoctorLabResultsPage() {
                       <td className="px-6 py-4 whitespace-nowrap text-sm text-gray-600">{row.unit}</td>
                       <td className="px-6 py-4 whitespace-nowrap text-sm text-gray-600">{row.referenceRange}</td>
                       <td className="px-6 py-4 whitespace-nowrap text-sm">
-                        <CriticalBadge isCritical={row.criticalFlag} />
+                        <CriticalBadge isCritical={row.criticalFlag} flag={row.flag} />
                       </td>
                       <td className="px-6 py-4 whitespace-nowrap text-sm">
                         <StatusBadge status={row.status} />

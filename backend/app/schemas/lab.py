@@ -4,6 +4,8 @@ from typing import Any, Dict, List, Optional
 
 from pydantic import BaseModel
 
+from app.schemas.lab_critical import CriticalAlertSummary
+
 
 class LabTestItem(BaseModel):
     """Controlled Lab Test Master reference. Free-text ordering is not
@@ -29,6 +31,7 @@ class LabOrderRead(BaseModel):
     patient_name: Optional[str] = None
     doctor_name: Optional[str] = None
     result: Optional["LabResultRead"] = None
+    critical_alert: Optional[CriticalAlertSummary] = None   # HMS-R017
 
     model_config = {"from_attributes": True}
 
@@ -71,6 +74,7 @@ class LabResultRead(BaseModel):
     results: Optional[Dict[str, Any]] = None
     notes: Optional[str] = None
     critical_flags: Optional[Dict[str, bool]] = None
+    flags: Optional[Dict[str, Dict[str, Any]]] = None   # HMS-R017: level, direction, limit, source
     report_url: Optional[str] = None
     reported_by_user_id: Optional[uuid.UUID] = None
     reported_at: datetime

@@ -250,6 +250,7 @@ class LabTestMasterRead(BaseModel):
     price: float
     unit: Optional[str] = None
     reference_range: Optional[str] = None
+    critical_limits: Optional[list[dict]] = None   # HMS-R017; changed at /lab/tests/{id}/critical-limits
     is_active: bool
     model_config = {"from_attributes": True}
 
