@@ -142,6 +142,13 @@ def test_pages_do_not_overlap_and_todays_emergency_comes_first(small):
     assert set(seen[5:]) == set(old)   # a pile of old work never pushes today's patients back
 
 
+def test_an_urgent_patient_is_on_the_first_page_before_ordinary_ones(small):
+    ordinary = [_visit(small, "WAITING_FOR_DOCTOR", NOW, "normal") for _ in range(3)]
+    urgent = _visit(small, "WAITING_FOR_DOCTOR", NOW + timedelta(seconds=1), "urgent")
+    first, total = _visits(small, page=1, page_size=2)
+    assert first[0] == urgent and first[1] in ordinary and total == 4
+
+
 def test_pharmacy_and_lab_keep_older_unfinished_orders(small):
     today = _order(small, ("dispensed", "completed"))
     pending = _order(small, ("pending", "ordered"), OLD)
@@ -212,14 +219,14 @@ def test_page_size_has_a_hard_maximum():
         assert params["page_size"]["maximum"] == worklist.MAX_PAGE_SIZE and params["page"]["minimum"] == 1
 
 
-def test_migration_0129_adds_the_indexes_and_is_reversible(small):
+def test_migration_0130_adds_the_indexes_and_is_reversible(small):
     def indexes():
         return {r["indexname"] for r in _run(_fetch(
             small.schema, "SELECT indexname FROM pg_indexes WHERE schemaname = :s", s=small.schema))}
     names = {"ix_visits_created_at", "ix_visits_status", "ix_lab_orders_ordered_at", "ix_lab_orders_status",
              "ix_pharmacy_queue_updated_at", "ix_pharmacy_queue_status", "ix_invoices_created_at", "ix_invoices_status"}
     assert names <= indexes()
-    _alembic(small.schema, "downgrade", "0128")
+    _alembic(small.schema, "downgrade", "0129")
     assert not names & indexes()
     _alembic(small.schema, "upgrade", "head")
     assert names <= indexes()

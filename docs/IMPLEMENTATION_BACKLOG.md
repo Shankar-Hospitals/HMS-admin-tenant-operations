@@ -560,6 +560,7 @@ Review document: https://claude.ai/artifact/HqTKTn9bQqjFWprGanEZfw
 | 22 | A-61 Waiting for test during a consultation | requested 26 Dec |
 | 23 | A-62 Keep typed notes when the doctor switches patients | requested 27 Dec |
 | 24 | A-63 Keep typed notes when the doctor leaves the page | requested 27 Dec |
+| 25 | A-64 Specialist opinion on a visit | requested 28 Dec |
 
 A-24/A-25 (website), A-35 (ABDM), A-30 (insurance) and A-44 (kiosk) keep their existing places. If the hospital
 is empanelled under PM-JAY or a state scheme, A-35 moves up to order 7.
@@ -828,6 +829,28 @@ meanwhile. No API change, no migration. The app moves to a React Router data rou
 nothing changed; clicking twice never saves twice; a user whose session has ended can still reach the sign-in page.
 **Out of scope:** unsaved medicines on the prescription page, notes typed when the session ends, a power cut or crash.
 
+### [x] A-64 Specialist opinion on a visit
+**Scope:** the visit's doctor asks another doctor, or a department, for an opinion and keeps the patient. The specialist
+reads the visit (notes, vitals, allergies, medicines, verified lab results, attached files) and signs a reply: an opinion
+from the reports, or that they need to see the patient (routine or urgent). The visit's doctor writes the prescription and
+closes the case. The specialist then sees the patient on a new visit, arranged at reception. Migration 0128 (`specialist_opinions`,
+`specialist_opinion_files`).
+**Decisions (28 Dec):** this is not a hand-over; a hand-over is only for a doctor on leave or unavailable for a long
+time. When the specialist wants to see the patient, the main doctor closes the case first. The patient then comes as a
+walk-in or on a future appointment. An urgent patient goes straight into the specialist's queue with urgent priority, and
+the receptionist decides whether the fee is paid before or after. The new visit has the specialist's normal fee. A review
+from reports is free unless the hospital sets a fee.
+**Acceptance criteria:**
+- The specialist cannot change the notes or the prescription. A signed opinion cannot be changed, and an unsigned draft
+  is not shown to the visit's doctor.
+- The consultation cannot be completed while an opinion is awaited or unread. The doctor can always cancel the request.
+- Reception's list opens the token or booking form with the patient and the specialist filled in, once the case is closed.
+  An urgent patient is listed earlier, marked as waiting for the main doctor.
+- Urgent patients come before ordinary ones in the nurse's and the doctor's lists (they were sorted as ordinary before).
+- Two doctors taking one department request, or two receptionists billing one opinion, never both succeed.
+- Open requests follow the visit's current doctor.
+**Out of scope:** the hand-over itself, skipping vitals for an urgent patient, earlier opinions in the History tab.
+
 ## Release 1 — findings of the 27 Dec review (HMS-R tasks)
 
 Full scope and acceptance criteria: `docs/reviews/hms-comprehensive-review/07_PRIORITIZED_IMPLEMENTATION_BACKLOG.md`.
@@ -838,15 +861,15 @@ Approved to start on 28 Dec. HMS-R030 (A-22, MocDoc import) is dropped.
 long, and it is recorded. Asking a colleague for a review is a separate flow where the first doctor keeps the patient.
 **Out of scope:** moving the bill's doctor on a hand-over.
 
-### [x] HMS-R002 Completed prescriptions are locked and amended with a reason — migration 0128
+### [x] HMS-R002 Completed prescriptions are locked and amended with a reason — migration 0129
 **Default used (BD-02, not yet confirmed):** amend with a reason; earlier versions are kept.
 
-### [x] HMS-R004 Lists show today's and open work, one page at a time — migration 0129 (indexes)
+### [x] HMS-R004 Lists show today's and open work, one page at a time — migration 0130 (indexes)
 **Measured on 30,000 visits, pharmacy orders and bills and 10,000 lab orders, all still open:** each list under 0.25 s
 and under 100 KB (before: up to 50 s and 48.9 MB, and an error for closed visits).
 **Out of scope:** the repeated visit requests of the nurse and doctor pages (R021).
 
-### [x] HMS-R017 Critical lab results are confirmed and alert the doctor — migration 0130
+### [x] HMS-R017 Critical lab results are confirmed and alert the doctor — migration 0131
 **Default used (BD-03, not yet confirmed):** the lab head sets the limits. HMS has none built in, so nothing is critical by
 itself until limits are entered under Logo & Colors in the admin menu (`/admin/branding`).
 **Out of scope:** SMS or phone alerts, reading values from an uploaded PDF, abnormal ranges by sex and age.

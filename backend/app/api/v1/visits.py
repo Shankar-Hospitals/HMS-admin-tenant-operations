@@ -30,6 +30,7 @@ from app.services import patient_allergies, patient_merge, tariff, visit_handove
 from app.services.audit_service import record_audit
 from app.services.clinical_visit_access import authorized_clinical_visit, linked_doctor, require_assigned_doctor
 from app.schemas.patient_allergy import AllergyRead
+from app.services.queue_sla import PRIORITY_ORDER
 from app.services.tat import build_visit_tat
 from app.services.visit_workflow import VisitTransitionSource, VisitWorkflowService
 from app.services.patient_routing import present_step
@@ -37,7 +38,6 @@ from app.websocket.manager import ws_manager
 
 router = APIRouter()
 
-_PRIORITY_ORDER = {"emergency": 0, "senior_citizen": 1, "normal": 2}
 ALLOWED_ROLES = ("receptionist", "nurse", "doctor", "billing_officer", "hospital_admin")
 
 
@@ -196,10 +196,10 @@ async def list_visits(
     ):
         stmt = stmt.where(condition)
     # An emergency patient is on the first page however many are waiting.
-    priority = (select(case(_PRIORITY_ORDER, value=QueueToken.priority, else_=2)).where(QueueToken.visit_id == Visit.id)
+    priority = (select(case(PRIORITY_ORDER, value=QueueToken.priority, else_=PRIORITY_ORDER["normal"])).where(QueueToken.visit_id == Visit.id)
                 .order_by(QueueToken.issued_at.desc()).limit(1).correlate(Visit).scalar_subquery())
     rows = await worklist.fetch(
-        session, stmt, order_by=worklist.today_first(Visit.created_at, start, func.coalesce(priority, 2)),
+        session, stmt, order_by=worklist.today_first(Visit.created_at, start, func.coalesce(priority, PRIORITY_ORDER["normal"])),
         key=Visit.id, page=page, page_size=page_size, response=response)
 
     # Batch-fetch today's queue tokens to enrich visits with priority & token_no.
@@ -261,9 +261,9 @@ async def list_visits(
         item.token_no = qt.token_no if qt else None
         items.append(item)
 
-    # Today's visits first, then by priority (emergency first) and token number. Tokens restart every day.
+    # Today's visits first, then by priority (emergency, then urgent, first; same order as the queue) and token number. Tokens restart every day.
     is_older = {v.id: worklist.as_utc(v.created_at) < start for v in rows}
-    items.sort(key=lambda x: (is_older[x.id], _PRIORITY_ORDER.get(x.priority or "normal", 2), x.token_no or 999999))
+    items.sort(key=lambda x: (is_older[x.id], PRIORITY_ORDER.get(x.priority or "normal", PRIORITY_ORDER["normal"]), x.token_no or 999999))
 
     return items
 

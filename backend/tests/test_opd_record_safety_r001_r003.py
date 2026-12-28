@@ -344,11 +344,11 @@ def test_amending_and_dispensing_at_once_never_dispenses_the_old_medicines(tenan
     assert outcomes
 
 
-def test_migration_0128_backfills_completed_visits_and_is_reversible():
+def test_migration_0129_backfills_completed_visits_and_is_reversible():
     schema = f"r002m_{uuid.uuid4().hex[:8]}"
     _run(_register(schema))
     try:
-        _alembic(schema, "upgrade", "0127")
+        _alembic(schema, "upgrade", "0128")
         [fac] = _run(_fetch(schema, "SELECT id FROM facilities WHERE is_default"))
         patient_id = uuid.uuid4()
         _run(_exec(schema, "INSERT INTO patients (id, uhid, first_name, last_name, gender, phone)"
@@ -360,10 +360,10 @@ def test_migration_0128_backfills_completed_visits_and_is_reversible():
             _run(_exec(schema, "INSERT INTO prescriptions (id, visit_id, uhid, status, version, medicines, instructions)"
                                " VALUES (:i, :v, 'M-1', 'finalized', 1, CAST('[{\"medicine\": \"Old\"}]' AS jsonb), :s)",
                        i=uuid.uuid4(), v=visit_id, s=status))
-        _alembic(schema, "upgrade", "0128")
+        _alembic(schema, "upgrade", "0129")
         [row] = _run(_fetch(schema, "SELECT version, snapshot, created_by FROM prescription_versions"))
         assert row == {"version": 1, "snapshot": {"medicines": [{"medicine": "Old"}], "instructions": "CLOSED"}, "created_by": None}
-        _alembic(schema, "downgrade", "0127")
+        _alembic(schema, "downgrade", "0128")
         assert _run(_fetch(schema, "SELECT to_regclass('prescription_versions') AS t")) == [{"t": None}]
         _alembic(schema, "upgrade", "head")
     finally:

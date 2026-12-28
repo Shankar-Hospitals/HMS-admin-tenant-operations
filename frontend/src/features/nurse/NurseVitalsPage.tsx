@@ -25,11 +25,14 @@ import { printPrescription } from '@/utils/printPrescription'
 import type { Visit } from '@/types/common'
 import ClinicalAlertBanner from '@/components/shared/ClinicalAlertBanner'
 import { ProcedureNurseQueue } from '@/features/procedures/ProcedurePanels'
+import { urgentRank } from '@/features/queue/newVisit'
 
 function PriorityBadge({ priority }: { priority?: string }) {
   if (!priority || priority === 'normal') return null
   if (priority === 'emergency')
     return <span className="text-xs bg-red-100 text-red-700 px-2 py-0.5 rounded-full font-semibold border border-red-200">🚨 Emergency</span>
+  if (priority === 'urgent')
+    return <span className="text-xs bg-orange-100 text-orange-800 px-2 py-0.5 rounded-full font-semibold border border-orange-200">Urgent</span>
   if (priority === 'senior_citizen')
     return <span className="text-xs bg-amber-100 text-amber-700 px-2 py-0.5 rounded-full font-semibold border border-amber-200">👴 Senior</span>
   return null
@@ -148,7 +151,7 @@ export default function NurseVitalsPage() {
     refetchInterval: 30_000,
   })
   const registeredVisits = [...waitingForNurseVisits, ...inPreVitalVisits]
-    .sort((a, b) => new Date(a.created_at).getTime() - new Date(b.created_at).getTime())
+    .sort((a, b) => urgentRank(a.priority) - urgentRank(b.priority) || new Date(a.created_at).getTime() - new Date(b.created_at).getTime())
   const refetchRegistered = useCallback(() => {
     refetchWaitingForNurse()
     refetchInPreVital()

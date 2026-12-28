@@ -34,6 +34,9 @@ vi.mock('@/services/patientClinicalService', () => ({
 }))
 vi.mock('@/hooks/useTenantBranding', () => ({ useTenantBranding: () => ({ hospitalName: 'Test', logoUrl: null }) }))
 vi.mock('@/components/shared/ReferralPanel', () => ({ default: () => null }))
+vi.mock('@/services/opinionService', () => ({
+  opinionService: { forVisit: vi.fn().mockResolvedValue([]), incoming: vi.fn().mockResolvedValue([]), mine: vi.fn().mockResolvedValue([]) },
+}))
 vi.mock('@/features/certificates/CertificatesPanel', () => ({ default: () => null }))
 vi.mock('@/services/patientPictureService', () => ({
   patientPictureService: { list: vi.fn().mockResolvedValue([]), image: vi.fn(), suggest: vi.fn() },

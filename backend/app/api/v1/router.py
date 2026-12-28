@@ -10,6 +10,7 @@ from app.api.v1.clinical_reports import router as clinical_reports_router
 from app.api.v1.uhid_settings import router as uhid_settings_router
 from app.api.v1.patient_clinical import allergies_router, follow_ups_router, settings_router
 from app.api.v1.referrals import router as referrals_router
+from app.api.v1.specialist_opinions import router as specialist_opinions_router
 from app.api.v1.feedback import router as feedback_router
 from app.api.v1.consultations import router as consultations_router
 from app.api.v1.clinical_alerts import router as clinical_alerts_router
@@ -98,6 +99,7 @@ api_router.include_router(follow_ups_router, prefix="/follow-ups", tags=["follow
 api_router.include_router(settings_router, prefix="/settings", tags=["settings"], **_tenant_guard)  # A-17
 api_router.include_router(uhid_settings_router, prefix="/settings", tags=["settings"], **_tenant_guard)  # A-21
 api_router.include_router(referrals_router, prefix="/referrals", tags=["referrals"], **_tenant_guard)  # A-18
+api_router.include_router(specialist_opinions_router, prefix="/opinions", tags=["opinions"], **_tenant_guard)  # A-64
 api_router.include_router(certificate_templates_router, prefix="/certificate-templates", tags=["certificates"], **_tenant_guard)  # A-27
 api_router.include_router(certificates_router, prefix="/certificates", tags=["certificates"], **_tenant_guard)  # A-27
 api_router.include_router(consent_router, prefix="/consent-forms", tags=["certificates"], **_tenant_guard)  # A-27

@@ -325,13 +325,13 @@ def test_roles(method, path, roles):
     assert {role for role in everyone if _allowed(method, path, role)} == roles
 
 
-def test_migration_0130_is_reversible():
+def test_migration_0131_is_reversible():
     schema = f"r017m_{uuid.uuid4().hex[:8]}"
     _run(_register(schema))
     columns = ("SELECT table_name, column_name FROM information_schema.columns WHERE table_schema = :s AND (table_name, column_name)"
                " IN (('lab_test_master', 'critical_limits'), ('lab_results', 'flags'), ('lab_critical_alerts', 'id'))")
     try:
-        for command, target, count in (("upgrade", "0129", 0), ("upgrade", "0130", 3), ("downgrade", "0129", 0), ("upgrade", "head", 3)):
+        for command, target, count in (("upgrade", "0130", 0), ("upgrade", "0131", 3), ("downgrade", "0130", 0), ("upgrade", "head", 3)):
             _alembic(schema, command, target)
             assert len(_run(_fetch(schema, columns, s=schema))) == count
     finally:
