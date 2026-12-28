@@ -99,6 +99,32 @@ class QueueBillRead(BaseModel):
     model_config = {"from_attributes": True}
 
 
+class BillingWorkItem(BaseModel):
+    """A row of the billing home (HMS-R009). ``status`` is ``no_bill`` for a visit of today without a bill; ``id`` is
+    then the visit's."""
+    id: uuid.UUID
+    visit_id: uuid.UUID
+    patient_name: str
+    uhid: str
+    token_no: Optional[int] = None
+    doctor_name: Optional[str] = None
+    status: str
+    source: Optional[str] = None
+    total: Decimal = Decimal("0")
+    paid_amount: Decimal = Decimal("0")
+    balance: Decimal = Decimal("0")
+    receipt_number: Optional[str] = None
+    created_at: datetime
+
+
+class BillingDues(BaseModel):
+    """Money still to collect. ``today`` is the day-end report's ``dues_total``."""
+    today_total: Decimal
+    today_count: int
+    older_total: Decimal
+    older_count: int
+
+
 class InvoiceRead(BaseModel):
     id: uuid.UUID
     visit_id: uuid.UUID

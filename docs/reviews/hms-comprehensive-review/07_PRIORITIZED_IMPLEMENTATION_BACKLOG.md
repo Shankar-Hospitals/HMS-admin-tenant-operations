@@ -295,7 +295,7 @@ Priority: P0 must be fixed before the stage it blocks, P1 next, P2 useful, P3 la
 | Risks | None significant |
 | Rollback | Revert the PR |
 | Business approval required | Yes, BD-06 |
-| Status | Proposed, not started |
+| Status | Done, waiting for review |
 
 ### HMS-R010
 

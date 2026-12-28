@@ -165,6 +165,13 @@ Endpoints:
 - `GET /api/v1/billing/visit/{visit_id}` — the live visit bill when there is one, else the latest invoice.
 - `GET /api/v1/billing/queue-bills` — the same bill for every visit with a queue token from the last 24 hours, in one
   call: `[{visit_id, id, status, total, razorpay_order_id}]` (HMS-R005; the queue page asked once per patient).
+- `GET /api/v1/billing/worklist?state=unpaid|part_paid|paid` (HMS-R009) — the billing home: bills made today that are
+  still to be collected, or bills paid today, with patient, UHID, token, doctor and balance. `older=true` lists the due
+  bills from before today. `q` searches every bill by name, phone, UHID, today's token (up to three digits) or receipt
+  number instead, and adds today's visits without a bill (`status: "no_bill"`, `id` is the visit's). Paging as for the
+  worklists. Receptionist, billing officer and hospital admin; the caller's facility only.
+- `GET /api/v1/billing/dues` — `{today_total, today_count, older_total, older_count}` still to collect. The day-end report
+  (`GET /api/v1/cash-shifts/reports/day-end`) returns the same figure for its day as `dues_total` and `dues_count`.
 - `GET /api/v1/billing/visit/{visit_id}/statement` — every live invoice of the visit with its lines, totals,
   paid, balance and a GST summary by rate.
 - `GET /api/v1/billing/{invoice_id}/lines` — the invoice's lines.

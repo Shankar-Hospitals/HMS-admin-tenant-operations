@@ -893,6 +893,10 @@ recorded as arrived. No migration; steps left open before this change are not co
 Tabs for waiting, arrived and not arrived; departments also see patients on their way. No migration.
 **Out of scope:** an EXIT step can be confirmed as arrived, but no role can finish it.
 
+### [x] HMS-R009 Billing home with today's dues and search
+Billing officers land on it. The insurance payment button is hidden until claims exist (R052). No migration.
+Does not depend on BD-06 (pay before the doctor), which stays with R043.
+
 ## Track A — Billing (weeks 3–6)
 
 ### [ ] A-13 Service/tariff master and rate plans — week 3

@@ -31,6 +31,8 @@ export interface DayEndReport {
   total_variance: string
   not_in_shift_by_mode: Record<string, string>
   not_in_shift_total: string
+  dues_total?: string
+  dues_count?: number
 }
 
 // Amounts go to the server as strings so they are parsed as exact decimals.

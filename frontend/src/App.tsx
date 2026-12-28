@@ -78,6 +78,7 @@ function Dashboard() {
   if (role === 'lab_technician') return <Navigate to="/lab" replace />
   if (role === 'receptionist') return <Navigate to="/patients" replace />
   if (role === 'hospital_admin' || role === 'operations_manager') return <AdminDashboard />
+  if (role === 'billing_officer') return <Navigate to="/billing" replace />
   if (role === 'store_manager') return <Navigate to="/indent" replace />
   if (role === 'super_admin') return <Navigate to="/super/hospitals" replace />
   return <div className="p-6"><h1 className="text-2xl font-semibold">Command Center</h1></div>
