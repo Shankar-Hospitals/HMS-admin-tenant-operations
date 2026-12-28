@@ -10,7 +10,9 @@ from app.models.tenant.patient_allergy import HospitalSetting
 
 SHOW_DIAGNOSIS_ON_PATIENT_COPY = "show_diagnosis_on_patient_copy"
 PATIENT_SCREEN_ENABLED = "patient_screen_enabled"   # A-58
-DEFAULTS: dict[str, Any] = {SHOW_DIAGNOSIS_ON_PATIENT_COPY: True, PATIENT_SCREEN_ENABLED: False}
+OPINION_FEES = "opinion_fees"   # A-64: amount as a string
+DEFAULTS: dict[str, Any] = {SHOW_DIAGNOSIS_ON_PATIENT_COPY: True, PATIENT_SCREEN_ENABLED: False,
+                            OPINION_FEES: {"review_fee": "0"}}
 
 
 async def get_setting(session: AsyncSession, key: str) -> Any:

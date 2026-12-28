@@ -35,6 +35,12 @@ def _request_id() -> str:
 router = APIRouter()
 
 
+async def _announce_completed(current_user: dict, visit_id: uuid.UUID) -> None:
+    """Refresh other screens: reception may now send an urgent patient to the specialist (A-64)."""
+    await ws_manager.broadcast(current_user.get("tenant_schema", "public"), "visit:update",
+                               {"event": "consultation_completed", "visit_id": str(visit_id)})
+
+
 async def _validate_diagnoses(session: AsyncSession, diagnoses: list[dict] | None, free_text_reason: str | None = None, *, require_master_id: bool = False) -> tuple[list[dict] | None, bool]:
     if not diagnoses:
         return None, False
@@ -187,6 +193,8 @@ async def create_consultation(
         logger.exception("Unexpected consultation save failure request_id=%s", _request_id())
         raise HTTPException(status_code=500, detail=f"Consultation could not be saved. Reference: {_request_id()}") from None
     await session.refresh(consult)
+    if consult.status == "completed":
+        await _announce_completed(current_user, consult.visit_id)
     return consult
 
 
@@ -302,6 +310,8 @@ async def update_consultation(
         logger.exception("Unexpected consultation update failure request_id=%s", _request_id())
         raise HTTPException(status_code=500, detail=f"Consultation could not be saved. Reference: {_request_id()}") from None
     await session.refresh(consult)
+    if consult.status == "completed" and not locked:
+        await _announce_completed(current_user, consult.visit_id)
     return consult
 
 

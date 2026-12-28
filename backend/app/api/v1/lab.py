@@ -470,27 +470,14 @@ async def upload_lab_report(
     return result
 
 
-@router.get("/{order_id}/results/report")
-async def download_lab_report(
-    order_id: uuid.UUID,
-    session: AsyncSession = Depends(get_session),
-    current_user: dict = Depends(require_role("doctor", "lab_technician", "hospital_admin")),
-    facility_id: uuid.UUID = Depends(get_facility_id),
-):
-    """Return a short-lived signed Cloudinary URL for the lab report."""
+def signed_report_url(report_url: str) -> str:
+    """A signed Cloudinary delivery URL for a stored lab report."""
     import cloudinary.utils
     from app.core.config import settings
 
-    await _scoped_order(session, order_id=order_id, facility_id=facility_id, current_user=current_user)
-    result = (await session.execute(
-        select(LabResult).where(LabResult.lab_order_id == order_id)
-    )).scalar_one_or_none()
-    if not result or not result.report_url:
-        raise HTTPException(status_code=404, detail="No report available for this order")
-
     # Extract clean public_id from stored URL
     # Handles: s--sig--/v123/lab-reports/file.pdf  |  v123/lab-reports/file.pdf  |  lab-reports/file.pdf
-    url_path = result.report_url.split("/upload/")[-1].split("?")[0]
+    url_path = report_url.split("/upload/")[-1].split("?")[0]
     if url_path.startswith("s--") and "--/" in url_path:
         url_path = url_path.split("--/", 1)[1]
     if url_path.startswith("v") and "/" in url_path and url_path[1:].split("/")[0].isdigit():
@@ -514,7 +501,25 @@ async def download_lab_report(
         secure=True,
     )
 
-    return {"url": signed_url}
+    return signed_url
+
+
+@router.get("/{order_id}/results/report")
+async def download_lab_report(
+    order_id: uuid.UUID,
+    session: AsyncSession = Depends(get_session),
+    current_user: dict = Depends(require_role("doctor", "lab_technician", "hospital_admin")),
+    facility_id: uuid.UUID = Depends(get_facility_id),
+):
+    """Return a short-lived signed Cloudinary URL for the lab report."""
+    await _scoped_order(session, order_id=order_id, facility_id=facility_id, current_user=current_user)
+    result = (await session.execute(
+        select(LabResult).where(LabResult.lab_order_id == order_id)
+    )).scalar_one_or_none()
+    if not result or not result.report_url:
+        raise HTTPException(status_code=404, detail="No report available for this order")
+
+    return {"url": signed_report_url(result.report_url)}
 
 
 @router.get("/{order_id}/results", response_model=LabResultRead)

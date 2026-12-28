@@ -20,6 +20,8 @@ import { useWebSocket } from '@/hooks/useWebSocket'
 import type { Visit, Vitals, PatientHistoryItem, Consultation } from '@/types/common'
 import ClinicalAlertBanner from '@/components/shared/ClinicalAlertBanner'
 import BookFollowUpButton from '@/components/shared/BookFollowUpButton'
+import OpinionAlerts from '@/features/opinions/OpinionAlerts'
+import OpinionPanel from '@/features/opinions/OpinionPanel'
 import ReferralPanel from '@/components/shared/ReferralPanel'
 import VitalFlags from '@/components/shared/VitalFlags'
 import CertificatesPanel from '@/features/certificates/CertificatesPanel'
@@ -37,6 +39,8 @@ function PriorityBadge({ priority }: { priority?: string }) {
   if (!priority || priority === 'normal') return null
   if (priority === 'emergency')
     return <span className="text-xs bg-red-100 text-red-700 px-2 py-0.5 rounded-full font-semibold border border-red-200">🚨 Emergency</span>
+  if (priority === 'urgent')
+    return <span className="text-xs bg-orange-100 text-orange-800 px-2 py-0.5 rounded-full font-semibold border border-orange-200">Urgent</span>
   if (priority === 'senior_citizen')
     return <span className="text-xs bg-amber-100 text-amber-700 px-2 py-0.5 rounded-full font-semibold border border-amber-200">👴 Senior</span>
   return null
@@ -718,6 +722,10 @@ export default function ConsultationPage() {
         {callInError && (
           <p role="alert" className="text-sm text-red-700 bg-red-50 border border-red-200 rounded-lg px-3 py-2">{callInError}</p>
         )}
+        <OpinionAlerts onOpenVisit={id => {
+          const match = inConsultationVisits.find(v => v.id === id)
+          if (match) void keepNotesThen(match, match.test_wait ? callBackIn : resumeVisit)
+        }} />
         {keptNotice && <p role="status" className="text-sm text-emerald-800">{keptNotice}</p>}
         <div className="flex items-center justify-between">
           <h1 className="text-2xl font-semibold text-gray-900">
@@ -768,6 +776,7 @@ export default function ConsultationPage() {
         ) : (
           <Fragment key={selectedVisit.id}>
             <ClinicalAlertBanner patientId={selectedVisit.patient_id} canEdit />
+            <OpinionPanel visitId={selectedVisit.id} doctorId={selectedVisit.doctor_id} canAsk={selectedVisit.status === 'IN_CONSULTATION'} saveNotes={keepNotes} />
             <ReferralPanel visitId={selectedVisit.id} doctorId={selectedVisit.doctor_id} />
             <CertificatesPanel visitId={selectedVisit.id} patientId={selectedVisit.patient_id} canIssue canSign canCancel />
             <ProcedureOrderPanel visitId={selectedVisit.id} />

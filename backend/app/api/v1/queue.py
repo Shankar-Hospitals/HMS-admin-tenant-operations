@@ -46,16 +46,6 @@ from app.websocket.manager import ws_manager
 
 router = APIRouter(dependencies=[Depends(require_feature("opd_queue"))])
 
-_PRIORITY_ORDER = {
-    "emergency": 0,
-    "urgent": 1,
-    "pregnant": 2,
-    "disabled": 3,
-    "senior_citizen": 4,
-    "normal": 5,
-}
-
-
 def _user_uuid(user_id: object) -> uuid.UUID | None:
     try:
         return uuid.UUID(str(user_id)) if user_id is not None else None

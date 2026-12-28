@@ -14,6 +14,7 @@ import { visitService } from '@/services/visitService'
 import { billingService } from '@/services/clinicalService'
 import type { Invoice } from '@/types/common'
 import { ProceduresToBill } from '@/features/procedures/ProcedurePanels'
+import OpinionDesk from '@/features/opinions/OpinionDesk'
 
 const PAYMENT_METHODS = [
   { value: 'cash', label: 'Cash', icon: '💵' },
@@ -144,7 +145,7 @@ export default function BillingPage() {
       <div className="p-6">
         <h1 className="text-2xl font-semibold text-gray-900 mb-4">Billing</h1>
         <p className="text-gray-500">No visit selected. Search for an active visit to process billing.</p>
-        <div className="mt-6"><ProceduresToBill /></div>
+        <div className="mt-6 space-y-6"><ProceduresToBill /><OpinionDesk /></div>
       </div>
     )
   }
@@ -196,6 +197,7 @@ export default function BillingPage() {
       )}
 
       {step === 'build' && <ProceduresToBill visitId={visitId} />}
+      {step === 'build' && <OpinionDesk visitId={visitId} />}
 
       {/* Building invoice */}
       {step === 'build' && (

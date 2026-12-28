@@ -560,6 +560,7 @@ Review document: https://claude.ai/artifact/HqTKTn9bQqjFWprGanEZfw
 | 22 | A-61 Waiting for test during a consultation | requested 26 Dec |
 | 23 | A-62 Keep typed notes when the doctor switches patients | requested 27 Dec |
 | 24 | A-63 Keep typed notes when the doctor leaves the page | requested 27 Dec |
+| 25 | A-64 Specialist opinion on a visit | requested 28 Dec |
 
 A-24/A-25 (website), A-35 (ABDM), A-30 (insurance) and A-44 (kiosk) keep their existing places. If the hospital
 is empanelled under PM-JAY or a state scheme, A-35 moves up to order 7.
@@ -827,6 +828,28 @@ meanwhile. No API change, no migration. The app moves to a React Router data rou
 **Acceptance criteria:** if saving fails, the page stays open with the text and the reason; nothing is saved or asked when
 nothing changed; clicking twice never saves twice; a user whose session has ended can still reach the sign-in page.
 **Out of scope:** unsaved medicines on the prescription page, notes typed when the session ends, a power cut or crash.
+
+### [x] A-64 Specialist opinion on a visit
+**Scope:** the visit's doctor asks another doctor, or a department, for an opinion and keeps the patient. The specialist
+reads the visit (notes, vitals, allergies, medicines, verified lab results, attached files) and signs a reply: an opinion
+from the reports, or that they need to see the patient (routine or urgent). The visit's doctor writes the prescription and
+closes the case. The specialist then sees the patient on a new visit, arranged at reception. Migration 0128 (`specialist_opinions`,
+`specialist_opinion_files`).
+**Decisions (28 Dec):** this is not a hand-over; a hand-over is only for a doctor on leave or unavailable for a long
+time. When the specialist wants to see the patient, the main doctor closes the case first. The patient then comes as a
+walk-in or on a future appointment. An urgent patient goes straight into the specialist's queue with urgent priority, and
+the receptionist decides whether the fee is paid before or after. The new visit has the specialist's normal fee. A review
+from reports is free unless the hospital sets a fee.
+**Acceptance criteria:**
+- The specialist cannot change the notes or the prescription. A signed opinion cannot be changed, and an unsigned draft
+  is not shown to the visit's doctor.
+- The consultation cannot be completed while an opinion is awaited or unread. The doctor can always cancel the request.
+- Reception's list opens the token or booking form with the patient and the specialist filled in, once the case is closed.
+  An urgent patient is listed earlier, marked as waiting for the main doctor.
+- Urgent patients come before ordinary ones in the nurse's and the doctor's lists (they were sorted as ordinary before).
+- Two doctors taking one department request, or two receptionists billing one opinion, never both succeed.
+- Open requests follow the visit's current doctor.
+**Out of scope:** the hand-over itself, skipping vitals for an urgent patient, earlier opinions in the History tab.
 
 ## Track A — Billing (weeks 3–6)
 

@@ -294,7 +294,7 @@ async def _pharmacy_bill(s, tenant, *, paid_by_shift=None, status="READY_FOR_BIL
     rx = Prescription(visit_id=visit.id, uhid=patient.uhid, status="finalized", version=1)
     rx.items.append(PrescriptionItem(medicine="Test Medicine", quantity="2", final_quantity="2"))
     s.add(rx)
-    location = PharmacyLocation(tenant_id=tenant_id, facility_id=facility_id, location_code=f"A50-{uuid.uuid4().hex[:4]}",
+    location = PharmacyLocation(tenant_id=tenant_id, facility_id=facility_id, location_code=f"A50-{uuid.uuid4().hex[:12]}",
                                 location_name="A50 Pharmacy", location_type="PHARMACY", active=True)
     s.add(location)
     await s.flush()

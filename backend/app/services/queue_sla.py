@@ -1,6 +1,16 @@
 from datetime import datetime, timezone
 from typing import Iterable
 
+# Who is seen first; within one priority, by token number.
+PRIORITY_ORDER = {
+    "emergency": 0,
+    "urgent": 1,
+    "pregnant": 2,
+    "disabled": 3,
+    "senior_citizen": 4,
+    "normal": 5,
+}
+
 
 def queue_stage_summary(
     visits: Iterable[object],

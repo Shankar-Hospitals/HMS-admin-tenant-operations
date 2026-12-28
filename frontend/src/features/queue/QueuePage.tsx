@@ -1,5 +1,5 @@
 import { useState, useCallback, useEffect } from 'react'
-import { useNavigate, useSearchParams } from 'react-router-dom'
+import { useLocation, useNavigate, useSearchParams } from 'react-router-dom'
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
 import { useWebSocket } from '@/hooks/useWebSocket'
 import { queueService } from '@/services/queueService'
@@ -9,10 +9,12 @@ import { departmentService, doctorService, billingService } from '@/services/cli
 import { RegisterPatientModal } from '@/components/shared/RegisterPatientModal'
 import type { Doctor, Patient, QueueToken, Invoice } from '@/types/common'
 import { issueErrorFrom, type IssueError } from './issueError'
+import { isUrgentPriority, type NewVisitState } from './newVisit'
 import { useViewOnly } from '@/hooks/useViewOnly'
 import { ViewOnlyBanner } from '@/components/shared/ViewOnlyBanner'
 import PatientConsentPanel from '@/features/privacy/PatientConsentPanel'
 import { ProceduresToBill } from '@/features/procedures/ProcedurePanels'
+import OpinionDesk from '@/features/opinions/OpinionDesk'
 import { useAuthStore } from '@/features/auth/authStore'
 
 const PRIORITY_BADGE: Record<string, string> = {
@@ -46,7 +48,7 @@ export default function QueuePage() {
   const [selectedDeptId, setSelectedDeptId] = useState<string>('')
   const [selectedDoctorId, setSelectedDoctorId] = useState<string>('')
   const [filterDeptId, setFilterDeptId] = useState<string>('')
-  const [payMode, setPayMode] = useState<'cash' | 'online'>('cash')
+  const [payMode, setPayMode] = useState<'cash' | 'online' | 'later'>('cash')
   const [showCompleted, setShowCompleted] = useState(false)
   const [showCancelled, setShowCancelled] = useState(false)
 
@@ -66,6 +68,10 @@ export default function QueuePage() {
 
   const qc = useQueryClient()
   const navigate = useNavigate()
+  const location = useLocation()
+  // An urgent patient may be seen first and pay afterwards; the receptionist decides.
+  const canPayLater = isUrgentPriority(priority)
+  const pay = payMode === 'later' && !canPayLater ? 'cash' : payMode
 
   const { data: departments = [] } = useQuery<{ id: string; name: string }[]>({
     queryKey: ['departments'],
@@ -134,6 +140,21 @@ export default function QueuePage() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [])
 
+  // A-64: a patient sent to the specialist arrives with the form filled in.
+  useEffect(() => {
+    const visit = (location.state as NewVisitState | null)?.newVisit
+    if (!visit || viewOnly) return
+    navigate(location.pathname, { replace: true, state: null })
+    setIssueStep('form')
+    setPriority(visit.priority)
+    setPriorityReason(visit.reason)
+    setSelectedDeptId(visit.department_id)
+    setSelectedDoctorId(visit.doctor_id)
+    setIssueForm(true)
+    patientService.get(visit.patient_id).then(setSelectedPatient, () => setSelectedPatient(null))
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [location.key])
+
   const closeIssue = () => {
     setIssueForm(false)
     setIssueStep('form')
@@ -163,12 +184,13 @@ export default function QueuePage() {
     onError: (error) => setIssueError(issueErrorFrom(error)),
     onSuccess: (token) => {
       qc.invalidateQueries({ queryKey: ['queue'] })
+      qc.invalidateQueries({ queryKey: ['opinions'] })
       closeIssue()
       if (token.visit_id && !waiveFee) {
-        if (payMode === 'cash') {
+        if (pay === 'cash') {
           navigate(`/billing?visitId=${token.visit_id}&returnTo=queue`)
         }
-        // online: POS kiosk triggered by backend — stay on queue page
+        // online: POS kiosk triggered by backend; later: the bill stays open — stay on queue page
       }
     },
   })
@@ -256,6 +278,7 @@ export default function QueuePage() {
       </div>
       <ViewOnlyBanner />
       {canBillProcedures && <ProceduresToBill />}
+      {canBillProcedures && <OpinionDesk />}
 
       {/* Department filter */}
       {departments.length > 0 && (
@@ -680,7 +703,7 @@ export default function QueuePage() {
                         type="button"
                         onClick={() => setPayMode('cash')}
                         className={`flex-1 py-2.5 text-sm font-medium transition-colors ${
-                          payMode === 'cash'
+                          pay === 'cash'
                             ? 'bg-green-600 text-white'
                             : 'bg-white text-gray-600 hover:bg-gray-50'
                         }`}
@@ -691,20 +714,38 @@ export default function QueuePage() {
                         type="button"
                         onClick={() => setPayMode('online')}
                         className={`flex-1 py-2.5 text-sm font-medium border-l border-gray-200 transition-colors ${
-                          payMode === 'online'
+                          pay === 'online'
                             ? 'bg-blue-600 text-white'
                             : 'bg-white text-gray-600 hover:bg-gray-50'
                         }`}
                       >
                         📲 Online (Razorpay)
                       </button>
+                      {canPayLater && (
+                        <button
+                          type="button"
+                          onClick={() => setPayMode('later')}
+                          className={`flex-1 py-2.5 text-sm font-medium border-l border-gray-200 transition-colors ${
+                            pay === 'later'
+                              ? 'bg-orange-700 text-white'
+                              : 'bg-white text-gray-600 hover:bg-gray-50'
+                          }`}
+                        >
+                          Pay later
+                        </button>
+                      )}
                     </div>
-                    {payMode === 'cash' && (
+                    {pay === 'later' && (
+                      <p className="text-xs text-orange-800 bg-orange-50 rounded-lg px-3 py-2">
+                        The patient goes to the queue now. <strong>₹{fee}</strong> stays on the bill to collect afterwards.
+                      </p>
+                    )}
+                    {pay === 'cash' && (
                       <p className="text-xs text-green-700 bg-green-50 rounded-lg px-3 py-2">
                         Reception will collect <strong>₹{fee}</strong> cash and direct the patient to billing.
                       </p>
                     )}
-                    {payMode === 'online' && (
+                    {pay === 'online' && (
                       <p className="text-xs text-blue-700 bg-blue-50 rounded-lg px-3 py-2">
                         Payment request will be sent to the POS kiosk for <strong>₹{fee}</strong>.
                       </p>
@@ -745,7 +786,7 @@ export default function QueuePage() {
                       ? 'Issuing…'
                       : needsOverride
                         ? 'Register anyway (override)'
-                        : (fee > 0 && !waiveFee && payMode === 'cash')
+                        : (fee > 0 && !waiveFee && pay === 'cash')
                         ? 'Issue Token & Collect Cash'
                         : 'Confirm & Issue Token'}
                   </button>

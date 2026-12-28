@@ -20,6 +20,7 @@ from app.models.tenant.privacy import PatientConsent, PrivacyNotice
 from app.models.tenant.certificate import CertificateTemplate, ConsentForm, MedicalCertificate
 from app.models.tenant.translation import DisplayTranslation
 from app.models.tenant.procedure_order import ProcedureOrder
+from app.models.tenant.specialist_opinion import SpecialistOpinion, SpecialistOpinionFile
 from app.models.tenant.patient_merge import PatientMerge
 from app.models.tenant.follow_up_recall import FollowUpRecall
 from app.models.tenant.invoice import (
@@ -82,6 +83,7 @@ __all__ = [
     "MedicalCertificate",
     "DisplayTranslation",
     "ProcedureOrder",
+    "SpecialistOpinion", "SpecialistOpinionFile",
     "PatientMerge",
     "FollowUpRecall",
     "Department",

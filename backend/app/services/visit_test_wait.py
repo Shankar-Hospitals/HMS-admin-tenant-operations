@@ -5,6 +5,9 @@ the next one. The patient shows as back once every test ordered in HMS is finish
 patient may decline at reception), lab orders verified, because the doctor only sees verified results. A test that
 finished before the patient was sent does not count. For a test not ordered in HMS nothing can report it finished:
 the doctor calls the patient back in when they return.
+
+A specialist opinion asked during the visit (A-64) counts the same way: finished once it is answered, declined or
+cancelled.
 """
 from __future__ import annotations
 
@@ -18,6 +21,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.models.tenant.lab_order import LabOrder
 from app.models.tenant.procedure_order import ProcedureOrder
 from app.models.tenant.visit import Visit, VisitStatus
+from app.services import specialist_opinions
 
 LAB_FINISHED = ("verified", "completed")
 
@@ -46,6 +50,12 @@ async def waits_for_visits(session: AsyncSession, visits: Iterable[Visit]) -> di
         finished = (order.verified_at or order.completed_at) if order.status in LAB_FINISHED else None
         for test in order.tests or []:
             tests.append((order.visit_id, test.get("test_name") or test.get("test") or "Lab test", finished))
+    opinions = await specialist_opinions.for_visits(session, waiting)
+    who = await specialist_opinions.names(session, opinions)
+    for opinion in opinions:
+        asked = who[opinion.id]["to_doctor_name"]
+        name = f"Opinion from Dr. {asked}" if asked else f"Opinion from {who[opinion.id]['to_department_name']}"
+        tests.append((opinion.visit_id, name, opinion.signed_at or opinion.closed_at))
 
     result = {}
     for visit_id, visit in waiting.items():

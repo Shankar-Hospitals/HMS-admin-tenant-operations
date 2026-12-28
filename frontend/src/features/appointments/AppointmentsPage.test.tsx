@@ -2,7 +2,7 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { MemoryRouter } from 'react-router-dom'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { appointmentService } from '@/services/clinicalService'
+import { appointmentService, doctorService } from '@/services/clinicalService'
 import AppointmentsPage from './AppointmentsPage'
 
 const slotTime = '2030-01-15T05:00:00.000Z'
@@ -20,7 +20,7 @@ vi.mock('@/services/clinicalService', () => ({
 vi.mock('@/services/patientService', () => ({
   patientService: { list: vi.fn().mockResolvedValue([
     { id: 'patient-1', first_name: 'Test', last_name: 'Patient', uhid: 'UH-1', phone: '9000000000' },
-  ]) },
+  ]), get: vi.fn().mockResolvedValue({ id: 'patient-1', first_name: 'Test', last_name: 'Patient', uhid: 'UH-1' }) },
 }))
 
 let dialog: ReturnType<typeof within>
@@ -66,4 +66,19 @@ describe('Book Appointment form', () => {
       patient_id: 'patient-1', doctor_id: 'doctor-1', slot_time: slotTime,
     })
   })
+})
+
+it('opens filled in for a patient sent to a specialist, also when the doctors load last', async () => {
+  cleanup()
+  let load: (doctors: unknown) => void = () => undefined
+  vi.mocked(doctorService.list).mockReturnValueOnce(new Promise(resolve => { load = resolve }) as never)
+  const newVisit = { patient_id: 'patient-1', doctor_id: 'doctor-1', department_id: '', priority: 'normal', reason: '' }
+  render(
+    <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
+      <MemoryRouter initialEntries={[{ pathname: '/', state: { newVisit } }]}><AppointmentsPage /></MemoryRouter>
+    </QueryClientProvider>,
+  )
+  expect(await screen.findByDisplayValue('Test Patient (UH-1)')).toBeInTheDocument()
+  load([{ id: 'doctor-1', full_name: 'Dr One', specialization: 'General Medicine', consultation_fee: 300 }])
+  await waitFor(() => expect(document.querySelector<HTMLSelectElement>('select[name="doctor_id"]')!.value).toBe('doctor-1'))
 })

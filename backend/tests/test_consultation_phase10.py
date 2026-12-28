@@ -31,6 +31,7 @@ from app.models.tenant.patient import Patient
 from app.models.tenant.patient_route import PatientRoute, PatientRouteConfiguration, PatientRouteEvent, PatientRouteStep
 from app.models.tenant.prescription import Prescription, PrescriptionItem
 from app.models.tenant.queue_token import QueueToken
+from app.models.tenant.specialist_opinion import SpecialistOpinion
 from app.models.tenant.visit import Visit, VisitStatus
 from app.models.tenant.icd10_code import ICD10Code
 from app.schemas.consultation import ConsultationCreate, ConsultationUpdate
@@ -38,6 +39,7 @@ from app.schemas.consultation import ConsultationCreate, ConsultationUpdate
 CURRENT_USER = {"sub": str(uuid.uuid4()), "tenant_schema": "test_tenant", "role": "doctor"}
 
 _TABLES = [
+    SpecialistOpinion.__table__,  # A-64: completion checks for awaited opinions
     OutboxEvent.__table__,  # A-03: emit_event() writes here in the same transaction
     Patient.__table__,
     Doctor.__table__,
