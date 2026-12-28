@@ -11,6 +11,7 @@ import { opinionService, type Opinion, type OpinionCase, type OpinionDeskItem } 
 import { departmentService, doctorService } from '@/services/clinicalService'
 import { useAuthStore } from '@/features/auth/authStore'
 
+import { useWebSocket } from '@/hooks/useWebSocket'
 vi.mock('@/hooks/useWebSocket', () => ({ useWebSocket: vi.fn() }))
 vi.mock('@/services/clinicalService', () => ({ doctorService: { list: vi.fn() }, departmentService: { list: vi.fn() } }))
 vi.mock('@/services/opinionService', () => ({
@@ -121,6 +122,23 @@ describe('OpinionAlerts', () => {
     fireEvent.click(await screen.findByRole('button', { name: /New opinion/ }))
     expect(onOpenVisit).toHaveBeenCalledWith('v2')
     expect(screen.getAllByRole('button')).toHaveLength(1)   // one that is only waiting is not an alert
+  })
+
+  it('refreshes for an opinion, not for every patient in the hospital (HMS-R005)', async () => {
+    svc.incoming.mockResolvedValue([])
+    svc.mine.mockResolvedValue([])
+    wrap(<OpinionAlerts onOpenVisit={vi.fn()} />)
+    await waitFor(() => expect(svc.incoming).toHaveBeenCalledTimes(1))
+    const onUpdate = vi.mocked(useWebSocket).mock.lastCall![1]
+    vi.useFakeTimers()
+    try {
+      onUpdate({ event: 'visit_status_changed', visit_id: 'v1' })
+      await vi.advanceTimersByTimeAsync(3_000)
+      expect(svc.incoming).toHaveBeenCalledTimes(1)
+      onUpdate({ event: 'opinion_answered', visit_id: 'v1', opinion_id: 'o1' })
+      await vi.advanceTimersByTimeAsync(3_000)
+      expect(svc.incoming).toHaveBeenCalledTimes(2)
+    } finally { vi.useRealTimers() }
   })
 
   it('asks nothing for a hospital admin', () => {

@@ -15,6 +15,7 @@ from app.models.tenant.inventory_batch import InventoryBatch
 from app.models.tenant.invoice import Invoice, InvoiceLine
 from app.models.tenant.pharmacy_dispense import PharmacyDispense, PharmacyDispenseAllocation, PharmacyDispenseItem, PharmacyStockReservation
 from app.models.tenant.pharmacy_location import PharmacyLocation
+from app.models.tenant.patient_route import PatientRouteStep
 from app.models.tenant.pharmacy_queue import PharmacyQueue
 from app.models.tenant.prescription import Prescription, PrescriptionItem
 from app.models.tenant.stock_transaction import StockTransaction
@@ -36,6 +37,7 @@ async def validation_session():
             Base.metadata.create_all,
             tables=[
                 Patient.__table__, Visit.__table__, Prescription.__table__, PrescriptionItem.__table__,
+                PatientRouteStep.__table__,  # HMS-R007: the step follows the order
                 PharmacyQueue.__table__, PharmacyLocation.__table__, PharmacyDispense.__table__,
                 PharmacyDispenseItem.__table__, PharmacyStockReservation.__table__, InventoryBatch.__table__,
                 Invoice.__table__, InvoiceLine.__table__, StockTransaction.__table__, PharmacyDispenseAllocation.__table__,

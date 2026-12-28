@@ -2,6 +2,7 @@
 import { useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { procedureService, type ProcedureOrder } from '@/services/procedureService'
+import { useRefreshSoon } from '@/hooks/useRefreshSoon'
 import { useWebSocket } from '@/hooks/useWebSocket'
 
 const inputCls = 'rounded border border-gray-300 px-2 py-1 text-sm'
@@ -134,7 +135,7 @@ export function ProceduresToBill({ visitId }: { visitId?: string }) {
     queryKey: ['procedures', visitId ? ['visit', visitId] : 'billing'],
     queryFn: () => (visitId ? procedureService.forVisit(visitId) : procedureService.pending('billing')),
   })
-  useWebSocket('visit:update', refresh)
+  useWebSocket('visit:update', useRefreshSoon(refresh))
   const rows = data.filter(o => o.billing_status === 'UNBILLED' && o.status !== 'CANCELLED')
   if (visitId && rows.length === 0) return null
   return (
@@ -196,7 +197,7 @@ function DoneActions({ order, onChanged }: { order: ProcedureOrder; onChanged: (
 export function ProcedureNurseQueue() {
   const refresh = useRefresh()
   const { data = [] } = useQuery({ queryKey: ['procedures', 'nurse'], queryFn: () => procedureService.pending('nurse') })
-  useWebSocket('visit:update', refresh)
+  useWebSocket('visit:update', useRefreshSoon(refresh))
   return (
     <section aria-label="Procedures" className="overflow-hidden rounded-xl border border-gray-200 bg-white">
       <div className="border-b border-gray-100 bg-gray-50 px-4 py-3">

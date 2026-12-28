@@ -16,7 +16,7 @@ from sqlalchemy.orm import selectinload
 
 from app.api.dependencies import get_facility_id
 from app.core.dependencies import ensure_feature_enabled, require_permission, require_role, require_feature
-from app.core.razorpay_service import create_razorpay_order
+from app.core.razorpay_service import create_razorpay_order, fetch_order_payments
 from app.services import worklist
 from app.services.razorpay_keys import tenant_razorpay_keys
 from app.db.engine import get_session
@@ -54,6 +54,7 @@ from app.services.inventory_service import create_inventory_from_grn_item, recor
 from app.services.visit_workflow import VisitTransitionSource, VisitWorkflowService
 from app.websocket.manager import ws_manager
 from app.services.audit_service import record_audit
+from app.services.patient_routing import follow_pharmacy
 from app.services.pharmacy_dispensing import approve_pharmacy_substitution, authorize_pharmacy_billing, confirm_dispense_stock_consumption, confirm_full_internal_fulfillment, confirm_outside_purchase_fulfillment, confirm_partial_internal_fulfillment, create_stock_reservations, prepare_billable_pharmacy_line_items, propose_pharmacy_allocations, release_dispense_reservations, release_stock_reservation, resolve_billable_pharmacy_line_items, start_pharmacy_dispense, validate_billable_dispense_quantities, validate_pharmacy_dispense
 
 logger = logging.getLogger(__name__)
@@ -1103,20 +1104,25 @@ async def update_pharmacy_status(
     allowed_statuses = {"pending", "called", "dispensing", "dispensed", "partially_dispensed", "out_of_stock", "cancelled"}
     if payload.status not in allowed_statuses:
         raise HTTPException(status_code=400, detail=f"Unsupported pharmacy status: {payload.status}")
+    if payload.status in ("dispensed", "partially_dispensed"):   # HMS-R006: stock, batch and bill go with it
+        raise HTTPException(status_code=409, detail="Medicine is marked as dispensed only by dispensing it. Open the order and dispense it.")
 
-    old_status = pq.status
     if payload.status == "cancelled":
         old_status = await _cancel_order(session, pq, (payload.notes or "").strip() or "Pharmacy order cancelled", current_user)
+    else:
+        await session.refresh(pq, with_for_update=True)
+        old_status = pq.status
+        if old_status in ("dispensed", "partially_dispensed"):
+            raise HTTPException(status_code=409, detail="Medicine has already been dispensed. Use patient return workflow.")
     now = datetime.now(timezone.utc)
     pq.status = payload.status
     if payload.status == "called":
         pq.called_at = pq.called_at or now
     elif payload.status == "dispensing":
         pq.dispensing_started_at = pq.dispensing_started_at or now
-    elif payload.status == "dispensed":
-        pq.dispensed_at = pq.dispensed_at or now
     if payload.notes is not None:
         pq.notes = payload.notes
+    await follow_pharmacy(session, pq, current_user)   # HMS-R007
 
     rx = await session.get(Prescription, pq.prescription_id)
     visit = await session.get(Visit, rx.visit_id) if rx else None
@@ -1806,6 +1812,23 @@ async def bill_pharmacy_dispense(
     )
     return invoice
 
+
+async def _dispense_paid_order(session: AsyncSession, invoice: Invoice, current_user: dict) -> PharmacyDispense:
+    """Take the stock of a paid order and mark it dispensed (HMS-R006). Before, only the order's status changed."""
+    dispense = await session.get(PharmacyDispense, invoice.pharmacy_dispense_id) if invoice.pharmacy_dispense_id else None
+    if dispense is None:
+        raise HTTPException(status_code=409, detail="This bill has no dispensing behind it. Open the order and dispense it.")
+    scope = dict(dispense_id=dispense.id, tenant_id=dispense.tenant_id, facility_id=dispense.facility_id,
+                 confirmed_by=uuid.UUID(str(current_user["sub"])))
+    try:
+        await authorize_pharmacy_billing(session, invoice_id=invoice.id, **scope)
+        dispense = await confirm_dispense_stock_consumption(session, billing_authorized=True, **scope)
+    except ValueError as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
+    record_audit(session, current_user=current_user, action="PHARMACY_DISPENSE_CONFIRMED", resource_type="pharmacy_dispense", resource_id=dispense.id, patient_id=dispense.patient_id, visit_id=dispense.visit_id, new_value={"invoice_id": str(invoice.id), "billing_status": dispense.billing_status, "status": dispense.status})
+    return dispense
+
+
 @router.patch("/{pq_id}/verify-payment", response_model=dict)
 async def verify_pharmacy_payment(
     pq_id: uuid.UUID,
@@ -1817,7 +1840,7 @@ async def verify_pharmacy_payment(
     Used as fallback when webhook misses or modal needs to confirm payment status.
     
     Returns:
-    - {success: true, status: "dispensed"} if payment captured and queue advanced
+    - {success: true, status: "dispensed"} if payment captured and the medicine dispensed from stock
     - {success: false, status: "pending", reason: "..."} if payment not yet captured
     """
     pq = await session.get(PharmacyQueue, pq_id)
@@ -1836,25 +1859,12 @@ async def verify_pharmacy_payment(
     if pq.status == "dispensed":
         return {"success": True, "status": "dispensed"}
 
-    # If invoice already paid, just advance the queue (shouldn't happen but check)
+    # Already paid, for example by the webhook: only the dispensing is left to finish.
     if invoice.status == "paid":
-        dispense = await session.get(PharmacyDispense, invoice.pharmacy_dispense_id) if invoice.pharmacy_dispense_id else None
-        if dispense is not None:
-            try:
-                await authorize_pharmacy_billing(
-                    session,
-                    dispense_id=dispense.id,
-                    tenant_id=dispense.tenant_id,
-                    facility_id=dispense.facility_id,
-                    confirmed_by=uuid.UUID(str(current_user["sub"])),
-                    invoice_id=invoice.id,
-                )
-            except ValueError as exc:
-                raise HTTPException(status_code=409, detail=str(exc)) from exc
-        if pq.status != "dispensed":
-            pq.status = "dispensed"
+        await _dispense_paid_order(session, invoice, current_user)
         await session.commit()
-        return {"success": True, "status": "dispensed"}
+        await session.refresh(pq)
+        return {"success": True, "status": pq.status}
 
     # Check if Razorpay order exists and has payment
     if not invoice.razorpay_order_id:
@@ -1871,7 +1881,7 @@ async def verify_pharmacy_payment(
         await session.commit()
         return {"success": False, "status": "pending", "reason": "No captured payment found on Razorpay"}
 
-    # Payment captured! Mark invoice and queue as paid/dispensed
+    # Payment captured: record it, then dispense.
     # A-14: recorded as a payment so the invoice's paid amount and balance are right.
     try:
         recorded = await apply_payment(session, invoice, amount=invoice.balance,
@@ -1881,21 +1891,10 @@ async def verify_pharmacy_payment(
         raise HTTPException(status_code=409, detail=str(exc)) from exc
     if recorded is not None:
         invoice.razorpay_payment_id = payment.get("id")
-    dispense = await session.get(PharmacyDispense, invoice.pharmacy_dispense_id) if invoice.pharmacy_dispense_id else None
-    if dispense is not None:
-        try:
-            await authorize_pharmacy_billing(
-                session,
-                dispense_id=dispense.id,
-                tenant_id=dispense.tenant_id,
-                facility_id=dispense.facility_id,
-                confirmed_by=uuid.UUID(str(current_user["sub"])),
-                invoice_id=invoice.id,
-            )
-        except ValueError as exc:
-            raise HTTPException(status_code=409, detail=str(exc)) from exc
-        record_audit(session, current_user=current_user, action="PHARMACY_PAYMENT_VERIFICATION_SUCCEEDED", resource_type="invoice", resource_id=invoice.id, patient_id=dispense.patient_id, visit_id=dispense.visit_id, new_value={"invoice_id": str(invoice.id), "dispense_id": str(dispense.id), "payment_id": invoice.razorpay_payment_id})
-    pq.status = "dispensed"
+    # The money is with the hospital: it stays recorded even when the stock cannot be taken just now.
+    await session.commit()
+    dispense = await _dispense_paid_order(session, invoice, current_user)
+    record_audit(session, current_user=current_user, action="PHARMACY_PAYMENT_VERIFICATION_SUCCEEDED", resource_type="invoice", resource_id=invoice.id, patient_id=dispense.patient_id, visit_id=dispense.visit_id, new_value={"invoice_id": str(invoice.id), "dispense_id": str(dispense.id), "payment_id": invoice.razorpay_payment_id})
 
     # Pharmacy queue is treated as a domain-specific workflow, not a visit-state mutation.
     rx = await session.get(Prescription, pq.prescription_id)
@@ -1909,7 +1908,7 @@ async def verify_pharmacy_payment(
     await ws_manager.broadcast(tenant, "pharmacy:update", {
         "event": "pharmacy_status_updated",
         "pq_id": str(pq_id),
-        "status": "dispensed",
+        "status": pq.status,
     })
 
-    return {"success": True, "status": "dispensed"}
+    return {"success": True, "status": pq.status}

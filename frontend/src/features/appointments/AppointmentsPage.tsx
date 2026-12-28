@@ -6,7 +6,7 @@
  *   Left: list of today's appointments with status badges + check-in / cancel actions
  *   Right: slot availability grid for selected doctor
  */
-import { useState, useCallback, useEffect } from 'react'
+import { useState, useEffect } from 'react'
 import { useLocation, useNavigate } from 'react-router-dom'
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
 import { useViewOnly } from '@/hooks/useViewOnly'
@@ -18,6 +18,7 @@ import { format, addDays, subDays, parseISO } from 'date-fns'
 import { appointmentService, doctorService, departmentService, billingService } from '@/services/clinicalService'
 import { patientService } from '@/services/patientService'
 import { useFollowUpEligibility } from '@/services/patientClinicalService'
+import { useRefreshSoon } from '@/hooks/useRefreshSoon'
 import { useWebSocket } from '@/hooks/useWebSocket'
 import { RegisterPatientModal } from '@/components/shared/RegisterPatientModal'
 import type { Appointment, AppointmentSlot, Doctor, Patient, Department } from '@/types/common'
@@ -878,8 +879,7 @@ export default function AppointmentsPage() {
   })
 
   // Real-time: refresh when any appointment or queue event fires
-  const invalidateAppts = useCallback(() =>
-    qc.invalidateQueries({ queryKey: ['appointments'] }), [qc])
+  const invalidateAppts = useRefreshSoon(() => { qc.invalidateQueries({ queryKey: ['appointments'] }) })
   useWebSocket('appointment:update', invalidateAppts)
   useWebSocket('queue:update', invalidateAppts)
 

@@ -1,6 +1,7 @@
 /** A-64: reception. Patients to send to the specialist on a new visit, and report review fees to bill. */
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useNavigate } from 'react-router-dom'
+import { useRefreshSoon } from '@/hooks/useRefreshSoon'
 import { useWebSocket } from '@/hooks/useWebSocket'
 import { useAuthStore } from '@/features/auth/authStore'
 import type { NewVisitState } from '@/features/queue/newVisit'
@@ -56,8 +57,9 @@ function ToSee({ item }: { item: OpinionDeskItem }) {
 export default function OpinionDesk({ visitId }: { visitId?: string }) {
   const refresh = useRefreshOpinions()
   const { data = [] } = useQuery({ queryKey: ['opinions', 'reception'], queryFn: opinionService.reception, refetchInterval: 60_000 })
-  useWebSocket('visit:update', refresh)
-  useWebSocket('appointment:update', refresh)
+  const refreshSoon = useRefreshSoon(refresh)
+  useWebSocket('visit:update', refreshSoon)
+  useWebSocket('appointment:update', refreshSoon)
   const rows = visitId ? data.filter(i => i.visit_id === visitId) : data
   if (rows.length === 0) return null
   return (

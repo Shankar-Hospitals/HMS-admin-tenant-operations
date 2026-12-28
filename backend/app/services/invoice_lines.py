@@ -38,6 +38,7 @@ from app.models.tenant.invoice import (
     invoice_status_for_payment,
 )
 from app.models.tenant.visit import Visit
+from app.services.patient_routing import follow_bill
 
 CENT = Decimal("0.01")
 ZERO = Decimal("0.00")
@@ -199,6 +200,7 @@ async def add_lines(session: AsyncSession, invoice: Invoice, inputs: list[LineIn
         added.append(line)
     _apply_totals(invoice, existing + added)
     await session.flush()
+    await follow_bill(session, invoice)   # HMS-R007: new charges reopen a paid bill
     return added
 
 

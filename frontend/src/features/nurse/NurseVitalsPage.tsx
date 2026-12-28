@@ -7,7 +7,7 @@
  * Right – Dispatch Queue: prescription_done / dispatched_pharmacy (active)
  *          Completed Today (expandable): dispatched_lab / dispatched_both / billing_pending / closed
  */
-import { useState, useCallback, useEffect } from 'react'
+import { useState, useEffect } from 'react'
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
 import VitalFlags from '@/components/shared/VitalFlags'
 import { useNavigate } from 'react-router-dom'
@@ -20,6 +20,7 @@ import { prescriptionService } from '@/services/clinicalService'
 import { pharmacyService } from '@/services/pharmacyService'
 import { useAuthStore } from '@/features/auth/authStore'
 import { useWebSocket } from '@/hooks/useWebSocket'
+import { useRefreshSoon } from '@/hooks/useRefreshSoon'
 import { formNumber, numberRangeMessage } from '@/lib/formNumber'
 import { printPrescription } from '@/utils/printPrescription'
 import type { Visit } from '@/types/common'
@@ -140,55 +141,25 @@ export default function NurseVitalsPage() {
 
   // Awaiting Vitals = patients waiting for the nurse OR mid pre-vitals draft
   // (canonical states: WAITING_FOR_NURSE, IN_PRE_VITAL).
-  const { data: waitingForNurseVisits = [], refetch: refetchWaitingForNurse } = useQuery({
-    queryKey: ['visits', 'WAITING_FOR_NURSE', deptId],
-    queryFn: () => visitService.list({ status: 'WAITING_FOR_NURSE', department_id: deptId }),
+  // Both statuses in one request (HMS-R005).
+  const { data: nurseVisits = [], refetch: refetchRegistered } = useQuery({
+    queryKey: ['visits', 'nurse', deptId],
+    queryFn: () => visitService.list({ status: 'WAITING_FOR_NURSE,IN_PRE_VITAL', department_id: deptId }),
     refetchInterval: 30_000,
   })
-  const { data: inPreVitalVisits = [], refetch: refetchInPreVital } = useQuery({
-    queryKey: ['visits', 'IN_PRE_VITAL', deptId],
-    queryFn: () => visitService.list({ status: 'IN_PRE_VITAL', department_id: deptId }),
-    refetchInterval: 30_000,
-  })
-  const registeredVisits = [...waitingForNurseVisits, ...inPreVitalVisits]
+  const registeredVisits = [...nurseVisits]
     .sort((a, b) => urgentRank(a.priority) - urgentRank(b.priority) || new Date(a.created_at).getTime() - new Date(b.created_at).getTime())
-  const refetchRegistered = useCallback(() => {
-    refetchWaitingForNurse()
-    refetchInPreVital()
-  }, [refetchWaitingForNurse, refetchInPreVital])
 
   // ── Dispatch tab queries ─────────────────────────────────────────────────────
-  const { data: prescriptionDoneVisits = [], refetch: refetchPrescription } = useQuery({
-    queryKey: ['visits', 'prescription_done', deptId],
-    queryFn: () => visitService.list({ status: 'prescription_done', department_id: deptId }),
+  // The old statuses (prescription_done, dispatched_*, billing_pending) are all this one on the server.
+  const { data: consultedVisits = [], refetch: refetchConsulted } = useQuery({
+    queryKey: ['visits', 'CONSULTATION_COMPLETED', deptId],
+    queryFn: () => visitService.list({ status: 'CONSULTATION_COMPLETED', department_id: deptId }),
     refetchInterval: 30_000,
   })
 
-  const { data: dispatchedPharmacyVisits = [], refetch: refetchPharmacy } = useQuery({
-    queryKey: ['visits', 'dispatched_pharmacy', deptId],
-    queryFn: () => visitService.list({ status: 'dispatched_pharmacy', department_id: deptId }),
-    refetchInterval: 30_000,
-  })
-
-  const { data: dispatchedLabVisits = [], refetch: refetchLab } = useQuery({
-    queryKey: ['visits', 'dispatched_lab', deptId],
-    queryFn: () => visitService.list({ status: 'dispatched_lab', department_id: deptId }),
-    refetchInterval: 30_000,
-  })
-
-  const { data: dispatchedBothVisits = [], refetch: refetchBoth } = useQuery({
-    queryKey: ['visits', 'dispatched_both', deptId],
-    queryFn: () => visitService.list({ status: 'dispatched_both', department_id: deptId }),
-    refetchInterval: 30_000,
-  })
-
-  const { data: billingPendingVisits = [], refetch: refetchBillingPending } = useQuery({
-    queryKey: ['visits', 'billing_pending', deptId],
-    queryFn: () => visitService.list({ status: 'billing_pending', department_id: deptId }),
-    refetchInterval: 30_000,
-  })
-
-  const { data: closedVisits = [], refetch: refetchClosed } = useQuery({
+  // Only history: its own interval is enough, live updates do not refresh it.
+  const { data: closedVisits = [] } = useQuery({
     queryKey: ['visits', 'closed', deptId],
     queryFn: () => visitService.list({ status: 'closed', department_id: deptId }),
     refetchInterval: 30_000,
@@ -215,34 +186,28 @@ export default function NurseVitalsPage() {
   })
 
   // Active dispatch queue: prescription ready or pharmacy dispatched (lab not yet done)
-  const dispatchVisits = [...new Map(
-    [...prescriptionDoneVisits, ...dispatchedPharmacyVisits].map(visit => [visit.id, visit]),
-  ).values()]
+  const dispatchVisits = [...consultedVisits]
     .sort((a, b) => new Date(a.created_at).getTime() - new Date(b.created_at).getTime())
 
   const todayStr = new Date().toLocaleDateString('en-CA') // YYYY-MM-DD in local time
 
   // Completed: lab dispatched, both dispatched, closed, or sent to billing — today only
   const completedVisits = [...new Map(
-    [...dispatchedLabVisits, ...dispatchedBothVisits, ...billingPendingVisits, ...closedVisits].map(visit => [visit.id, visit]),
+    [...consultedVisits, ...closedVisits].map(visit => [visit.id, visit]),
   ).values()]
     .filter(v => new Date(v.created_at).toLocaleDateString('en-CA') === todayStr)
     .sort((a, b) => new Date(b.created_at).getTime() - new Date(a.created_at).getTime())
 
-  const onUpdate = useCallback(() => {
+  const refreshVisits = useRefreshSoon(() => {
     refetchRegistered()
-    refetchPrescription()
-    refetchPharmacy()
-    refetchLab()
-    refetchBoth()
-    refetchBillingPending()
-    refetchClosed()
+    refetchConsulted()
+  })
+  useWebSocket('visit:update', refreshVisits)
+  useWebSocket('queue:update', refreshVisits)
+  useWebSocket('pharmacy:update', useRefreshSoon(() => {
+    refetchConsulted()
     refetchPharmacyQueue()
-  }, [refetchRegistered, refetchPrescription, refetchPharmacy, refetchLab, refetchBoth, refetchBillingPending, refetchClosed, refetchPharmacyQueue])
-
-  useWebSocket('visit:update', onUpdate)
-  useWebSocket('queue:update', onUpdate)
-  useWebSocket('pharmacy:update', onUpdate)
+  }))
 
   const { register, handleSubmit, reset, control, setValue, setFocus, watch, formState: { errors } } = useForm<VitalsForm>({
     resolver: zodFormResolver(vitalsSchema),

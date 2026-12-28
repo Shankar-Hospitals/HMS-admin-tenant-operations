@@ -151,9 +151,9 @@ async def test_invoice_paid_event_only_when_payment_completes_invoice():
     from app.api.v1.billing import _record_payment
     from app.schemas.invoice import InvoicePayment
 
-    session = _fake_session()
-    session.get = AsyncMock(return_value=None)
     invoice = _invoice()
+    session = _billing_session(invoice)
+    session.get = AsyncMock(return_value=None)
     user = {"sub": str(uuid.uuid4()), "role": "billing_officer", "tenant_schema": "t"}
 
     await _record_payment(invoice, InvoicePayment(amount=200, payment_method="cash"), session, user)

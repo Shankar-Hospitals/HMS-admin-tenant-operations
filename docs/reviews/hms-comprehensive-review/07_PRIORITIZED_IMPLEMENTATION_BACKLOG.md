@@ -103,7 +103,7 @@ Priority: P0 must be fixed before the stage it blocks, P1 next, P2 useful, P3 la
 | Risks | A screen may depend on a transition that is removed; search callers first |
 | Rollback | Revert the PR; no schema change |
 | Business approval required | No |
-| Status | Done, waiting for review |
+| Status | Done, merged 28 Dec |
 
 ### HMS-R002
 
@@ -127,7 +127,7 @@ Priority: P0 must be fixed before the stage it blocks, P1 next, P2 useful, P3 la
 | Risks | Needs one additive migration; pharmacy must read the current version |
 | Rollback | Downgrade drops the new table only; API flag to reopen editing is not advised |
 | Business approval required | Yes, BD-02 |
-| Status | Done, waiting for review |
+| Status | Done, merged 28 Dec |
 
 ### HMS-R003
 
@@ -151,7 +151,7 @@ Priority: P0 must be fixed before the stage it blocks, P1 next, P2 useful, P3 la
 | Risks | Doctors who informally cover each other are blocked until hand-over exists; ship both together |
 | Rollback | Revert the PR |
 | Business approval required | Yes, BD-01 |
-| Status | Done, waiting for review |
+| Status | Done, merged 28 Dec |
 
 ### HMS-R004
 
@@ -175,7 +175,7 @@ Priority: P0 must be fixed before the stage it blocks, P1 next, P2 useful, P3 la
 | Risks | Hiding older open work; the "still open" rule must be tested |
 | Rollback | Revert the PR; indexes are harmless |
 | Business approval required | No |
-| Status | Done, waiting for review |
+| Status | Done, merged 28 Dec |
 
 ### HMS-R005
 
@@ -199,7 +199,7 @@ Priority: P0 must be fixed before the stage it blocks, P1 next, P2 useful, P3 la
 | Risks | Results depend on server hardware |
 | Rollback | Configuration can be reverted |
 | Business approval required | No |
-| Status | Proposed, not started |
+| Status | Done, waiting for review; repeat the run on the staging server |
 
 ### HMS-R006
 
@@ -223,7 +223,7 @@ Priority: P0 must be fixed before the stage it blocks, P1 next, P2 useful, P3 la
 | Risks | Hidden caller; search first |
 | Rollback | Revert the PR |
 | Business approval required | No |
-| Status | Proposed, not started |
+| Status | Done, waiting for review |
 
 ### HMS-R007
 
@@ -247,7 +247,7 @@ Priority: P0 must be fixed before the stage it blocks, P1 next, P2 useful, P3 la
 | Risks | Extra locking between modules; fix lock order |
 | Rollback | Revert the PR; steps remain readable |
 | Business approval required | Yes, BD-05 |
-| Status | Proposed, not started |
+| Status | Done, waiting for review |
 
 ### HMS-R008
 

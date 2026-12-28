@@ -8,6 +8,11 @@ const destinationLabel: Record<string, string> = {
   PHARMACY: 'Pharmacy', LAB: 'Laboratory', BILLING: 'Billing', EXIT: 'Exit',
 }
 
+// These steps finish with the department's own work; the server refuses to complete them by hand.
+const completesWhen: Record<string, string> = {
+  PHARMACY: 'Completes when the medicine is dispensed', LAB: 'Completes when the results are verified', BILLING: 'Completes when the bill is paid',
+}
+
 function deadlineLabel(value?: string) {
   if (!value) return 'No deadline'
   const delta = new Date(value).getTime() - Date.now()
@@ -91,7 +96,8 @@ export default function PatientRoutingPage() {
             {!viewOnly && <div className="flex flex-wrap gap-2">
               {(step.status === 'AWAITING_PATIENT' || step.status === 'NOT_PRESENTED') && <button onClick={() => action.mutate({ step, operation: 'present' })} disabled={action.isPending} className="px-3 py-1.5 rounded-lg bg-primary text-white text-xs font-medium">{step.status === 'NOT_PRESENTED' ? 'Reopen late' : 'Confirm arrival'}</button>}
               {(step.status === 'PRESENTED' || step.status === 'PRESENTED_LATE') && <button onClick={() => action.mutate({ step, operation: 'start' })} disabled={action.isPending} className="px-3 py-1.5 rounded-lg border border-primary text-primary text-xs font-medium">Start service</button>}
-              {step.status === 'IN_SERVICE' && <button onClick={() => action.mutate({ step, operation: 'complete' })} disabled={action.isPending} className="px-3 py-1.5 rounded-lg bg-green-600 text-white text-xs font-medium">Complete service</button>}
+              {step.status === 'IN_SERVICE' && completesWhen[step.destination] && <p className="text-xs text-gray-600">{completesWhen[step.destination]}</p>}
+              {step.status === 'IN_SERVICE' && !completesWhen[step.destination] && <button onClick={() => action.mutate({ step, operation: 'complete' })} disabled={action.isPending} className="px-3 py-1.5 rounded-lg bg-green-600 text-white text-xs font-medium">Complete service</button>}
             </div>}
           </div>
         ))}

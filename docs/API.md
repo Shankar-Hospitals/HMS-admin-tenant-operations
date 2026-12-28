@@ -163,6 +163,8 @@ Endpoints:
   A bill-level `discount` is spread over the new lines (to the paisa) before GST. A non-zero `tax` is refused (422):
   GST comes from the lines. Returns the visit bill (201). No longer 409 when a draft exists: the charges are added.
 - `GET /api/v1/billing/visit/{visit_id}` — the live visit bill when there is one, else the latest invoice.
+- `GET /api/v1/billing/queue-bills` — the same bill for every visit with a queue token from the last 24 hours, in one
+  call: `[{visit_id, id, status, total, razorpay_order_id}]` (HMS-R005; the queue page asked once per patient).
 - `GET /api/v1/billing/visit/{visit_id}/statement` — every live invoice of the visit with its lines, totals,
   paid, balance and a GST summary by rate.
 - `GET /api/v1/billing/{invoice_id}/lines` — the invoice's lines.
@@ -964,6 +966,17 @@ Consultation and prescription writes by a doctor other than the visit's doctor r
 `prescription_amended` to the pharmacy. Asking a colleague for a review is not a hand-over: the first doctor keeps the
 visit.
 
+## Dispensed status and patient routing (HMS-R006, R007)
+
+- `PATCH /api/v1/pharmacy/{pq_id}/status` returns 409 for `dispensed` and `partially_dispensed`, and for any change to an
+  order that is already dispensed. Medicine is dispensed through `bill`, `verify-payment` or `dispenses/{id}/confirm`.
+- `PATCH /api/v1/pharmacy/{pq_id}/verify-payment` now takes the stock before it answers `dispensed`. If the payment was
+  captured but the stock cannot be taken (for example an expired batch), the payment stays recorded and the call returns
+  409 with the reason; calling it again finishes the order. The Razorpay webhook keeps such a payment too.
+- Paying a pharmacy bill at the billing counter dispenses the order in the same transaction (it was refused with 409).
+- `POST /api/v1/routing/steps/{id}/complete` returns 409 for pharmacy, lab and billing steps: they follow the department's
+  work (see `docs/STATE_DIAGRAMS.md`).
+
 ## Worklists: one page at a time (HMS-R004)
 
 `GET /api/v1/visits`, `/api/v1/pharmacy`, `/api/v1/lab` and `/api/v1/billing` still return a plain list, but never the
@@ -978,7 +991,8 @@ whole table. By default they return today's rows (hospital time zone) plus older
 
 - `date_from`, `date_to` (`YYYY-MM-DD`): every row of those days instead, whatever its status. 422 if reversed.
 - `patient_id` (visits) or `visit_id` (lab, billing): every row of that patient or visit.
-- `status` narrows any of these. `page` starts at 1; `page_size` is 100 by default and at most 200.
+- `status` narrows any of these. `GET /visits` takes several, separated by commas (HMS-R005):
+  `status=WAITING_FOR_NURSE,IN_PRE_VITAL`. `page` starts at 1; `page_size` is 100 by default and at most 200.
 - `X-Total-Count` is the number of matching rows on all pages.
 - Today's rows come first (visits: emergency, then senior citizen), then older rows, newest first. Bills are newest first.
 

@@ -97,6 +97,8 @@ export interface BillingApprovalRequest {
   decision_note?: string | null
 }
 
+export type QueueBill = Pick<Invoice, 'visit_id' | 'id' | 'status'> & { total: string; razorpay_order_id?: string | null }
+
 export const billingService = {
   listApprovals: (status = 'PENDING') =>
     apiClient.get<BillingApprovalRequest[]>('/billing/approval-requests', { params: { status } }).then(r => r.data),
@@ -116,6 +118,10 @@ export const billingService = {
 
   getByVisit: (visitId: string) =>
     apiClient.get<Invoice>(`/billing/visit/${visitId}`).then(r => r.data),
+
+  /** The bill of every visit in today's queue, in one call. */
+  listQueueBills: () =>
+    apiClient.get<QueueBill[]>('/billing/queue-bills').then(r => r.data),
 
   /** The visit's open consolidated bill, or null when it has none yet. */
   getOpenBill: (visitId: string) =>

@@ -14,6 +14,7 @@ RECEPTION_CAN = [
     ("POST", "/api/v1/billing/{invoice_id}/payments"),
     ("GET", "/api/v1/billing/{invoice_id}/payments"),
     ("GET", "/api/v1/billing/visit/{visit_id}"),
+    ("GET", "/api/v1/billing/queue-bills"),
     ("GET", "/api/v1/billing/{invoice_id}/receipt"),
     ("POST", "/api/v1/billing/{invoice_id}/sync-payment"),
     ("POST", "/api/v1/cash-shifts/open"),

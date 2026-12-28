@@ -50,6 +50,7 @@ from app.models.tenant.invoice import (
     Refund,
 )
 from app.services.invoice_lines import LineInput, ZERO, _apply_totals, allocate_discount, compute_line, d, invoice_lines, q
+from app.services.patient_routing import follow_bill
 
 GATEWAY_REFUND_METHOD = "razorpay"
 ONLINE_INVOICE_METHODS = ("online", "razorpay")
@@ -143,6 +144,7 @@ async def apply_discount(session: AsyncSession, invoice: Invoice, amount: Decima
         raise Conflict("The discount would bring the bill below the amount already paid; refund with a credit note instead")
     _apply_totals(invoice, lines)
     await session.flush()
+    await follow_bill(session, invoice)   # HMS-R007
 
 
 async def _pending(session: AsyncSession, invoice_id: uuid.UUID, kind: str) -> BillingApprovalRequest | None:
@@ -237,6 +239,7 @@ async def decide(session: AsyncSession, req: BillingApprovalRequest, invoice: In
             if role not in CANCEL_APPROVER_ROLES:
                 raise ApprovalRequired("Only a hospital admin can approve a cancellation")
             mark_cancelled(invoice, cancelled_by=req.requested_by, approved_by=approver, reason=req.reason)
+            await follow_bill(session, invoice, current_user)   # HMS-R007
     elif role not in CANCEL_APPROVER_ROLES and req.kind == "CANCELLATION":
         raise ApprovalRequired("Only a hospital admin can decide a cancellation")
     req.status = "APPROVED" if approve else "REJECTED"

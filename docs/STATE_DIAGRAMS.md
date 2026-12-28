@@ -177,7 +177,35 @@ stateDiagram-v2
 
 `OUT_OF_STOCK` may be retained as an operational stock condition/status where the existing implementation requires it, but it must not invalidate the doctor's prescription. A zero-stock item may result in `OUTSIDE_PURCHASE` or partial fulfillment while the original prescription remains unchanged.
 
-Stock deduction occurs only for quantities actually dispensed.
+Stock deduction occurs only for quantities actually dispensed. `DISPENSED` is set only by dispensing the order, which
+takes the stock in the same transaction; `PATCH /pharmacy/{id}/status` refuses it (HMS-R006).
+
+### Patient route step (HMS-R007)
+
+```mermaid
+stateDiagram-v2
+    [*] --> AWAITING_PATIENT: consultation completed
+    AWAITING_PATIENT --> PRESENTED: arrival confirmed, or the department starts work
+    AWAITING_PATIENT --> NOT_PRESENTED: time limit passed
+    NOT_PRESENTED --> PRESENTED_LATE: patient comes after all
+    PRESENTED --> IN_SERVICE
+    PRESENTED_LATE --> IN_SERVICE
+    IN_SERVICE --> COMPLETED: order or bill finished
+    COMPLETED --> IN_SERVICE: a charge is added to the paid bill
+    PRESENTED --> CANCELLED: order or bill cancelled
+    IN_SERVICE --> CANCELLED: order or bill cancelled
+```
+
+The department's own work moves its step, in the same transaction:
+
+| Step | `IN_SERVICE` | `COMPLETED` | `CANCELLED` |
+| --- | --- | --- | --- |
+| Pharmacy | dispensing started, or given in part | medicine dispensed | order cancelled |
+| Lab | first sample collected | every order verified (a rejected sample is taken again) | not used |
+| Billing | part paid | bill paid | bill cancelled |
+
+These steps cannot be completed by hand. A bill paid from elsewhere completes its step without recording an arrival.
+Lock order: the order or bill, then the route, then the step.
 
 ---
 

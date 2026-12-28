@@ -88,6 +88,17 @@ class RefundCreate(BaseModel):
     refund_method: Optional[RefundMethod] = None
 
 
+class QueueBillRead(BaseModel):
+    """The bill of a visit in today's queue: only what the queue page shows (HMS-R005)."""
+    visit_id: uuid.UUID
+    id: uuid.UUID
+    status: str
+    total: Decimal
+    razorpay_order_id: Optional[str] = None
+
+    model_config = {"from_attributes": True}
+
+
 class InvoiceRead(BaseModel):
     id: uuid.UUID
     visit_id: uuid.UUID

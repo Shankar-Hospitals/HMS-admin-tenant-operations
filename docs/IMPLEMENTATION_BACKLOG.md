@@ -874,6 +874,21 @@ and under 100 KB (before: up to 50 s and 48.9 MB, and an error for closed visits
 itself until limits are entered under Logo & Colors in the admin menu (`/admin/branding`).
 **Out of scope:** SMS or phone alerts, reading values from an uploaded PDF, abnormal ranges by sex and age.
 
+### [x] HMS-R005 50 users at the same time — migration 0132 (index only)
+The queue page asks for its bills once instead of once per patient, the nurse's and doctor's pages combine their lists,
+and pages spread the refresh after a live update over 0.2 to 2.5 seconds instead of all refreshing at the same instant.
+**Measured 28 Dec** with `scripts/load/morning_rush.py`, 50 users, 30 minutes, 100 patients an hour, 30,000 older visits, two API processes
+in a 4-core container that also ran the database and the test: reads p95 577 ms, writes p95 87 ms, no error, no timeout.
+Right after a live update the lab list and the doctor's waiting list took longer (p95 about 1.2 s).
+**Still to do:** repeat the run on the staging server.
+
+### [x] HMS-R006 Medicine is marked as dispensed only by dispensing it
+Also closes a second shortcut: `verify-payment` set "dispensed" without taking stock. No migration.
+
+### [x] HMS-R007 The patient's route follows pharmacy, lab and billing
+**Default used (BD-05, not yet confirmed):** if a department starts work on a patient nobody confirmed, the patient is
+recorded as arrived. No migration; steps left open before this change are not corrected.
+
 ## Track A — Billing (weeks 3–6)
 
 ### [ ] A-13 Service/tariff master and rate plans — week 3

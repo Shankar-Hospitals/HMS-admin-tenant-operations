@@ -16,6 +16,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.models.tenant.invoice import CLOSED_INVOICE_STATUSES, Invoice, Payment, invoice_status_for_payment
 from app.services.invoice_lines import d, q
 from app.services.outbox import emit_invoice_paid
+from app.services.patient_routing import follow_bill
 
 
 class PaymentRejected(ValueError):
@@ -65,6 +66,7 @@ async def apply_payment(
         invoice.paid_at = paid_at
         invoice.receipt_number = invoice.receipt_number or receipt_number(invoice, paid_at)
         emit_invoice_paid(session, invoice)
+    await follow_bill(session, invoice, {"sub": str(shift.user_id)} if shift is not None else None)   # HMS-R007
     return payment
 
 

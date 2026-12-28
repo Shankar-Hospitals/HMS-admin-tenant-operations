@@ -316,8 +316,16 @@ async def razorpay_webhook(integration_endpoint_id: str, request: Request):
             if recorded is None:
                 return {"status": "idempotent"}
             invoice.razorpay_payment_id = payment_id
+            # The patient has paid: the payment is kept even when the stock cannot be taken just now. The pharmacy
+            # then finishes the order with "verify payment", which shows the reason.
+            await tenant_session.commit()
+            invoice_id = invoice.id
             from app.api.v1.billing import _authorize_linked_pharmacy_dispense
-            await _authorize_linked_pharmacy_dispense(invoice, tenant_session)
+            try:
+                await _authorize_linked_pharmacy_dispense(invoice, tenant_session)
+            except HTTPException as exc:
+                await tenant_session.rollback()
+                logger.warning("Paid pharmacy order not dispensed: invoice=%s reason=%s", invoice_id, exc.detail)
             tenant_session.add(TenantProviderAuditEvent(tenant_id=route.tenant_id, provider="razorpay", capability=connection.capability, environment=connection.environment, event_type="webhook_payment_processed", result="SUCCESS", event_metadata={"order_id": str(order_id), "payment_id": str(payment_id), "event": str(event_data.get("event"))}))
             await tenant_session.commit()
             logger.info("Processed Razorpay webhook endpoint=%s event=%s", integration_endpoint_id, event_data.get("event"))

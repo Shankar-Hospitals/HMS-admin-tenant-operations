@@ -1,6 +1,7 @@
 /** A-64: at the top of the doctor's page. Opinions asked of me, and answers on my patients. */
 import { useQuery } from '@tanstack/react-query'
 import { Link } from 'react-router-dom'
+import { useRefreshSoon } from '@/hooks/useRefreshSoon'
 import { useWebSocket } from '@/hooks/useWebSocket'
 import { opinionService } from '@/services/opinionService'
 import { useAuthStore } from '@/features/auth/authStore'
@@ -11,7 +12,9 @@ export default function OpinionAlerts({ onOpenVisit }: { onOpenVisit: (visitId: 
   const refresh = useRefreshOpinions()
   const { data: incoming = [] } = useQuery({ queryKey: ['opinions', 'incoming'], queryFn: opinionService.incoming, refetchInterval: 60_000, enabled: isDoctor })
   const { data: mine = [] } = useQuery({ queryKey: ['opinions', 'mine'], queryFn: opinionService.mine, refetchInterval: 60_000, enabled: isDoctor })
-  useWebSocket('visit:update', refresh)
+  const refreshSoon = useRefreshSoon(refresh)
+  // Most visit updates have nothing to do with an opinion.
+  useWebSocket('visit:update', data => { if ((data as { opinion_id?: string }).opinion_id) refreshSoon() })
   const toAnswer = incoming.filter(o => o.status !== 'ANSWERED')
   const urgent = toAnswer.filter(o => o.urgency === 'urgent').length
   const back = mine.filter(o => o.status === 'ANSWERED' || o.status === 'DECLINED')

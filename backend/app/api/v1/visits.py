@@ -128,7 +128,7 @@ async def create_visit(
 @router.get("", response_model=List[VisitRead])
 async def list_visits(
     patient_id: Optional[uuid.UUID] = Query(None),
-    status_filter: Optional[str] = Query(None, alias="status"),
+    status_filter: Optional[str] = Query(None, alias="status", description="One status, or several separated by commas"),
     department_id: Optional[uuid.UUID] = Query(None),
     open_only: bool = Query(False),
     date_from: worklist.DateFrom = None,
@@ -142,17 +142,18 @@ async def list_visits(
     """One page (HMS-R004): today's visits plus older ones still open; all of them for one patient or a date range."""
     # Normalize so case/legacy-alias differences between frontend and backend
     # (e.g. "registered" vs "REGISTERED") never silently return an empty list.
-    if status_filter:
+    statuses: set[str] = set()
+    for name in status_filter.split(",") if status_filter else ():
         try:
-            status_filter = VisitStatus.normalize(status_filter).value
+            statuses.add(VisitStatus.normalize(name.strip()).value)
         except ValueError:
-            raise HTTPException(status_code=422, detail=f"Unknown visit status '{status_filter}'.")
+            raise HTTPException(status_code=422, detail=f"Unknown visit status '{name}'.")
 
     stmt = select(Visit)
     if patient_id:
         stmt = stmt.where(Visit.patient_id == patient_id)
-    if status_filter:
-        stmt = stmt.where(Visit.status == status_filter)
+    if statuses:
+        stmt = stmt.where(Visit.status.in_(statuses))
     if open_only:
         stmt = stmt.where(Visit.closed_at == None)  # noqa: E711
 
@@ -180,9 +181,7 @@ async def list_visits(
         if not doctor_row:
             return []  # Doctor account not linked to a Doctor record
         stmt = stmt.where(Visit.doctor_id == doctor_row.id)
-        if status_filter:
-            stmt = stmt.where(Visit.status == status_filter)
-        else:
+        if not statuses:
             stmt = stmt.where(Visit.status == VisitStatus.WAITING_FOR_DOCTOR.value)
         if department_id:
             stmt = stmt.where(Visit.department_id == department_id)

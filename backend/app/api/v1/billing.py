@@ -5,7 +5,7 @@ import asyncio
 import json
 import logging
 import uuid
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from decimal import Decimal
 from typing import Annotated, List
 
@@ -41,6 +41,7 @@ from app.models.public.user import Tenant
 from app.models.tenant.patient import Patient
 from app.models.tenant.pharmacy_queue import PharmacyQueue
 from app.models.tenant.pharmacy_dispense import PharmacyDispense
+from app.models.tenant.queue_token import QueueToken
 from app.models.tenant.visit import Visit
 from app.schemas.document import DocumentVersionRead
 from app.schemas.invoice import (
@@ -55,6 +56,7 @@ from app.schemas.invoice import (
     InvoiceLineRead,
     InvoicePayment,
     InvoiceRead,
+    QueueBillRead,
     PaymentRead,
     RefundCreate,
     VisitStatement,
@@ -82,7 +84,8 @@ from app.services.document_service import (
 )
 from app.services.document_storage import LocalFileDocumentStorage
 from app.services.audit_service import record_audit
-from app.services.pharmacy_dispensing import confirm_dispense_stock_consumption, release_dispense_reservations
+from app.services.patient_routing import follow_bill
+from app.services.pharmacy_dispensing import authorize_pharmacy_billing, confirm_dispense_stock_consumption, release_dispense_reservations
 from app.websocket.manager import ws_manager
 
 logger = logging.getLogger(__name__)
@@ -271,6 +274,15 @@ async def _authorize_linked_pharmacy_dispense(
     if dispense.status == "CONFIRMED" and dispense.billing_status == "AUTHORIZED":
         return
     try:
+        # The payment authorizes the dispense; without this the confirmation below refuses it (HMS-R006).
+        await authorize_pharmacy_billing(
+            session,
+            dispense_id=dispense.id,
+            tenant_id=dispense.tenant_id,
+            facility_id=dispense.facility_id,
+            confirmed_by=confirmed_by,
+            invoice_id=invoice.id,
+        )
         await confirm_dispense_stock_consumption(
             session,
             dispense_id=dispense.id,
@@ -398,19 +410,37 @@ async def list_invoice_lines(
     return await invoice_lines(session, invoice_id)
 
 
+# A-14: the visit's live consolidated bill when there is one, else its latest invoice.
+_VISIT_BILL_FIRST = ((Invoice.source == VISIT_BILL_SOURCE).desc(), Invoice.status.in_(CLOSED_INVOICE_STATUSES).asc(),
+                     Invoice.created_at.desc())
+
+
+@router.get("/queue-bills", response_model=List[QueueBillRead])
+async def list_queue_bills(
+    session: AsyncSession = Depends(get_session),
+    _: dict = Depends(require_role("receptionist", "billing_officer", "nurse", "doctor", "hospital_admin")),
+):
+    """The bill of every visit with a queue token from the last 24 hours, in one call. The bill chosen is the one
+    ``GET /billing/visit/{visit_id}`` returns."""
+    recent = select(QueueToken.visit_id).where(QueueToken.issued_at >= datetime.now(timezone.utc) - timedelta(hours=24))
+    return (await session.execute(
+        select(Invoice.visit_id, Invoice.id, Invoice.status, Invoice.total, Invoice.razorpay_order_id)
+        .where(Invoice.visit_id.in_(recent))
+        .distinct(Invoice.visit_id)
+        .order_by(Invoice.visit_id, *_VISIT_BILL_FIRST)
+    )).all()
+
+
 @router.get("/visit/{visit_id}", response_model=InvoiceRead)
 async def get_invoice_by_visit(
     visit_id: uuid.UUID,
     session: AsyncSession = Depends(get_session),
     _: dict = Depends(require_role("receptionist", "billing_officer", "nurse", "doctor", "hospital_admin")),
 ):
-    # A-14: the visit's live consolidated bill when there is one, else its latest invoice.
     invoice = (await session.execute(
         select(Invoice)
         .where(Invoice.visit_id == visit_id)
-        .order_by((Invoice.source == VISIT_BILL_SOURCE).desc(),
-                  Invoice.status.in_(CLOSED_INVOICE_STATUSES).asc(),
-                  Invoice.created_at.desc())
+        .order_by(*_VISIT_BILL_FIRST)
         .limit(1)
     )).scalar_one_or_none()
     if not invoice:
@@ -679,6 +709,7 @@ async def cancel_invoice(
         billing_controls.mark_cancelled(invoice, cancelled_by=user_id, approved_by=user_id, reason=payload.reason.strip())
     except billing_controls.BillingControlError as exc:
         raise HTTPException(status_code=exc.status_code, detail=str(exc)) from exc
+    await follow_bill(session, invoice, current_user)   # HMS-R007
     record_audit(
         session,
         current_user=current_user,
@@ -844,6 +875,7 @@ async def admit_patient_manually(
         invoice.status = "paid"
         invoice.paid_at = datetime.now(timezone.utc)
         emit_invoice_paid(session, invoice)
+        await follow_bill(session, invoice, current_user)   # HMS-R007
 
     await _authorize_linked_pharmacy_dispense(
         invoice,

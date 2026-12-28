@@ -13,6 +13,7 @@ from app.models.tenant.inventory_batch import InventoryBatch
 from app.services.stock_ledger_service import assert_inventory_batch_not_frozen
 from app.models.tenant.invoice import Invoice
 from app.services.billing_controls import issue_credit_note, refund_channel
+from app.services.patient_routing import follow_pharmacy
 from app.models.tenant.pharmacy_dispense import PharmacyDispense, PharmacyDispenseAllocation, PharmacyDispenseItem, PharmacyStockReservation
 from app.models.tenant.stock_transaction import StockTransaction
 from app.models.tenant.pharmacy_location import PharmacyLocation
@@ -202,6 +203,7 @@ async def start_pharmacy_dispense(
     queue.status = "dispensing"
     queue.dispensing_started_at = dispense.started_at
     await session.flush()
+    await follow_pharmacy(session, queue, {"sub": str(started_by)})
     return dispense
 
 
@@ -520,6 +522,7 @@ async def release_dispense_reservations(
         queue = await session.scalar(select(PharmacyQueue).where(PharmacyQueue.id == dispense.pharmacy_queue_id))
         if queue is not None:
             queue.status = "cancelled"
+            await follow_pharmacy(session, queue, {"sub": str(released_by)})
     await session.flush()
     return dispense
 
@@ -589,6 +592,7 @@ async def expire_stock_reservations(
             queue = await session.scalar(select(PharmacyQueue).where(PharmacyQueue.id == dispense.pharmacy_queue_id))
             if queue is not None:
                 queue.status = "cancelled"
+                await follow_pharmacy(session, queue, {"sub": str(released_by)})
     await session.flush()
     return released_count
 
@@ -1021,5 +1025,6 @@ async def confirm_dispense_stock_consumption(
         if queue is not None:
             queue.status = "dispensed" if dispense.status == "CONFIRMED" else "partially_dispensed"
             queue.dispensed_at = dispense.completed_at
+            await follow_pharmacy(session, queue, {"sub": str(confirmed_by)})
     await session.flush()
     return dispense
