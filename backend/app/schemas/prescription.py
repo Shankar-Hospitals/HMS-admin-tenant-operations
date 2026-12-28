@@ -91,6 +91,18 @@ class PrescriptionUpdate(BaseModel):
     medicines: Optional[List[MedicineItem]] = None
     instructions: Optional[str] = None
     lab_tests: Optional[List[LabTestItem]] = None
+    amendment_reason: Optional[str] = Field(None, max_length=1000)   # HMS-R002: required once the visit is completed
+
+
+class PrescriptionVersionRead(BaseModel):
+    """HMS-R002: the prescription exactly as it stood at one completion or amendment."""
+    version: int
+    medicines: List[Dict[str, Any]] = []
+    instructions: Optional[str] = None
+    reason: Optional[str] = None
+    created_by_name: Optional[str] = None
+    created_by_role: Optional[str] = None
+    created_at: datetime
 
 
 class PrescriptionRead(BaseModel):
@@ -99,6 +111,7 @@ class PrescriptionRead(BaseModel):
     consultation_id: Optional[uuid.UUID] = None
     doctor_id: Optional[uuid.UUID] = None
     status: str = "finalized"
+    version: int = 1
     items: Optional[List[PrescriptionItemRead]] = None
     medicines: Optional[List[Dict[str, Any]]] = None
     instructions: Optional[str] = None

@@ -30,6 +30,19 @@ stateDiagram-v2
     Back --> WithDoctor: POST /visits/{id}/call-back-in
 ```
 
+### Prescription (HMS-R002)
+
+```mermaid
+stateDiagram-v2
+    [*] --> Editable: first save
+    Editable --> Editable: save again
+    Editable --> Locked: consultation completed, version 1 recorded
+    Locked --> Locked: amended with a reason, next version recorded
+```
+
+An amendment of the medicines is refused while the pharmacy is dispensing or after medicines were given out. A cancelled
+or out-of-stock pharmacy order goes back to pending when the medicines change; removing every medicine cancels it.
+
 ## Appointment status (A-07, A-10)
 
 Every change is recorded in `appointment_status_history` (from, to, actor, reason, at) and writes an outbox

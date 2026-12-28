@@ -26,6 +26,7 @@ import CertificatesPanel from '@/features/certificates/CertificatesPanel'
 import { ProcedureOrderPanel } from '@/features/procedures/ProcedurePanels'
 import { masterDataService, type ICD10Code } from '@/services/masterDataService'
 import CompleteConsultationDialog from '@/components/shared/CompleteConsultationDialog'
+import CoverList from './CoverList'
 import { SendForTest, WaitingForTestList } from './WaitingForTest'
 import ConsultationVersionHistory from './ConsultationVersionHistory'
 import PatientScreenControl from '@/features/patient-screen/PatientScreenControl'
@@ -674,6 +675,8 @@ export default function ConsultationPage() {
           </div>
         )}
 
+        <CoverList onTaken={() => { refetch(); refetchInConsultation() }} />
+
         {/* Completed Today — expandable */}
         <div className="bg-white rounded-xl border border-gray-200 overflow-hidden">
           <button
@@ -781,10 +784,16 @@ export default function ConsultationPage() {
                     This consultation is completed and the Visit is closed. Changes are saved as an amendment with a reason, and earlier versions are kept.
                   </p>
                   {!amending && (
-                    <button type="button" onClick={() => { resetAmendError(); setAmending(true) }}
-                      className="shrink-0 border border-emerald-700 text-emerald-800 px-3 py-1 rounded-lg text-xs font-medium hover:bg-emerald-100">
-                      Amend
-                    </button>
+                    <div className="flex shrink-0 gap-2">
+                      <button type="button" onClick={() => { resetAmendError(); setAmending(true) }}
+                        className="border border-emerald-700 text-emerald-800 px-3 py-1 rounded-lg text-xs font-medium hover:bg-emerald-100">
+                        Amend
+                      </button>
+                      <button type="button" onClick={() => navigate(`/doctor/prescription/${selectedVisit.id}`)}
+                        className="border border-emerald-700 text-emerald-800 px-3 py-1 rounded-lg text-xs font-medium hover:bg-emerald-100">
+                        Open prescription
+                      </button>
+                    </div>
                   )}
                 </div>
               </div>

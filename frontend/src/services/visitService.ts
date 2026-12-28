@@ -72,6 +72,18 @@ export interface ConsultationVersion {
   created_at: string
 }
 
+/** A review by a colleague is not a hand-over (decision 28 Dec). */
+export type HandOverReason = 'ON_LEAVE' | 'UNAVAILABLE'
+
+export interface VisitToCover {
+  id: string
+  status: VisitStatus
+  patient_name: string
+  uhid?: string | null
+  doctor_name?: string | null
+  token_no?: number | null
+}
+
 export const visitService = {
   list: (params?: { patient_id?: string; status?: string; department_id?: string; open_only?: boolean }) =>
     apiClient.get<Visit[]>('/visits', { params }).then(r => r.data),
@@ -91,6 +103,12 @@ export const visitService = {
     apiClient.post<VisitTestWait>(`/visits/${id}/send-for-test`, { note: note || undefined }).then(r => r.data),
   callBackIn: (id: string) =>
     apiClient.post(`/visits/${id}/call-back-in`).then(() => undefined),
+
+  // HMS-R003: colleagues' patients in the doctor's department, and the recorded hand-over
+  cover: () =>
+    apiClient.get<VisitToCover[]>('/visits/cover').then(r => r.data),
+  handOver: (id: string, data: { reason: HandOverReason; note?: string }) =>
+    apiClient.post<Visit>(`/visits/${id}/hand-over`, data).then(r => r.data),
 
   dispatch: (id: string, action: 'close' | 'billing' | 'pharmacy' | 'lab') =>
     apiClient.post<Visit>(`/visits/${id}/dispatch`, { action }).then(r => r.data),

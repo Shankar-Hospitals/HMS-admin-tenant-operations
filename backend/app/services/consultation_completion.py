@@ -21,6 +21,7 @@ from app.services.prescription_clinical import clinical_sections
 from app.services.translations import translation_section
 from app.services.referrals import mark_seen as mark_referral_seen
 from app.services.appointment_lifecycle import complete_linked_appointment
+from app.services import prescription_versions
 from app.services.audit_service import record_audit
 from app.services.patient_routing import ensure_route
 from app.services.visit_workflow import VisitTransitionSource, VisitWorkflowService
@@ -110,6 +111,8 @@ async def complete_consultation(session: AsyncSession, visit_id: uuid.UUID, curr
         token.completed_at = token.completed_at or now
 
     route = await ensure_route(session, visit, consultation, current_user, now=now)
+    if prescription:
+        await prescription_versions.record_completion(session, prescription, current_user)   # HMS-R002
     if prescription and (prescription.items or prescription.medicines):
         existing_request = (await session.execute(select(PrescriptionDocumentRequest).where(PrescriptionDocumentRequest.prescription_id == prescription.id).with_for_update())).scalar_one_or_none()
         if not existing_request:

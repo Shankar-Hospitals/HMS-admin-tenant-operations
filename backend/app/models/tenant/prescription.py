@@ -1,7 +1,8 @@
+from datetime import datetime
 from typing import Optional
 import uuid
 
-from sqlalchemy import ForeignKey, String, Text
+from sqlalchemy import DateTime, ForeignKey, Integer, String, Text, UniqueConstraint, func
 from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
@@ -41,6 +42,9 @@ class PrescriptionItem(Base):
     # for prescribing anyway (required for blocking warnings).
     safety_warnings: Mapped[Optional[list]] = mapped_column(JSONB)
     safety_override_reason: Mapped[Optional[str]] = mapped_column(Text)
+    # HMS-R002: set when an amendment replaced this line. Superseded lines are kept because a cancelled dispense
+    # may still point to them; ``Prescription.items`` never contains them.
+    superseded_at: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True))
 
     prescription: Mapped["Prescription"] = relationship(back_populates="items")
 
@@ -63,4 +67,23 @@ class Prescription(Base, TimestampMixin):
     items: Mapped[list[PrescriptionItem]] = relationship(
         back_populates="prescription",
         cascade="all, delete-orphan",
+        primaryjoin="and_(Prescription.id == PrescriptionItem.prescription_id,"
+                    " PrescriptionItem.superseded_at.is_(None))",
     )
+
+
+class PrescriptionVersion(Base):
+    """HMS-R002: immutable snapshot of a prescription, taken when the consultation is completed and after each
+    amendment. ``version`` equals ``Prescription.version`` at that moment."""
+    __tablename__ = "prescription_versions"
+    __table_args__ = (UniqueConstraint("prescription_id", "version", name="uq_prescription_versions_version"),)
+
+    id: Mapped[uuid.UUID] = mapped_column(primary_key=True, default=uuid.uuid4)
+    prescription_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("prescriptions.id", ondelete="CASCADE"),
+                                                       nullable=False, index=True)
+    version: Mapped[int] = mapped_column(Integer, nullable=False)
+    snapshot: Mapped[dict] = mapped_column(JSONB, nullable=False)
+    reason: Mapped[Optional[str]] = mapped_column(Text)
+    created_by: Mapped[Optional[uuid.UUID]] = mapped_column()
+    created_by_role: Mapped[Optional[str]] = mapped_column(String(50))
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now(), nullable=False)

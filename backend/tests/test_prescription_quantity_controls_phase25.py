@@ -77,7 +77,7 @@ async def quantity_context():
 
 async def add_visit(session: AsyncSession, suffix: str) -> Visit:
     patient = Patient(id=uuid.uuid4(), uhid=f"Q-{suffix}", first_name="Quantity", last_name=suffix, gender="female", phone="9999999999")
-    visit = Visit(id=uuid.uuid4(), patient_id=patient.id, uhid=patient.uhid, status=VisitStatus.CONSULTATION_COMPLETED.value)
+    visit = Visit(id=uuid.uuid4(), patient_id=patient.id, uhid=patient.uhid, status=VisitStatus.IN_CONSULTATION.value)
     session.add_all([patient, visit])
     await session.commit()
     return visit

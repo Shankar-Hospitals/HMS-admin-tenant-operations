@@ -915,6 +915,21 @@ its order, status and result even if it is taken off the form. Other tests go on
 `sample_pending`), or on a new one. `GET /prescriptions/{visit_id}` and `/patient-view` list the tests of all the
 visit's lab orders.
 
+## Who may change a visit's clinical record (HMS-R001, R002, R003)
+
+| Method | Path | Roles | Notes |
+| --- | --- | --- | --- |
+| PATCH | `/api/v1/visits/{id}/status` | the visit's doctor, hospital_admin | Only `IN_CONSULTATION`; any other status is 409. Completing, closing and cancelling have their own routes. Reception, billing and nurses can no longer call it. |
+| GET | `/api/v1/visits/cover` | doctor | Open visits (waiting for doctor or in consultation) of colleagues in the caller's department. |
+| POST | `/api/v1/visits/{id}/hand-over` | doctor, hospital_admin | `{reason: ON_LEAVE\|UNAVAILABLE, note?, doctor_id?}`. A doctor takes the visit over personally; a hospital admin names `doctor_id`. Same department only. Moves `visits.doctor_id`, the token and the prescription; the bill does not change. Audited `HAND_OVER`. |
+| PATCH | `/api/v1/prescriptions/{visit_id}` | the visit's doctor, hospital_admin | After completion this is an amendment and needs `amendment_reason` (422 without). 409 while the pharmacy is dispensing or once medicines were given out, unless the medicines are left out of the request. |
+| GET | `/api/v1/prescriptions/{visit_id}/versions` | as for reading the prescription | Every version since completion: number, reason, who, when, medicines, advice. |
+
+Consultation and prescription writes by a doctor other than the visit's doctor return 403. Reading is unchanged.
+`POST /api/v1/prescriptions` returns 409 once the consultation is completed. An amendment sends
+`prescription_amended` to the pharmacy. Asking a colleague for a review is not a hand-over: the first doctor keeps the
+visit.
+
 ## Follow-up recall (A-53)
 
 | Method | Path | Roles | Notes |

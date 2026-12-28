@@ -828,6 +828,19 @@ meanwhile. No API change, no migration. The app moves to a React Router data rou
 nothing changed; clicking twice never saves twice; a user whose session has ended can still reach the sign-in page.
 **Out of scope:** unsaved medicines on the prescription page, notes typed when the session ends, a power cut or crash.
 
+## Release 1 — findings of the 27 Dec review (HMS-R tasks)
+
+Full scope and acceptance criteria: `docs/reviews/hms-comprehensive-review/07_PRIORITIZED_IMPLEMENTATION_BACKLOG.md`.
+Approved to start on 28 Dec. HMS-R030 (A-22, MocDoc import) is dropped.
+
+### [x] HMS-R001, R003 Only the visit's doctor changes the visit and its notes
+**Decision 28 Dec (BD-01):** another doctor takes a patient over only when the doctor is on leave or unavailable for
+long, and it is recorded. Asking a colleague for a review is a separate flow where the first doctor keeps the patient.
+**Out of scope:** moving the bill's doctor on a hand-over.
+
+### [x] HMS-R002 Completed prescriptions are locked and amended with a reason — migration 0128
+**Default used (BD-02, not yet confirmed):** amend with a reason; earlier versions are kept.
+
 ## Track A — Billing (weeks 3–6)
 
 ### [ ] A-13 Service/tariff master and rate plans — week 3
@@ -893,7 +906,7 @@ migrate existing values.
 **Acceptance criteria:** concurrent registrations get unique sequential UHIDs; Aadhaar not readable in DB;
 search by last 4 works.
 
-### [ ] A-22 MocDoc import — weeks 6–7 — depends A-21
+### [ ] A-22 MocDoc import — dropped by decision of 28 Dec
 **Scope:** import scripts (CSV/Excel from MocDoc export): patients (keep MocDoc UHID), doctors, schedules,
 future appointments, pharmacy opening stock by batch. Dedup report (phone + name + DOB). `--dry-run` mode
 producing an error and duplicate report; idempotent re-runs.

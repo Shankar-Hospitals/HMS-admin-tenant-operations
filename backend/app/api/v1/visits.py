@@ -22,11 +22,13 @@ from app.models.tenant.prescription import Prescription
 from app.models.tenant.nurse_department import NurseDepartment
 from app.models.tenant.queue_token import QueueToken
 from app.models.tenant.visit import Visit, VisitStatus
-from app.schemas.visit import SendForTest, VisitCreate, VisitDispatch, VisitRead, VisitStatusUpdate, VisitTestWaitRead
+from app.schemas.visit import (
+    SendForTest, VisitCoverRead, VisitCreate, VisitDispatch, VisitHandOver, VisitRead, VisitStatusUpdate, VisitTestWaitRead,
+)
 from app.schemas.tat import VisitTATRead
-from app.services import patient_allergies, patient_merge, tariff, visit_test_wait, vital_flags
+from app.services import patient_allergies, patient_merge, tariff, visit_handover, visit_test_wait, vital_flags
 from app.services.audit_service import record_audit
-from app.services.clinical_visit_access import authorized_clinical_visit
+from app.services.clinical_visit_access import authorized_clinical_visit, linked_doctor, require_assigned_doctor
 from app.schemas.patient_allergy import AllergyRead
 from app.services.tat import build_visit_tat
 from app.services.visit_workflow import VisitTransitionSource, VisitWorkflowService
@@ -245,6 +247,38 @@ async def list_visits(
     return items
 
 
+@router.get("/cover", response_model=List[VisitCoverRead])
+async def list_visits_to_cover(
+    session: AsyncSession = Depends(get_session),
+    current_user: dict = Depends(require_role("doctor")),
+    facility_id: uuid.UUID = Depends(get_facility_id),
+):
+    """HMS-R003: colleagues' patients in the doctor's department who are waiting or in consultation."""
+    doctor = await linked_doctor(session, current_user)
+    return [VisitCoverRead(**row) for row in
+            await visit_handover.visits_to_cover(session, doctor, facility_id)]
+
+
+@router.post("/{visit_id}/hand-over", response_model=VisitRead)
+async def hand_over_visit(
+    visit_id: uuid.UUID,
+    payload: VisitHandOver,
+    session: AsyncSession = Depends(get_session),
+    current_user: dict = Depends(require_role("doctor", "hospital_admin")),
+    facility_id: uuid.UUID = Depends(get_facility_id),
+):
+    """HMS-R003: the assigned doctor is on leave or unavailable for long, so another doctor of the department takes
+    the patient. A doctor takes over personally; a hospital admin may assign any doctor of the department."""
+    visit = await visit_handover.hand_over(
+        session, visit_id=visit_id, to_doctor_id=payload.doctor_id, reason=payload.reason,
+        note=payload.note, current_user=current_user, facility_id=facility_id)
+    await session.commit()
+    tenant = current_user.get("tenant_schema", "public")
+    await ws_manager.broadcast(tenant, "visit:update", {"event": "visit_handed_over", "visit_id": str(visit_id)})
+    await ws_manager.broadcast(tenant, "queue:update", {"event": "token_updated", "visit_id": str(visit_id)})
+    return await get_visit(visit_id, session, current_user)
+
+
 @router.get("/{visit_id}", response_model=VisitRead)
 async def get_visit(
     visit_id: uuid.UUID,
@@ -306,11 +340,21 @@ async def transition_visit_status(
     visit_id: uuid.UUID,
     payload: VisitStatusUpdate,
     session: AsyncSession = Depends(get_session),
-    current_user: dict = Depends(require_role(*ALLOWED_ROLES)),
+    current_user: dict = Depends(require_role("doctor", "hospital_admin")),
 ):
-    visit = await session.get(Visit, visit_id)
+    """Call a waiting patient in (HMS-R001). This is the only move staff may ask for directly.
+
+    Every other state is set by the action that earns it: check-in and token issue, pre-vitals, completing the
+    consultation, cancelling the token.
+    """
+    if payload.status != VisitStatus.IN_CONSULTATION:
+        raise HTTPException(status_code=409, detail=(
+            "A visit can only be moved to IN_CONSULTATION here. Pre-vitals, completing the consultation and "
+            "cancelling the token set the other states."))
+    visit = await session.scalar(select(Visit).where(Visit.id == visit_id).with_for_update())
     if not visit:
         raise HTTPException(status_code=404, detail="Visit not found")
+    await require_assigned_doctor(session, visit, current_user)   # HMS-R003
 
     try:
         visit = await VisitWorkflowService.transition(
@@ -318,20 +362,15 @@ async def transition_visit_status(
             visit,
             payload.status,
             current_user.get("sub"),
-            VisitTransitionSource.RECEPTION,
+            VisitTransitionSource.DOCTOR if current_user.get("role") == "doctor" else "HOSPITAL_ADMIN",
         )
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
-
-    if visit.status == VisitStatus.CLOSED.value:
-        await _complete_queue_token(visit, session)
 
     await session.commit()
     await session.refresh(visit)
 
     tenant = current_user.get("tenant_schema", "public")
-    if visit.status == VisitStatus.CLOSED.value:
-        await ws_manager.broadcast(tenant, "queue:update", {"event": "token_completed", "patient_id": str(visit.patient_id)})
     await ws_manager.broadcast(tenant, "visit:update", {
         "event": "visit_status_changed",
         "visit_id": str(visit.id),

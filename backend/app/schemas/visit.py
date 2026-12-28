@@ -70,6 +70,23 @@ class VisitStatusUpdate(BaseModel):
     status: VisitStatus
 
 
+class VisitHandOver(BaseModel):
+    """HMS-R003: why the assigned doctor cannot see the patient. A hospital admin also names the doctor who takes
+    the visit; a doctor always takes it over personally. Asking a colleague for a review is not a hand-over."""
+    reason: Literal["ON_LEAVE", "UNAVAILABLE"]
+    note: Optional[str] = Field(None, max_length=500)
+    doctor_id: Optional[uuid.UUID] = None
+
+
+class VisitCoverRead(BaseModel):
+    id: uuid.UUID
+    status: VisitStatus
+    patient_name: str
+    uhid: Optional[str] = None
+    doctor_name: Optional[str] = None
+    token_no: Optional[int] = None
+
+
 class VisitDispatch(BaseModel):
     """Nurse dispatch action after prescription_done."""
     action: Literal["close", "billing", "pharmacy", "lab"]
