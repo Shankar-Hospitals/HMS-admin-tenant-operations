@@ -212,6 +212,7 @@ export function ProcedureNurseQueue() {
             <li key={o.id} className="flex flex-wrap items-center justify-between gap-2 px-4 py-2">
               <span>
                 {o.patient_name && <strong className="mr-1">{o.patient_name}</strong>}
+                {o.uhid && <span className="mr-2 text-xs text-gray-500">{o.uhid}</span>}
                 {o.service_name} × {Number(o.qty)}{o.notes ? ` · ${o.notes}` : ''}
               </span>
               <DoneActions order={o} onChanged={refresh} />

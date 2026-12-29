@@ -2,7 +2,7 @@
 Lab Orders API — manage lab tests ordered by doctors and enter results.
 """
 import uuid
-from datetime import datetime, timezone
+from datetime import date, datetime, timezone
 from typing import List, Optional
 
 from fastapi import APIRouter, Depends, File, HTTPException, Query, Response, UploadFile, status
@@ -24,7 +24,7 @@ from app.schemas.lab import (
     LabOrderCreate, LabOrderRead, LabPatientArrival, LabReject, LabResultCreate, LabResultRead, LabSampleRead,
     NurseLabOrderRead, ReceptionLabOrderRead,
 )
-from app.services import lab_critical, lab_reports, lab_samples, worklist
+from app.services import lab_critical, lab_reports, lab_samples, patient_labels, tariff, worklist
 from app.services.audit_service import record_audit
 from app.services.clinical_visit_access import authorized_clinical_visit
 from app.services.patient_routing import follow_lab
@@ -468,17 +468,18 @@ async def _contexts(orders: list[LabOrder], session: AsyncSession) -> dict[uuid.
         select(LabCriticalAlert).where(LabCriticalAlert.lab_order_id.in_(critical)))).all()} if critical else {}
     samples = await lab_samples.of_orders(session, [o.id for o in orders]) if orders else {}
     arrivals = await lab_samples.arrivals(session, orders) if orders else {}
+    today = await tariff.tenant_today(session)
     contexts = {}
     for order in orders:
         visit = visits.get(order.visit_id)
         contexts[order.id] = (visit, patients.get(visit.patient_id) if visit else None,
                               doctors.get(visit.doctor_id) if visit else None, results.get(order.id), alerts.get(order.id),
-                              samples.get(order.id, []), arrivals.get(order.id))
+                              samples.get(order.id, []), arrivals.get(order.id), today)
     return contexts
 
 
 def _nurse_projection(order: LabOrder, visit: Visit, patient: Patient, doctor: Doctor | None,
-                      result: LabResult | None, *_rest) -> NurseLabOrderRead:
+                      result: LabResult | None, *rest) -> NurseLabOrderRead:
     tests = [{
         "test_code": test.get("test_code"),
         "test_name": test.get("test_name") or test.get("test"),
@@ -495,16 +496,18 @@ def _nurse_projection(order: LabOrder, visit: Visit, patient: Patient, doctor: D
         visit_id=visit.id, appointment_id=visit.appointment_id, doctor_name=doctor.full_name if doctor else None,
         tests=tests, ordered_at=order.ordered_at, collection_status="completed" if order.sample_collected_at else "pending",
         sample_collected_at=order.sample_collected_at, status=order.status, critical_result=critical,
+        **patient_labels.identity(patient, rest[-1]),
     )
 
 
 def _reception_projection(order: LabOrder, visit: Visit, patient: Patient, doctor: Doctor | None,
-                          result: LabResult | None, *_rest) -> ReceptionLabOrderRead:
+                          result: LabResult | None, *rest) -> ReceptionLabOrderRead:
     return ReceptionLabOrderRead(
         id=order.id, patient_id=patient.id, patient_name=f"{patient.first_name} {patient.last_name}".strip(),
         visit_id=visit.id, appointment_id=visit.appointment_id,
         test_names=[test.get("test_name") or test.get("test") or "Lab test" for test in (order.tests or [])],
         collection_completed=order.sample_collected_at is not None, status=order.status,
+        **patient_labels.identity(patient, rest[-1]),
     )
 
 
@@ -514,7 +517,7 @@ async def _enrich_order(order: LabOrder, session) -> LabOrderRead:
 
 def _enrich(order: LabOrder, visit: Visit | None, patient: Patient | None, doctor: Doctor | None,
             lab_result: LabResult | None, alert: LabCriticalAlert | None, samples: list[LabSample],
-            arrival: PatientRouteStep | None) -> LabOrderRead:
+            arrival: PatientRouteStep | None, today: date) -> LabOrderRead:
     item = LabOrderRead.model_validate(order)
     # Legacy free-text prescriptions stored {"test_name": ...} with no
     # test_id/test_code — normalise those (read-compat only) to the older
@@ -530,6 +533,7 @@ def _enrich(order: LabOrder, visit: Visit | None, patient: Patient | None, docto
         item.tests = normalised
     if patient:
         item.patient_name = f"{patient.first_name} {patient.last_name}"
+        patient_labels.add_identity(item, patient, today)
     if doctor:
         item.doctor_name = doctor.full_name
     if lab_result:

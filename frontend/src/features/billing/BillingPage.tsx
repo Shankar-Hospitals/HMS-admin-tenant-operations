@@ -18,6 +18,7 @@ import type { Invoice } from '@/types/common'
 import BillingHome from './BillingHome'
 import { ProceduresToBill } from '@/features/procedures/ProcedurePanels'
 import OpinionDesk from '@/features/opinions/OpinionDesk'
+import PatientHeader from '@/components/shared/PatientHeader'
 
 const PAYMENT_METHODS = [
   { value: 'cash', label: 'Cash', icon: '💵' },
@@ -163,9 +164,9 @@ function VisitBilling({ visitId }: { visitId: string }) {
   return (
     <div className="p-6 max-w-3xl space-y-6">
       <div className="flex items-center justify-between">
-        <div>
+        <div className="min-w-0 space-y-2">
           <h1 className="text-2xl font-semibold text-gray-900">Billing</h1>
-          {visit && <p className="text-sm text-gray-500 mt-0.5">Patient: <strong>{visit.patient_name}</strong></p>}
+          {visit && <PatientHeader patient={visit} as="h2" />}
         </div>
         {step === 'paid' && (
           <button onClick={() => navigate(returnTo === 'queue' ? '/queue' : returnTo === 'nurse' ? '/nurse' : '/billing')}

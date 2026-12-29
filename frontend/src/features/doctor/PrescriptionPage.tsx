@@ -24,6 +24,7 @@ import CompleteConsultationDialog from '@/components/shared/CompleteConsultation
 import PatientScreenControl from '@/features/patient-screen/PatientScreenControl'
 import { clearPrescription, clearScreen, usePatientScreen } from '@/features/patient-screen/patientScreenStore'
 import { usePatientScreenSetting } from '@/features/patient-screen/usePatientScreenSetting'
+import PatientHeader from '@/components/shared/PatientHeader'
 
 type AfterSave = 'leave' | 'display' | 'complete' | 'test' | 'amend'
 
@@ -621,9 +622,7 @@ export default function PrescriptionPage() {
         <div>
           <h1 className="text-2xl font-semibold text-gray-900">Prescription Builder</h1>
           {visit && (
-            <p className="text-sm text-gray-500 mt-0.5">
-              Patient: <span className="font-medium text-gray-700">{visit.patient_name}</span>
-            </p>
+            <p className="text-sm text-gray-500 mt-0.5">{visit.doctor_name && `Dr. ${visit.doctor_name.replace(/^dr\.?\s+/i, '')}`}</p>
           )}
         </div>
         <button onClick={backToConsultation} className="text-sm text-gray-500 hover:text-gray-700 flex items-center gap-1">
@@ -633,6 +632,8 @@ export default function PrescriptionPage() {
           Back
         </button>
       </div>
+
+      {visit && <PatientHeader patient={visit} as="h2" />}
 
       {locked && (
         <div role="status" className="bg-emerald-50 border border-emerald-200 rounded-xl p-4 text-sm text-emerald-800 flex items-start justify-between gap-3">

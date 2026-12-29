@@ -196,6 +196,7 @@ export default function OpinionRequestsPage() {
                   <button type="button" onClick={() => open(o.id)} aria-current={selected === o.id}
                     className={`block w-full px-4 py-3 text-left text-sm hover:bg-gray-50 ${selected === o.id ? 'bg-blue-50' : ''}`}>
                     <span className="flex flex-wrap items-center gap-2"><span className="font-medium text-gray-900">{o.patient_name}</span><UrgentBadge urgency={o.urgency} /></span>
+                    <span className="block text-xs font-medium text-gray-600">{o.uhid}</span>
                     <span className="block text-xs text-gray-600">From Dr. {o.from_doctor_name}{o.to_doctor_id ? '' : ' · to your department'}</span>
                     <span className="block text-xs text-gray-600">{o.status !== 'ANSWERED' ? 'To answer' : o.visit_needed ? 'You asked to see the patient' : 'Answered'}</span>
                   </button>

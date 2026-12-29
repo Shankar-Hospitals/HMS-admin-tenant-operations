@@ -18,6 +18,7 @@ import { criticalText, flagLabel } from './criticalText'
 import ListState from '@/components/shared/ListState'
 import LabReportButton from '@/components/shared/LabReportButton'
 import RejectSampleDialog from './RejectSampleDialog'
+import PatientHeader, { PatientIdentityLine } from '@/components/shared/PatientHeader'
 
 const STATUS_FLOW: Record<string, { next: string; label: string; color: string } | null> = {
   ordered:          { next: 'sample_pending',   label: 'Await Sample',     color: 'blue' },
@@ -188,6 +189,7 @@ export default function LabPage() {
         <div className="fixed inset-0 !mt-0 bg-black/40 z-50 flex items-center justify-center p-4">
           <div role="alertdialog" aria-modal="true" aria-labelledby="confirm-critical" className="bg-white rounded-2xl shadow-xl w-full max-w-lg p-5 space-y-4">
             <h2 id="confirm-critical" className="font-semibold text-red-800">Critical result for {toConfirm.order.patient_name || 'this patient'}</h2>
+            <PatientIdentityLine patient={toConfirm.order} />
             <ul className="space-y-1 text-sm font-medium text-gray-900">
               {toConfirm.critical.map(value => <li key={value.key}>{criticalText(value)}</li>)}
             </ul>
@@ -213,9 +215,9 @@ export default function LabPage() {
             {/* Header */}
             <div className="p-5 border-b border-gray-100 flex items-center justify-between shrink-0">
               <div>
-                <h2 className="font-semibold text-gray-900">Enter Lab Results</h2>
+                <PatientHeader patient={enterResultsFor} as="h2" title="Enter Lab Results" />
                 <p className="text-xs text-gray-500 mt-0.5">
-                  {enterResultsFor.patient_name} · {enterResultsFor.doctor_name ? `Dr. ${enterResultsFor.doctor_name}` : ''}
+                  {enterResultsFor.doctor_name ? `Dr. ${enterResultsFor.doctor_name}` : ''}
                 </p>
               </div>
               <button aria-label="Close" onClick={() => setEnterResultsFor(null)} className="text-gray-400 hover:text-gray-600 text-xl leading-none">×</button>
@@ -421,6 +423,7 @@ function LabOrderCard({
               {order.status.replace(/_/g, ' ')}
             </span>
           </div>
+          <PatientIdentityLine patient={order} />
           <p className="text-xs text-gray-400">
             {order.doctor_name ? `Dr. ${order.doctor_name}` : ''} · {new Date(order.ordered_at).toLocaleTimeString()}
           </p>

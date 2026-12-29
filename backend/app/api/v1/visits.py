@@ -27,7 +27,7 @@ from app.schemas.visit import (
     SendForTest, VisitCoverRead, VisitCreate, VisitDispatch, VisitHandOver, VisitRead, VisitStatusUpdate, VisitTestWaitRead,
 )
 from app.schemas.tat import VisitTATRead
-from app.services import patient_allergies, patient_merge, tariff, visit_handover, visit_test_wait, vital_flags, worklist
+from app.services import patient_allergies, patient_labels, patient_merge, tariff, visit_handover, visit_test_wait, vital_flags, worklist
 from app.services.audit_service import record_audit
 from app.services.clinical_visit_access import authorized_clinical_visit, linked_doctor, require_assigned_doctor
 from app.schemas.patient_allergy import AllergyRead
@@ -123,6 +123,7 @@ async def create_visit(
 
     result = VisitRead.model_validate(visit)
     result.patient_name = f"{patient.first_name} {patient.last_name}" if patient else None
+    patient_labels.add_identity(result, patient, await tariff.tenant_today(session))
     result.doctor_name = doctor.full_name if doctor else None
     result.department_name = dept.name if dept else None
     result.doctor_consultation_fee = await _prefill_fee(session, visit, doctor)
@@ -243,6 +244,7 @@ async def list_visits(
     patients = await worklist.load(session, Patient, (v.patient_id for v in rows))
     doctors = await worklist.load(session, Doctor, (v.doctor_id for v in rows))
     departments = await worklist.load(session, Department, (v.department_id for v in rows))
+    today = await tariff.tenant_today(session)
     fees: dict[tuple, float | None] = {}   # the same for every visit of a doctor on one rate plan
 
     items = []
@@ -252,6 +254,7 @@ async def list_visits(
         item.test_wait = VisitTestWaitRead(**waits[v.id]) if v.id in waits else None
         patient, doctor, dept = patients.get(v.patient_id), doctors.get(v.doctor_id), departments.get(v.department_id)
         item.patient_name = f"{patient.first_name} {patient.last_name}" if patient else None
+        patient_labels.add_identity(item, patient, today)
         item.doctor_name = doctor.full_name if doctor else None
         item.department_name = dept.name if dept else None
         item.has_lab_order = v.id in lab_visit_ids
@@ -317,9 +320,14 @@ async def get_visit(
     dept = await session.get(Department, visit.department_id) if visit.department_id else None
     result = VisitRead.model_validate(visit)
     result.patient_name = f"{patient.first_name} {patient.last_name}" if patient else None
+    patient_labels.add_identity(result, patient, await tariff.tenant_today(session))
     result.doctor_name = doctor.full_name if doctor else None
     result.department_name = dept.name if dept else None
     result.doctor_consultation_fee = await _prefill_fee(session, visit, doctor)
+    token = (await session.scalars(select(QueueToken).where(QueueToken.visit_id == visit.id)
+                                   .order_by(QueueToken.issued_at.desc()).limit(1))).first()
+    if token:
+        result.token_no, result.priority = token.token_no, token.priority
     banner = await patient_allergies.banner(session, visit.patient_id, visit)  # A-17
     result.allergies = [AllergyRead.model_validate(a) for a in banner["allergies"]]
     result.known_no_allergies = banner["known_no_allergies"]
@@ -406,6 +414,7 @@ async def transition_visit_status(
     dept = await session.get(Department, visit.department_id) if visit.department_id else None
     result = VisitRead.model_validate(visit)
     result.patient_name = f"{patient.first_name} {patient.last_name}" if patient else None
+    patient_labels.add_identity(result, patient, await tariff.tenant_today(session))
     result.doctor_name = doctor.full_name if doctor else None
     result.department_name = dept.name if dept else None
     result.doctor_consultation_fee = await _prefill_fee(session, visit, doctor)
@@ -521,6 +530,7 @@ async def dispatch_visit(
     dept = await session.get(Department, visit.department_id) if visit.department_id else None
     result = VisitRead.model_validate(visit)
     result.patient_name = f"{patient.first_name} {patient.last_name}" if patient else None
+    patient_labels.add_identity(result, patient, await tariff.tenant_today(session))
     result.doctor_name = doctor.full_name if doctor else None
     result.department_name = dept.name if dept else None
     result.doctor_consultation_fee = await _prefill_fee(session, visit, doctor)

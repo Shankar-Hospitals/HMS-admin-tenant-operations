@@ -115,6 +115,10 @@ export interface VitalFlag {
 }
 
 export interface QueueToken {
+  // HMS-R034: who the patient is (lib/patientLabel)
+  uhid?: string | null
+  patient_age?: string | null
+  patient_gender?: string | null
   id: UUID
   patient_id: UUID
   appointment_id?: UUID
@@ -164,6 +168,10 @@ export interface VisitTestWait {
 }
 
 export interface Visit {
+  // HMS-R034: who the patient is (lib/patientLabel)
+  uhid?: string | null
+  patient_age?: string | null
+  patient_gender?: string | null
   id: UUID
   patient_id: UUID
   doctor_id: UUID
@@ -329,6 +337,10 @@ export interface Invoice {
 }
 
 export interface Appointment {
+  // HMS-R034: who the patient is (lib/patientLabel)
+  uhid?: string | null
+  patient_age?: string | null
+  patient_gender?: string | null
   id: UUID
   patient_id: UUID
   doctor_id: UUID
@@ -354,6 +366,10 @@ export interface NurseDepartment {
 }
 
 export interface LabOrder {
+  // HMS-R034: who the patient is (lib/patientLabel)
+  uhid?: string | null
+  patient_age?: string | null
+  patient_gender?: string | null
   id: UUID
   visit_id: UUID
   tests: {
@@ -438,6 +454,10 @@ export interface LabResult {
 }
 
 export interface PharmacyQueueItem {
+  // HMS-R034: who the patient is (lib/patientLabel)
+  uhid?: string | null
+  patient_age?: string | null
+  patient_gender?: string | null
   id: UUID
   prescription_id: UUID
   patient_id?: UUID

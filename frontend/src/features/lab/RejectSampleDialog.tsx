@@ -3,6 +3,7 @@ import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { errorMessage } from '@/features/pharmacy/errorMessage'
 import { labService } from '@/services/labService'
 import type { LabOrder } from '@/types/common'
+import { PatientIdentityLine } from '@/components/shared/PatientHeader'
 
 const REASONS = ['Haemolysed', 'Clotted', 'Not enough sample', 'Wrong container', 'Label missing or wrong', 'Leaked or broken']
 
@@ -20,6 +21,7 @@ export default function RejectSampleDialog({ order, onClose }: { order: LabOrder
     <div className="fixed inset-0 !mt-0 bg-black/40 z-50 flex items-center justify-center p-4">
       <div role="dialog" aria-modal="true" aria-labelledby="reject-sample" className="bg-white rounded-2xl shadow-xl w-full max-w-md p-5 space-y-4 text-sm">
         <h2 id="reject-sample" className="text-base font-semibold text-gray-900">Reject the sample of {order.patient_name || 'this patient'}</h2>
+        <PatientIdentityLine patient={order} />
         <fieldset className="space-y-2">
           <legend className="mb-2 text-gray-600">Why can it not be used?</legend>
           {[...REASONS, 'other'].map(value => (

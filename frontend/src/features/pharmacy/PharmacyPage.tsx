@@ -17,6 +17,7 @@ import { errorMessage } from './errorMessage'
 import type { PharmacyQueueItem } from '@/types/common'
 import ClinicalAlertBanner from '@/components/shared/ClinicalAlertBanner'
 import ListState from '@/components/shared/ListState'
+import { PatientIdentityLine } from '@/components/shared/PatientHeader'
 
 function isToday(timestamp: string): boolean {
   const d = new Date(timestamp)
@@ -139,6 +140,7 @@ function PharmacyCard({
             <p className="font-semibold text-gray-900">{item.patient_name || 'Patient'}</p>
             {partGiven && <span className="rounded-full bg-amber-100 px-2 py-0.5 text-xs font-medium text-amber-900">Part dispensed</span>}
           </div>
+          <PatientIdentityLine patient={item} className="mb-1" />
           <ClinicalAlertBanner patientId={item.patient_id} />
           <p className="text-xs text-gray-400">{new Date(item.updated_at).toLocaleTimeString()}</p>
           {item.hold_expires_at && new Date(item.hold_expires_at) > new Date() && <p className="mt-1 text-xs text-amber-800">Stock held until {new Date(item.hold_expires_at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}</p>}

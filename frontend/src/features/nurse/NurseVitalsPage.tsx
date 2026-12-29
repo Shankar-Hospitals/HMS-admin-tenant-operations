@@ -18,11 +18,11 @@ import { useRefreshSoon } from '@/hooks/useRefreshSoon'
 import { formNumber, numberRangeMessage } from '@/lib/formNumber'
 import { visitStatus } from '@/lib/visitStatus'
 import type { Visit } from '@/types/common'
-import ClinicalAlertBanner from '@/components/shared/ClinicalAlertBanner'
 import { ProcedureNurseQueue } from '@/features/procedures/ProcedurePanels'
 import PriorityBadge from '@/components/shared/PriorityBadge'
 import ListState from '@/components/shared/ListState'
 import FormField from '@/components/shared/FormField'
+import PatientHeader, { PatientIdentityLine } from '@/components/shared/PatientHeader'
 
 const LABEL = 'block text-xs font-medium text-gray-600 mb-1'
 
@@ -360,6 +360,7 @@ export default function NurseVitalsPage() {
                           <PriorityBadge priority={v.priority} />
                           <VitalFlags flags={v.vital_flags} compact />
                         </div>
+                        <PatientIdentityLine patient={v} />
                         <p className="text-xs text-gray-400 mt-0.5">
                           {v.department_name || ''}{v.department_name ? ' · ' : ''}{v.doctor_name ? `Dr. ${v.doctor_name}` : 'Unassigned'} · {new Date(v.created_at).toLocaleTimeString()}
                         </p>
@@ -377,7 +378,7 @@ export default function NurseVitalsPage() {
                   </button>
                   {selectedVisit?.id === v.id && (
                     <form onSubmit={event => event.preventDefault()} className="px-5 pb-5 pt-3 bg-blue-50 border-t border-blue-100 space-y-4">
-                      <ClinicalAlertBanner patientId={v.patient_id} canEdit />
+                      <PatientHeader patient={v} as="h2" title="Pre-vitals" editAllergies />
                       {isCompletedAlready && (
                         <div className="bg-green-50 border border-green-200 rounded-lg px-4 py-3 text-sm text-green-700">
                           Pre-vitals already completed for this visit and sent to the doctor.
@@ -548,6 +549,7 @@ export default function NurseVitalsPage() {
                     <div key={v.id} className="flex items-center justify-between px-4 py-3">
                       <div>
                         <p className="font-medium text-gray-900 text-sm">{v.patient_name || 'Patient'}</p>
+                        <PatientIdentityLine patient={v} />
                         <p className="text-xs text-gray-400 mt-0.5">
                           {v.doctor_name ? `Dr. ${v.doctor_name}` : ''}{v.doctor_name && v.department_name ? ' · ' : ''}{v.department_name || ''} · {new Date(v.created_at).toLocaleTimeString()}
                         </p>

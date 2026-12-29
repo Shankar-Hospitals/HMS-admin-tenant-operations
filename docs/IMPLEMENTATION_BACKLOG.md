@@ -1009,6 +1009,13 @@ name is missing. `e2e/accessibility.spec.ts` runs axe (WCAG A and AA) on the hom
 and works the reception desk with the keyboard alone. The account menu opens by keyboard and touch, not only on hover. A
 hospital that picks a very light main colour can still get weak contrast.
 
+### [x] HMS-R034 One patient header
+No migration. Every worklist item carries UHID, age and sex (`services/patient_labels.py`), and every staff card shows
+them under the name. `components/shared/PatientHeader` is on the pre-vitals, consultation, prescription, dispensing, lab
+result and billing screens: name, UHID, age, sex, token, priority, and consent and allergies for the roles that could
+already read them. Lab and billing staff see no allergies or consent, because their roles may not read them today. The
+allergy box now says when allergies could not be loaded or none are recorded, instead of staying empty.
+
 ### [ ] HMS-R069 One login, several roles
 Approved 29 Dec, after the planned Release 1 tasks. See the review backlog.
 

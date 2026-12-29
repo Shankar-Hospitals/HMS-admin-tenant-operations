@@ -17,7 +17,7 @@ from sqlalchemy.orm import selectinload
 from app.api.dependencies import get_facility_id
 from app.core.dependencies import ensure_feature_enabled, require_permission, require_role, require_feature
 from app.core.razorpay_service import create_razorpay_order, fetch_order_payments
-from app.services import worklist
+from app.services import patient_labels, worklist
 from app.services.hospital_day import hospital_today
 from app.services.razorpay_keys import tenant_razorpay_keys
 from app.db.engine import get_session
@@ -1049,6 +1049,7 @@ async def list_pharmacy_queue(
     visits = await worklist.load(session, Visit, (rx.visit_id for rx in prescriptions.values()))
     patients = await worklist.load(session, Patient, (visit.patient_id for visit in visits.values()))
 
+    today = await tenant_today(session)
     holds = await _hold_times(session, [pq.id for pq in rows if pq.status == "dispensing"])
 
     items = []
@@ -1066,6 +1067,7 @@ async def list_pharmacy_queue(
                 patient = patients.get(visit.patient_id)
                 if patient:
                     item.patient_name = f"{patient.first_name} {patient.last_name}"
+                    patient_labels.add_identity(item, patient, today)
         items.append(item)
     return items
 
@@ -1174,6 +1176,7 @@ async def update_pharmacy_status(
             patient = await session.get(Patient, visit.patient_id)
             if patient:
                 item.patient_name = f"{patient.first_name} {patient.last_name}"
+                patient_labels.add_identity(item, patient, await tenant_today(session))
     return item
 
 

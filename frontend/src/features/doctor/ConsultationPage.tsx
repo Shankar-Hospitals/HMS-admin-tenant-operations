@@ -20,7 +20,6 @@ import LabReportButton from '@/components/shared/LabReportButton'
 import { useWebSocket } from '@/hooks/useWebSocket'
 import { useRefreshSoon } from '@/hooks/useRefreshSoon'
 import type { Visit, Vitals, PatientHistoryItem, Consultation } from '@/types/common'
-import ClinicalAlertBanner from '@/components/shared/ClinicalAlertBanner'
 import BookFollowUpButton from '@/components/shared/BookFollowUpButton'
 import OpinionAlerts from '@/features/opinions/OpinionAlerts'
 import OpinionPanel from '@/features/opinions/OpinionPanel'
@@ -41,6 +40,7 @@ import PriorityBadge from '@/components/shared/PriorityBadge'
 import ListState from '@/components/shared/ListState'
 import ListTable from '@/components/shared/ListTable'
 import FormField from '@/components/shared/FormField'
+import PatientHeader, { PatientIdentityLine } from '@/components/shared/PatientHeader'
 
 const NO_VISITS: Visit[] = []
 const COMPLETED_STATUSES = 'CONSULTATION_COMPLETED,CLOSED'
@@ -572,6 +572,7 @@ export default function ConsultationPage() {
                   <PriorityBadge priority={v.priority} />
                   <VitalFlags flags={v.vital_flags} compact />
                 </div>
+                <PatientIdentityLine patient={v} />
                 <p className="text-xs text-gray-400 mt-0.5">{v.doctor_name ? `Dr. ${v.doctor_name}` : ''}
                   {v.department_name ? ` · ${v.department_name}` : ''}
                 </p>
@@ -625,6 +626,7 @@ export default function ConsultationPage() {
                     <PriorityBadge priority={v.priority} />
                     <VitalFlags flags={v.vital_flags} compact />
                   </div>
+                  <PatientIdentityLine patient={v} />
                   <p className="text-xs text-amber-600 mt-0.5">In consultation — click to continue</p>
                 </button>
               ))}
@@ -659,6 +661,7 @@ export default function ConsultationPage() {
                 <button type="button" key={v.id} onClick={() => keepNotesThen(v, resumeVisit)}
                   className={`block w-full text-left px-4 py-3 hover:bg-gray-50 ${selectedVisit?.id === v.id ? 'bg-blue-50' : ''}`}>
                   <p className="font-medium text-gray-900 text-sm">{v.patient_name}</p>
+                  <PatientIdentityLine patient={v} />
                   <div className="flex items-center justify-between mt-0.5">
                     <p className="text-xs text-gray-400">{new Date(v.created_at).toLocaleTimeString()}</p>
                     <span className={`text-xs px-2 py-0.5 rounded-full font-medium ${visitStatus(v.status).badge}`}>
@@ -684,9 +687,9 @@ export default function ConsultationPage() {
         }} />
         {keptNotice && <p role="status" className="text-sm text-emerald-800">{keptNotice}</p>}
         <div className="flex flex-wrap items-center justify-between gap-3">
-          <h1 className="text-2xl font-semibold text-gray-900">
-            {selectedVisit ? `Consultation — ${selectedVisit.patient_name}` : 'Doctor Consultation'}
-          </h1>
+          {selectedVisit
+            ? <PatientHeader patient={selectedVisit} title="Consultation" editAllergies />
+            : <h1 className="text-2xl font-semibold text-gray-900">Doctor Consultation</h1>}
           {selectedVisit && (
             <div className="flex rounded-lg border border-gray-200 overflow-hidden text-sm font-medium">
               <button
@@ -731,7 +734,6 @@ export default function ConsultationPage() {
           <PatientHistoryPanel history={patientHistory} loading={historyLoading} />
         ) : (
           <Fragment key={selectedVisit.id}>
-            <ClinicalAlertBanner patientId={selectedVisit.patient_id} canEdit />
             <OpinionPanel visitId={selectedVisit.id} doctorId={selectedVisit.doctor_id} canAsk={selectedVisit.status === 'IN_CONSULTATION'} saveNotes={keepNotes} />
             <ReferralPanel visitId={selectedVisit.id} doctorId={selectedVisit.doctor_id} />
             <CertificatesPanel visitId={selectedVisit.id} patientId={selectedVisit.patient_id} canIssue canSign canCancel />

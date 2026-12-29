@@ -15,7 +15,7 @@ from app.models.tenant.patient import Patient
 from app.models.tenant.queue_token import QueueToken
 from app.models.tenant.visit import Visit, VisitStatus
 from app.schemas.invoice import BillingWorkItem
-from app.services import patient_search, worklist
+from app.services import patient_labels, patient_search, tariff, worklist
 
 STATES = {"unpaid": ("draft", "pending"), "part_paid": ("partially_paid",), "paid": ("paid",)}
 DUE = STATES["unpaid"] + STATES["part_paid"]
@@ -82,9 +82,11 @@ async def _present(session: AsyncSession, invoices: list[Invoice], without_bill:
     tokens = dict((await session.execute(select(QueueToken.visit_id, QueueToken.token_no).where(
         QueueToken.visit_id.in_(visits)).order_by(QueueToken.issued_at))).all()) if visits else {}
 
+    today = await tariff.tenant_today(session)
+
     def item(visit: Visit, **bill) -> BillingWorkItem:
         patient, doctor = patients[visit.patient_id], doctors.get(visit.doctor_id)
-        return BillingWorkItem(visit_id=visit.id, patient_name=f"{patient.first_name} {patient.last_name}", uhid=patient.uhid,
+        return BillingWorkItem(visit_id=visit.id, patient_name=f"{patient.first_name} {patient.last_name}", **patient_labels.identity(patient, today),
                                token_no=tokens.get(visit.id), doctor_name=doctor.full_name if doctor else None, **bill)
 
     return [item(visits[i.visit_id], id=i.id, status=i.status, source=i.source, total=i.total, paid_amount=i.paid_amount,

@@ -6,6 +6,7 @@ from pydantic import BaseModel, Field, field_validator
 
 from app.models.tenant.visit import VisitStatus
 from app.schemas.patient_allergy import AllergyRead
+from app.schemas.patient_identity import PatientIdentity
 
 
 class VisitCreate(BaseModel):
@@ -34,7 +35,7 @@ class VisitTestWaitRead(BaseModel):
     back_at: Optional[datetime] = None
 
 
-class VisitRead(BaseModel):
+class VisitRead(PatientIdentity):
     id: uuid.UUID
     facility_id: Optional[uuid.UUID] = None
     patient_id: uuid.UUID

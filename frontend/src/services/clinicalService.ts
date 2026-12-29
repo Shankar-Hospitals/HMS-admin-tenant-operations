@@ -112,6 +112,8 @@ export type BillState = 'unpaid' | 'part_paid' | 'paid'
 
 /** A row of the billing home (HMS-R009). `no_bill`: a visit of today that nobody has billed yet. Money is text, as sent. */
 export interface BillingWorkItem {
+  patient_age?: string | null
+  patient_gender?: string | null
   id: string
   visit_id: string
   patient_name: string

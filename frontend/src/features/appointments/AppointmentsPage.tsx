@@ -27,6 +27,8 @@ import { useAuthStore } from '@/features/auth/authStore'
 import { canMarkNoShow, canUndoNoShow } from './appointmentActions'
 import type { NewVisit, NewVisitState } from '@/features/queue/newVisit'
 import ListState, { StaleNote } from '@/components/shared/ListState'
+import { PatientIdentityLine } from '@/components/shared/PatientHeader'
+import { identityText } from '@/lib/patientLabel'
 
 // ── Helpers ───────────────────────────────────────────────────────────────────
 
@@ -161,7 +163,7 @@ function CheckInConfirmModal({
         <div className="p-5 space-y-4">
           {/* Summary */}
           <div className="bg-gray-50 rounded-xl divide-y divide-gray-200 border border-gray-200">
-            <ConfirmRow label="Patient" value={appt.patient_name ?? '—'} sub={appt.patient_uhid} />
+            <ConfirmRow label="Patient" value={appt.patient_name ?? '—'} sub={identityText({ ...appt, uhid: appt.patient_uhid })} />
             <ConfirmRow label="Doctor" value={doctor ? `Dr. ${doctor.full_name}` : '—'} sub={doctor?.specialization} />
             <ConfirmRow label="Slot" value={format(parseISO(appt.slot_time), 'dd MMM yyyy, HH:mm')} />
             <ConfirmRow label="Type" value={appt.type === 'phone' ? 'Phone Booking' : appt.type === 'online' ? 'Online Booking' : 'Walk-in'} />
@@ -1037,9 +1039,7 @@ export default function AppointmentsPage() {
                     <p className="text-sm font-medium text-gray-900 break-words">
                       {appt.patient_name ?? '—'}
                     </p>
-                    {appt.patient_uhid && (
-                      <p className="text-[10px] font-mono text-blue-500">{appt.patient_uhid}</p>
-                    )}
+                    <PatientIdentityLine patient={{ ...appt, uhid: appt.patient_uhid }} />
                     <p className="text-xs text-gray-500 truncate mt-0.5">
                       Dr. {appt.doctor_name ?? '—'}
                       {appt.notes && <span className="text-gray-400 ml-2">· {appt.notes}</span>}

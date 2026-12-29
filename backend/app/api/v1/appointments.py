@@ -39,7 +39,7 @@ from app.schemas.appointment import (
 )
 from app.core.razorpay_service import create_razorpay_order
 from app.services.razorpay_keys import tenant_razorpay_keys
-from app.services import patient_merge, tariff
+from app.services import patient_labels, patient_merge, tariff
 from app.services.token_allocation import TokenAllocationConflict, allocate_and_create_token
 from app.services.visit_workflow import VisitTransitionSource, VisitWorkflowService
 from app.services.appointment_notifications import notify_appointment
@@ -90,6 +90,7 @@ async def _enrich_many(appts: List[Appointment], session: AsyncSession) -> List[
         select(Patient).where(Patient.id.in_(patient_ids)))).scalars()} if patient_ids else {}
     doctors = {d.id: d for d in (await session.execute(
         select(Doctor).where(Doctor.id.in_(doctor_ids)))).scalars()} if doctor_ids else {}
+    today = await tariff.tenant_today(session)
     result: List[AppointmentRead] = []
     for appt in appts:
         read = AppointmentRead.model_validate(appt)
@@ -97,6 +98,7 @@ async def _enrich_many(appts: List[Appointment], session: AsyncSession) -> List[
         if patient:
             read.patient_name = f"{patient.first_name} {patient.last_name}"
             read.patient_uhid = patient.uhid
+            patient_labels.add_identity(read, patient, today)
         doctor = doctors.get(appt.doctor_id)
         if doctor:
             read.doctor_name = doctor.full_name

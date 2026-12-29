@@ -30,7 +30,7 @@ export default function OpinionAlerts({ onOpenVisit }: { onOpenVisit: (visitId: 
       {back.map(o => (
         <button key={o.id} type="button" onClick={() => onOpenVisit(o.visit_id)}
           className={`block w-full rounded-lg border px-4 py-2 text-left text-sm ${o.visit_needed === 'urgent' ? 'border-red-300 bg-red-50 text-red-800 hover:bg-red-100' : 'border-emerald-200 bg-emerald-50 text-emerald-900 hover:bg-emerald-100'}`}>
-          <span className="font-semibold">{o.patient_name}</span> · {askedName(o)}: {statusText(o)}
+          <span className="font-semibold">{o.patient_name}</span> {o.uhid} · {askedName(o)}: {statusText(o)}
         </button>
       ))}
     </div>

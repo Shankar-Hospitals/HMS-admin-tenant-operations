@@ -11,6 +11,7 @@ import { ProceduresToBill } from '@/features/procedures/ProcedurePanels'
 import OpinionDesk from '@/features/opinions/OpinionDesk'
 import ListState from '@/components/shared/ListState'
 import ListTable from '@/components/shared/ListTable'
+import { identityText } from '@/lib/patientLabel'
 
 const TABS: { id: BillState; label: string; empty: string }[] = [
   { id: 'unpaid', label: 'Unpaid', empty: 'No unpaid bills.' },
@@ -110,7 +111,7 @@ export default function BillingHome() {
             <tbody className="divide-y divide-gray-100">
               {list.items.map(row => (
                 <tr key={row.id}>
-                  <td className="px-4 py-3"><p className="font-medium text-gray-900">{row.patient_name}</p><p className="text-xs text-gray-600">{row.uhid}{row.doctor_name && ` · Dr. ${row.doctor_name.replace(/^dr\.?\s+/i, '')}`}</p></td>
+                  <td className="px-4 py-3"><p className="font-medium text-gray-900">{row.patient_name}</p><p className="text-xs text-gray-600">{identityText(row)}{row.doctor_name && ` · Dr. ${row.doctor_name.replace(/^dr\.?\s+/i, '')}`}</p></td>
                   <td className="px-4 py-3">{row.token_no ?? '—'}</td>
                   <td className="px-4 py-3">
                     <span className={`rounded-full px-2 py-0.5 text-xs ${STATUS[row.status]?.className ?? 'bg-gray-100 text-gray-700'}`}>{STATUS[row.status]?.label ?? row.status}</span>

@@ -22,6 +22,8 @@ import { useAuthStore } from '@/features/auth/authStore'
 import PriorityBadge from '@/components/shared/PriorityBadge'
 import ListState, { StaleNote } from '@/components/shared/ListState'
 import ListTable from '@/components/shared/ListTable'
+import { PatientIdentityLine } from '@/components/shared/PatientHeader'
+import { identityText } from '@/lib/patientLabel'
 
 const STATUS_BADGE: Record<string, string> = {
   checked_in: 'bg-blue-50 text-blue-700',
@@ -391,7 +393,7 @@ export default function QueuePage() {
                 <td className="px-4 py-3">
                   <PriorityBadge priority={token.priority} showNormal />
                 </td>
-                <td className="px-4 py-3 font-medium text-gray-900">{token.patient_name || '—'}</td>
+                <td className="px-4 py-3 font-medium text-gray-900">{token.patient_name || '—'}<PatientIdentityLine patient={token} /></td>
                 <td className="px-4 py-3 text-gray-500">{token.patient_phone || '—'}</td>
                 <td className="px-4 py-3 text-gray-500 text-xs">{token.department_name || '—'}</td>
                 <td className="px-4 py-3 text-gray-500 text-xs">{token.doctor_name || '—'}</td>
@@ -491,7 +493,7 @@ export default function QueuePage() {
                       <td className="px-4 py-3">
                         <span className="text-lg font-bold text-gray-400 tabular-nums">{token.token_no}</span>
                       </td>
-                      <td className="px-4 py-3 font-medium text-gray-700">{token.patient_name || '—'}</td>
+                      <td className="px-4 py-3 font-medium text-gray-700">{token.patient_name || '—'}<PatientIdentityLine patient={token} /></td>
                       <td className="px-4 py-3 text-gray-500 text-xs">{token.patient_phone || '—'}</td>
                       <td className="px-4 py-3 text-gray-500 text-xs">{token.department_name || '—'}</td>
                       <td className="px-4 py-3 text-gray-500 text-xs">{token.doctor_name || '—'}</td>
@@ -549,7 +551,7 @@ export default function QueuePage() {
                       <td className="px-4 py-3">
                         <span className="text-lg font-bold text-red-300 tabular-nums">{token.token_no}</span>
                       </td>
-                      <td className="px-4 py-3 font-medium text-gray-600">{token.patient_name || '—'}</td>
+                      <td className="px-4 py-3 font-medium text-gray-600">{token.patient_name || '—'}<PatientIdentityLine patient={token} /></td>
                       <td className="px-4 py-3 text-gray-400 text-xs">{token.patient_phone || '—'}</td>
                       <td className="px-4 py-3 text-gray-400 text-xs">{token.department_name || '—'}</td>
                       <td className="px-4 py-3 text-gray-400 text-xs">{token.doctor_name || '—'}</td>
@@ -968,7 +970,7 @@ export default function QueuePage() {
                     </div>
                     <div>
                       <h3 className="font-semibold text-gray-900">Cancel Visit?</h3>
-                      <p className="text-sm text-gray-500">Token #{cancelToken.token_no} — {cancelToken.patient_name}</p>
+                      <p className="text-sm text-gray-500">Token #{cancelToken.token_no} — {cancelToken.patient_name} ({identityText(cancelToken)})</p>
                     </div>
                   </div>
                   <p className="text-sm text-gray-600">The visit, the appointment and the unpaid bill are cancelled together. This cannot be undone.</p>

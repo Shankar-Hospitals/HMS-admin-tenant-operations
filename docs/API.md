@@ -1064,6 +1064,14 @@ whole table. By default they return today's rows (hospital time zone) plus older
 - `X-Total-Count` is the number of matching rows on all pages.
 - Today's rows come first (visits: emergency, then senior citizen), then older rows, newest first. Bills are newest first.
 
+## Who the patient is (HMS-R034)
+
+Every item of the staff worklists (`/visits`, `/queue`, `/appointments`, `/lab`, `/pharmacy` and `/billing/worklist`) and
+`GET /visits/{id}` carries `uhid`, `patient_age` and `patient_gender` next to `patient_name`. `patient_age` is text on the
+hospital's day: years from two years on (`34 y`), before that months or days (`7 m`, `12 d`); an age given without a birth
+date is counted on from the day it was written down. `GET /visits/{id}` also carries the token number and its priority.
+These fields are never part of WebSocket messages, the token display or the patient screen.
+
 ## Critical lab results (HMS-R017)
 
 Results are compared on the server when they are entered and again when they are verified. `result.flags` maps each

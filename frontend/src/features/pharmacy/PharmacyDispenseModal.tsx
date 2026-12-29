@@ -7,6 +7,7 @@ import CancelOrderDialog from './CancelOrderDialog'
 import DispenseLines from './DispenseLines'
 import { lineProblem, owed, suggestedChoice, type LineChoice } from './supplyPlan'
 import { errorMessage } from './errorMessage'
+import PatientHeader from '@/components/shared/PatientHeader'
 
 interface Props {
   item: PharmacyQueueItem
@@ -175,11 +176,11 @@ export default function PharmacyDispenseModal({ item, onClose, onDone }: Props) 
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/50 p-4" role="dialog" aria-modal="true" aria-labelledby="dispense-title">
       <section className="flex max-h-[90vh] w-full max-w-4xl flex-col overflow-hidden rounded-xl bg-white shadow-2xl">
         <header className="flex items-start justify-between border-b border-slate-200 px-6 py-5">
-          <div>
+          <div className="min-w-0 flex-1">
             <div className="flex items-center gap-2 text-xs font-semibold uppercase tracking-[0.16em] text-teal-700">
               <ClipboardList className="h-4 w-4" aria-hidden="true" /> Prescription fulfillment
             </div>
-            <h2 id="dispense-title" className="mt-1 text-xl font-semibold text-slate-950">{item.patient_name ?? 'Patient'}</h2>
+            <div className="mt-1"><PatientHeader patient={item} as="h2" titleId="dispense-title" /></div>
             <p className="mt-1 text-sm text-slate-500">Review the doctor-prescribed items before pharmacy fulfillment.</p>
           </div>
           <button onClick={close} className="rounded-md p-2 text-slate-400 hover:bg-slate-100 hover:text-slate-700" aria-label="Close dispensing workspace" title="Close">
