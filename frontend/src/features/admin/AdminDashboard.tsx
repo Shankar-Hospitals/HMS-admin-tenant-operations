@@ -133,7 +133,7 @@ function DisplayBoardCard() {
         <div className="h-10 bg-gray-100 rounded-lg animate-pulse" />
       ) : (
         <div className="flex flex-col sm:flex-row gap-3 sm:items-center">
-          <input
+          <input aria-label="Token display address"
             readOnly
             value={fullUrl}
             className="flex-1 border border-gray-300 rounded-lg px-3 py-2 text-xs text-gray-600 bg-gray-50"

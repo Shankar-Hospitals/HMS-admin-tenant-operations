@@ -89,7 +89,7 @@ export default function TokenDisplayPage() {
   const recentWaiting = calledTokens.filter(t => t.status !== 'called' && t.status !== 'in_progress')
 
   return (
-    <div className="min-h-screen bg-gray-950 text-white flex flex-col">
+    <div className="min-h-screen on-dark bg-gray-950 text-white flex flex-col">
       {/* Header */}
       <div className="flex items-center justify-between px-8 py-5 border-b border-gray-800">
         <div className="flex items-center gap-3">

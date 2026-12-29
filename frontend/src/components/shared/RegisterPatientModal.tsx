@@ -10,6 +10,9 @@ import PrivacyNoticeConsent from '@/features/privacy/PrivacyNoticeConsent'
 import { EMPTY_CONSENT, type ConsentDraft } from '@/features/privacy/consentDraft'
 import { translationService } from '@/services/translationService'
 import { localDay } from '@/lib/localDay'
+import FormField from '@/components/shared/FormField'
+
+const LABEL = 'block text-xs font-medium text-gray-700 mb-1'
 
 // ── Helpers ───────────────────────────────────────────────────────────────────
 
@@ -56,16 +59,6 @@ const patientSchema = z.object({
 })
 
 type FormValues = z.infer<typeof patientSchema>
-
-function Field({ label, error, children }: { label: string; error?: string; children: React.ReactNode }) {
-  return (
-    <div>
-      <label className="block text-xs font-medium text-gray-700 mb-1">{label}</label>
-      {children}
-      {error && <p className="text-xs text-red-600 mt-0.5">{error}</p>}
-    </div>
-  )
-}
 
 function inputCls(hasError: boolean) {
   return `w-full border ${hasError ? 'border-red-400' : 'border-gray-300'} rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 ${hasError ? 'focus:ring-red-200' : 'focus:ring-primary/30'} focus:border-primary`
@@ -171,7 +164,7 @@ export function RegisterPatientModal({
       >
         <div className="p-6 border-b border-gray-100 flex items-center justify-between">
           <h2 className="font-semibold text-gray-900">Register New Patient</h2>
-          <button onClick={onClose} className="text-gray-400 hover:text-gray-700">
+          <button aria-label="Close" onClick={onClose} className="text-gray-400 hover:text-gray-700">
             <svg className="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
               <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M6 18L18 6M6 6l12 12" />
             </svg>
@@ -222,38 +215,38 @@ export function RegisterPatientModal({
           )}
 
           <div className="grid grid-cols-2 gap-4">
-            <Field label="First Name *" error={errors.first_name?.message}>
+            <FormField labelClassName={LABEL} label="First Name *" error={errors.first_name?.message}>
               <input {...register('first_name')} className={inputCls(!!errors.first_name)} placeholder="First name" />
-            </Field>
-            <Field label="Last Name *" error={errors.last_name?.message}>
+            </FormField>
+            <FormField labelClassName={LABEL} label="Last Name *" error={errors.last_name?.message}>
               <input {...register('last_name')} className={inputCls(!!errors.last_name)} placeholder="Last name" />
-            </Field>
+            </FormField>
           </div>
 
           <div className="grid grid-cols-2 gap-4">
-            <Field label="Phone *" error={errors.phone?.message}>
+            <FormField labelClassName={LABEL} label="Phone *" error={errors.phone?.message}>
               <input {...register('phone')} type="tel" className={inputCls(!!errors.phone)} placeholder="10-digit mobile" />
-            </Field>
-            <Field label="Gender *" error={errors.gender?.message}>
+            </FormField>
+            <FormField labelClassName={LABEL} label="Gender *" error={errors.gender?.message}>
               <select {...register('gender')} className={inputCls(!!errors.gender)}>
                 <option value="">Select gender</option>
                 <option value="male">Male</option>
                 <option value="female">Female</option>
                 <option value="other">Other</option>
               </select>
-            </Field>
+            </FormField>
           </div>
 
           <div className="grid grid-cols-3 gap-4">
-            <Field label="Date of Birth" error={errors.dob?.message}>
+            <FormField labelClassName={LABEL} label="Date of Birth" error={errors.dob?.message}>
               <input
                 {...register('dob')}
                 type="date"
                 max={todayStr}
                 className={inputCls(!!errors.dob)}
               />
-            </Field>
-            <Field label="Age">
+            </FormField>
+            <FormField labelClassName={LABEL} label="Age">
               <input
                 type="text"
                 readOnly
@@ -261,26 +254,26 @@ export function RegisterPatientModal({
                 placeholder="Auto-calculated"
                 className={inputCls(false) + ' bg-gray-50 cursor-default text-gray-500'}
               />
-            </Field>
+            </FormField>
             {secondLanguage && (
-              <Field label="Prescription language">
+              <FormField labelClassName={LABEL} label="Prescription language">
                 <select aria-label="Prescription language" {...register('preferred_language')} className={inputCls(false)}>
                   <option value="">English</option>
                   <option value={secondLanguage.code}>English + {secondLanguage.native_name} ({secondLanguage.name})</option>
                 </select>
-              </Field>
+              </FormField>
             )}
-            <Field label="Blood Group" error={errors.blood_group?.message}>
+            <FormField labelClassName={LABEL} label="Blood Group" error={errors.blood_group?.message}>
               <select {...register('blood_group')} className={inputCls(false)}>
                 <option value="">Unknown</option>
                 {['A+', 'A-', 'B+', 'B-', 'AB+', 'AB-', 'O+', 'O-'].map(bg => (
                   <option key={bg} value={bg}>{bg}</option>
                 ))}
               </select>
-            </Field>
+            </FormField>
           </div>
 
-          <Field label="Aadhaar Number (optional)" error={errors.aadhar_number?.message}>
+          <FormField labelClassName={LABEL} label="Aadhaar Number (optional)" error={errors.aadhar_number?.message}>
             <input
               {...register('aadhar_number')}
               className={inputCls(!!errors.aadhar_number)}
@@ -293,42 +286,42 @@ export function RegisterPatientModal({
                 setValue('aadhar_number', formatted, { shouldValidate: true })
               }}
             />
-          </Field>
+          </FormField>
 
-          <Field label="Previous UHID (optional)" error={errors.legacy_uhid?.message}>
+          <FormField labelClassName={LABEL} label="Previous UHID (optional)" error={errors.legacy_uhid?.message}>
             <input {...register('legacy_uhid')} className={inputCls(!!errors.legacy_uhid)} maxLength={30}
               placeholder="Number from the old system" />
-          </Field>
+          </FormField>
 
-          <Field label="Email" error={errors.email?.message}>
+          <FormField labelClassName={LABEL} label="Email" error={errors.email?.message}>
             <input {...register('email')} type="email" className={inputCls(!!errors.email)} placeholder="patient@email.com" />
-          </Field>
+          </FormField>
 
-          <Field label="Address" error={errors.address?.message}>
+          <FormField labelClassName={LABEL} label="Address" error={errors.address?.message}>
             <textarea {...register('address')} rows={2} className={inputCls(false) + ' resize-none'} placeholder="Full address" />
-          </Field>
+          </FormField>
 
           <div className="grid grid-cols-2 gap-4">
-            <Field label="Insurance Provider" error={errors.insurance_provider?.message}>
+            <FormField labelClassName={LABEL} label="Insurance Provider" error={errors.insurance_provider?.message}>
               <input {...register('insurance_provider')} className={inputCls(false)} placeholder="e.g. Star Health" />
-            </Field>
-            <Field label="Insurance ID" error={errors.insurance_id?.message}>
+            </FormField>
+            <FormField labelClassName={LABEL} label="Insurance ID" error={errors.insurance_id?.message}>
               <input {...register('insurance_id')} className={inputCls(false)} placeholder="Policy number" />
-            </Field>
+            </FormField>
           </div>
 
           <div className="pt-1">
             <p className="text-xs font-semibold text-gray-500 uppercase tracking-wide mb-2">Emergency Contact</p>
             <div className="grid grid-cols-3 gap-4">
-              <Field label="Name" error={errors.emergency_contact_name?.message}>
+              <FormField labelClassName={LABEL} label="Name" error={errors.emergency_contact_name?.message}>
                 <input {...register('emergency_contact_name')} className={inputCls(false)} placeholder="Contact name" />
-              </Field>
-              <Field label="Phone" error={errors.emergency_contact_phone?.message}>
+              </FormField>
+              <FormField labelClassName={LABEL} label="Phone" error={errors.emergency_contact_phone?.message}>
                 <input {...register('emergency_contact_phone')} type="tel" className={inputCls(false)} placeholder="10-digit mobile" />
-              </Field>
-              <Field label="Relation" error={errors.emergency_contact_relation?.message}>
+              </FormField>
+              <FormField labelClassName={LABEL} label="Relation" error={errors.emergency_contact_relation?.message}>
                 <input {...register('emergency_contact_relation')} className={inputCls(false)} placeholder="e.g. Spouse" />
-              </Field>
+              </FormField>
             </div>
           </div>
 

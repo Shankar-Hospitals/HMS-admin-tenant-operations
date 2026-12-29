@@ -45,10 +45,10 @@ export default function LoginPage() {
           <form onSubmit={handleSubmit(onSubmit)} className="space-y-5" noValidate>
             {/* Email or Username */}
             <div>
-              <label className="block text-sm font-medium text-gray-700 mb-1.5">
+              <label htmlFor="login-email-or-username" className="block text-sm font-medium text-gray-700 mb-1.5">
                 Email or Username
               </label>
-              <input
+              <input id="login-email-or-username"
                 {...register('login_id')}
                 type="text"
                 autoComplete="username"
@@ -62,11 +62,11 @@ export default function LoginPage() {
 
             {/* Password */}
             <div>
-              <label className="block text-sm font-medium text-gray-700 mb-1.5">
+              <label htmlFor="login-password" className="block text-sm font-medium text-gray-700 mb-1.5">
                 Password
               </label>
               <div className="relative">
-                <input
+                <input id="login-password"
                   {...register('password')}
                   type={passwordVisible ? 'text' : 'password'}
                   autoComplete="current-password"

@@ -336,7 +336,7 @@ export default function QueuePage() {
       {departments.length > 0 && (
         <div className="flex items-center gap-2">
           <span className="text-xs text-gray-500">Filter by department:</span>
-          <select
+          <select aria-label="Filter by department"
             value={filterDeptId}
             onChange={e => setFilterDeptId(e.target.value)}
             className="border border-gray-300 rounded-lg px-3 py-1.5 text-sm focus:outline-none focus:ring-2 focus:ring-primary/30"
@@ -572,7 +572,7 @@ export default function QueuePage() {
           <div className="bg-white rounded-2xl shadow-xl w-full max-w-md" onClick={e => e.stopPropagation()}>
             <div className="p-5 border-b border-gray-100 flex items-center justify-between">
               <h2 className="font-semibold text-gray-900">Issue Queue Token</h2>
-              <button onClick={closeIssue} className="text-gray-400 hover:text-gray-700">
+              <button aria-label="Close" onClick={closeIssue} className="text-gray-400 hover:text-gray-700">
                 <svg className="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                   <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M6 18L18 6M6 6l12 12" />
                 </svg>
@@ -580,8 +580,8 @@ export default function QueuePage() {
             </div>
             <div className="p-5 space-y-4">
               <div>
-                <label className="block text-xs font-medium text-gray-700 mb-1">Search Patient</label>
-                <input
+                <label htmlFor="queue-search-patient" className="block text-xs font-medium text-gray-700 mb-1">Search Patient</label>
+                <input id="queue-search-patient"
                   value={patientSearch}
                   onChange={e => setPatientSearch(e.target.value)}
                   placeholder="Name, phone or UHID…"
@@ -623,15 +623,15 @@ export default function QueuePage() {
                     <span className="font-medium">{selectedPatient.first_name} {selectedPatient.last_name}</span>
                     <span className="text-xs text-blue-600 ml-2">{selectedPatient.uhid}</span>
                   </span>
-                  <button onClick={() => setSelectedPatient(null)} className="text-blue-400 hover:text-blue-700 text-xs">✕</button>
+                  <button aria-label="Choose another patient" onClick={() => setSelectedPatient(null)} className="text-blue-400 hover:text-blue-700 text-xs">✕</button>
                 </div>
               )}
               {/* A-48: ask for consent again when the notice changed or was never answered */}
               {selectedPatient && <PatientConsentPanel patientId={selectedPatient.id} canEdit={!viewOnly} />}
 
               <div>
-                <label className="block text-xs font-medium text-gray-700 mb-1">Priority</label>
-                <select value={priority} onChange={e => setPriority(e.target.value)}
+                <label htmlFor="queue-priority" className="block text-xs font-medium text-gray-700 mb-1">Priority</label>
+                <select id="queue-priority" value={priority} onChange={e => setPriority(e.target.value)}
                   className="w-full border border-gray-300 rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-primary/30">
                   <option value="normal">Normal</option>
                   <option value="senior_citizen">Senior Citizen</option>
@@ -642,16 +642,16 @@ export default function QueuePage() {
                 </select>
               </div>
               <div>
-                <label className="block text-xs font-medium text-gray-700 mb-1">Priority reason</label>
-                <input value={priorityReason} onChange={e => setPriorityReason(e.target.value)}
+                <label htmlFor="queue-priority-reason" className="block text-xs font-medium text-gray-700 mb-1">Priority reason</label>
+                <input id="queue-priority-reason" value={priorityReason} onChange={e => setPriorityReason(e.target.value)}
                   placeholder="Reason for priority assignment"
                   className="w-full border border-gray-300 rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-primary/30" />
               </div>
 
               {departments.length > 0 && (
                 <div>
-                  <label className="block text-xs font-medium text-gray-700 mb-1">Department</label>
-                  <select value={selectedDeptId} onChange={e => { setSelectedDeptId(e.target.value); setSelectedDoctorId('') }}
+                  <label htmlFor="queue-department" className="block text-xs font-medium text-gray-700 mb-1">Department</label>
+                  <select id="queue-department" value={selectedDeptId} onChange={e => { setSelectedDeptId(e.target.value); setSelectedDoctorId('') }}
                     className="w-full border border-gray-300 rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-primary/30">
                     <option value="">— Select department —</option>
                     {departments.map(d => <option key={d.id} value={d.id}>{d.name}</option>)}
@@ -661,11 +661,11 @@ export default function QueuePage() {
 
               {selectedDeptId && (
                 <div>
-                  <label className="block text-xs font-medium text-gray-700 mb-1">Doctor</label>
+                  <label htmlFor="queue-doctor" className="block text-xs font-medium text-gray-700 mb-1">Doctor</label>
                   {deptDoctors.length === 0 ? (
                     <p className="text-xs text-amber-600 bg-amber-50 rounded-lg px-3 py-2">No doctors found for this department</p>
                   ) : (
-                    <select value={selectedDoctorId} onChange={e => setSelectedDoctorId(e.target.value)}
+                    <select id="queue-doctor" value={selectedDoctorId} onChange={e => setSelectedDoctorId(e.target.value)}
                       className="w-full border border-gray-300 rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-primary/30">
                       <option value="">— Select doctor —</option>
                       {deptDoctors.map((d: Doctor) => <option key={d.id} value={d.id}>{d.full_name}</option>)}
@@ -715,7 +715,7 @@ export default function QueuePage() {
             <div className="bg-white rounded-2xl shadow-xl w-full max-w-md">
               <div className="p-5 border-b border-gray-100 flex items-center justify-between">
                 <h2 className="font-semibold text-gray-900">Confirm Token Issuance</h2>
-                <button onClick={closeIssue} className="text-gray-400 hover:text-gray-700">
+                <button aria-label="Close" onClick={closeIssue} className="text-gray-400 hover:text-gray-700">
                   <svg className="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                     <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M6 18L18 6M6 6l12 12" />
                   </svg>
@@ -872,7 +872,7 @@ export default function QueuePage() {
           <div className="bg-white rounded-2xl shadow-xl w-full max-w-md" onClick={e => e.stopPropagation()}>
             <div className="p-5 border-b border-gray-100 flex items-center justify-between">
               <h2 className="font-semibold text-gray-900">Edit Token #{editToken.token_no}</h2>
-              <button onClick={() => setEditToken(null)} className="text-gray-400 hover:text-gray-700">
+              <button aria-label="Close" onClick={() => setEditToken(null)} className="text-gray-400 hover:text-gray-700">
                 <svg className="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                   <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M6 18L18 6M6 6l12 12" />
                 </svg>
@@ -880,8 +880,8 @@ export default function QueuePage() {
             </div>
             <div className="p-5 space-y-4">
               <div>
-                <label className="block text-xs font-medium text-gray-700 mb-1">Priority</label>
-                <select value={editPriority} onChange={e => setEditPriority(e.target.value)}
+                <label htmlFor="queue-priority-2" className="block text-xs font-medium text-gray-700 mb-1">Priority</label>
+                <select id="queue-priority-2" value={editPriority} onChange={e => setEditPriority(e.target.value)}
                   className="w-full border border-gray-300 rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-primary/30">
                   <option value="normal">Normal</option>
                   <option value="senior_citizen">Senior Citizen</option>
@@ -892,14 +892,14 @@ export default function QueuePage() {
                 </select>
               </div>
               <div>
-                <label className="block text-xs font-medium text-gray-700 mb-1">Priority reason</label>
-                <input value={editPriorityReason} onChange={e => setEditPriorityReason(e.target.value)}
+                <label htmlFor="queue-priority-reason-2" className="block text-xs font-medium text-gray-700 mb-1">Priority reason</label>
+                <input id="queue-priority-reason-2" value={editPriorityReason} onChange={e => setEditPriorityReason(e.target.value)}
                   placeholder="Reason for priority assignment"
                   className="w-full border border-gray-300 rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-primary/30" />
               </div>
               <div>
-                <label className="block text-xs font-medium text-gray-700 mb-1">Department</label>
-                <select value={editDeptId} onChange={e => { setEditDeptId(e.target.value); setEditDoctorId('') }}
+                <label htmlFor="queue-department-2" className="block text-xs font-medium text-gray-700 mb-1">Department</label>
+                <select id="queue-department-2" value={editDeptId} onChange={e => { setEditDeptId(e.target.value); setEditDoctorId('') }}
                   className="w-full border border-gray-300 rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-primary/30">
                   <option value="">— No change —</option>
                   {departments.map(d => <option key={d.id} value={d.id}>{d.name}</option>)}
@@ -907,11 +907,11 @@ export default function QueuePage() {
               </div>
               {editDeptId && (
                 <div>
-                  <label className="block text-xs font-medium text-gray-700 mb-1">Doctor</label>
+                  <label htmlFor="queue-doctor-2" className="block text-xs font-medium text-gray-700 mb-1">Doctor</label>
                   {editDeptDoctors.length === 0 ? (
                     <p className="text-xs text-amber-600 bg-amber-50 rounded-lg px-3 py-2">No doctors found for this department</p>
                   ) : (
-                    <select value={editDoctorId} onChange={e => setEditDoctorId(e.target.value)}
+                    <select id="queue-doctor-2" value={editDoctorId} onChange={e => setEditDoctorId(e.target.value)}
                       className="w-full border border-gray-300 rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-primary/30">
                       <option value="">{editDeptId === (editToken.department_id ?? '') ? '— No change —' : '— Select doctor —'}</option>
                       {editDeptDoctors.map((d: Doctor) => <option key={d.id} value={d.id}>{d.full_name}</option>)}
@@ -996,10 +996,10 @@ export default function QueuePage() {
                 </div>
                 <div className="p-5 space-y-4">
                   <div>
-                    <label className="block text-xs font-medium text-gray-700 mb-1">
+                    <label htmlFor="queue-notes" className="block text-xs font-medium text-gray-700 mb-1">
                       Notes <span className="text-red-500">*</span>
                     </label>
-                    <textarea
+                    <textarea id="queue-notes"
                       value={cancelNotes}
                       onChange={e => setCancelNotes(e.target.value)}
                       rows={3}

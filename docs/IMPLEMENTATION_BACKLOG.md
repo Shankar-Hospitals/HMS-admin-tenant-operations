@@ -1001,6 +1001,14 @@ it the table scrolls sideways with the action column fixed. Use it for every new
 figures. Appointments, consultation and prescription pages stack on a phone. `e2e/lists-on-small-screens.spec.ts` checks that
 every control is in reach at 390, 820, 1024 and 1366 px.
 
+### [x] HMS-R033 Contrast and missing labels
+No migration. The shades used for small text are set once, in `frontend/src/index.css` (`--text-*`), and pass 4.5:1 on
+white, on the page tint and on the pale badges. Every field and button has a name: `components/shared/FormField` ties a
+label, its field and its error together, and `src/controlNames.test.ts` reads every screen's source and fails when a
+name is missing. `e2e/accessibility.spec.ts` runs axe (WCAG A and AA) on the home page of each role and the main forms,
+and works the reception desk with the keyboard alone. The account menu opens by keyboard and touch, not only on hover. A
+hospital that picks a very light main colour can still get weak contrast.
+
 ### [ ] HMS-R069 One login, several roles
 Approved 29 Dec, after the planned Release 1 tasks. See the review backlog.
 

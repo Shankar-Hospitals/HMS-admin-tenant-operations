@@ -62,7 +62,7 @@ export default function PatientsPage() {
         <svg className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-gray-400" fill="none" stroke="currentColor" viewBox="0 0 24 24">
           <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M21 21l-6-6m2-5a7 7 0 11-14 0 7 7 0 0114 0z" />
         </svg>
-        <input
+        <input aria-label="Search patients"
           value={search}
           onChange={e => setSearch(e.target.value)}
           placeholder="Search by UHID, name or phone…"
@@ -98,7 +98,7 @@ export default function PatientsPage() {
                 </td>
               </tr>
             ) : patients.map(p => (
-              <tr key={p.id} className={`hover:bg-gray-50 transition-colors ${!p.is_active ? 'opacity-60' : ''}`}>
+              <tr key={p.id} className={`hover:bg-gray-50 transition-colors ${!p.is_active ? 'bg-gray-50' : ''}`}>
                 <td className="px-4 py-3 font-mono text-xs text-blue-600">{p.uhid}</td>
                 <td className="px-4 py-3 font-medium text-gray-900">{p.first_name} {p.last_name}</td>
                 <td className="px-4 py-3 text-gray-600">{p.phone}</td>
@@ -132,7 +132,7 @@ export default function PatientsPage() {
                 <h2 className="font-semibold text-gray-900">{selected.first_name} {selected.last_name}</h2>
                 <span className="font-mono text-xs text-blue-600">{selected.uhid}</span>
               </div>
-              <button onClick={() => setSelected(null)} className="text-gray-400 hover:text-gray-700">
+              <button aria-label="Close" onClick={() => setSelected(null)} className="text-gray-400 hover:text-gray-700">
                 <svg className="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                   <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M6 18L18 6M6 6l12 12" />
                 </svg>

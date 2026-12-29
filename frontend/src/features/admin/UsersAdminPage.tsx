@@ -14,6 +14,7 @@ import SignInDetails from '@/components/shared/SignInDetails'
 import { SEND_VIA, type SendVia } from '@/lib/signInMessage'
 import { nurseDeptService } from '@/services/nurseDeptService'
 import ListTable from '@/components/shared/ListTable'
+import FormField from '@/components/shared/FormField'
 
 // ── Zod schemas ───────────────────────────────────────────────────────────────
 
@@ -89,28 +90,12 @@ const Modal = ({
     <div className="bg-white rounded-xl shadow-xl w-full max-w-lg mx-4">
       <div className="flex items-center justify-between px-6 py-4 border-b border-gray-200">
         <h2 className="text-base font-semibold text-gray-900">{title}</h2>
-        <button onClick={onClose} className="text-gray-400 hover:text-gray-600 text-lg leading-none">
+        <button aria-label="Close" onClick={onClose} className="text-gray-400 hover:text-gray-600 text-lg leading-none">
           ×
         </button>
       </div>
       <div className="px-6 py-5">{children}</div>
     </div>
-  </div>
-)
-
-const FormField = ({
-  label,
-  error,
-  children,
-}: {
-  label: string
-  error?: string
-  children: React.ReactNode
-}) => (
-  <div className="space-y-1">
-    <label className="block text-sm font-medium text-gray-700">{label}</label>
-    {children}
-    {error && <p className="text-xs text-red-500">{error}</p>}
   </div>
 )
 
@@ -402,7 +387,7 @@ export default function UsersAdminPage() {
                       </td>
                       <td className="px-4 py-3">
                         {unassigned.length > 0 ? (
-                          <select
+                          <select aria-label={`Add a department for ${nurse.full_name}`}
                             value=""
                             onChange={e => {
                               if (e.target.value) assignMut.mutate({ userId: nurse.id, deptId: e.target.value })
@@ -460,7 +445,7 @@ export default function UsersAdminPage() {
                   <span className="inline-flex items-center px-3 rounded-l-lg border border-r-0 border-gray-300 bg-gray-50 text-gray-500 text-sm select-none">
                     +91
                   </span>
-                  <input
+                  <input aria-label="Phone, 10 digits"
                     {...createForm.register('phone')}
                     type="tel"
                     maxLength={10}

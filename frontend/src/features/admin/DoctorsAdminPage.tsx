@@ -14,6 +14,7 @@ import { departmentService, doctorService } from '@/services/clinicalService'
 import SignInDetails from '@/components/shared/SignInDetails'
 import { SEND_VIA, type SendVia } from '@/lib/signInMessage'
 import ListTable from '@/components/shared/ListTable'
+import FormField from '@/components/shared/FormField'
 
 // ── Zod schemas ───────────────────────────────────────────────────────────────
 
@@ -95,26 +96,10 @@ const Modal = ({
     <div className="bg-white rounded-xl shadow-xl w-full max-w-lg mx-4">
       <div className="flex items-center justify-between px-6 py-4 border-b border-gray-200">
         <h2 className="text-base font-semibold text-gray-900">{title}</h2>
-        <button onClick={onClose} className="text-gray-400 hover:text-gray-600 text-lg leading-none">×</button>
+        <button aria-label="Close" onClick={onClose} className="text-gray-400 hover:text-gray-600 text-lg leading-none">×</button>
       </div>
       <div className="px-6 py-5">{children}</div>
     </div>
-  </div>
-)
-
-const FormField = ({
-  label,
-  error,
-  children,
-}: {
-  label: string
-  error?: string
-  children: React.ReactNode
-}) => (
-  <div className="space-y-1">
-    <label className="block text-sm font-medium text-gray-700">{label}</label>
-    {children}
-    {error && <p className="text-xs text-red-500">{error}</p>}
   </div>
 )
 
@@ -136,8 +121,8 @@ function DoctorResetModal({ doctor, onClose }: { doctor: Doctor; onClose: () => 
       ) : (
         <div className="space-y-4">
           <p className="text-sm text-gray-700"><strong>{doctor.full_name}</strong> · {doctor.username ?? 'No username'} · {doctor.phone ? `******${doctor.phone.slice(-4)}` : 'No phone'}</p>
-          <textarea value={reason} onChange={e => setReason(e.target.value)} maxLength={500} rows={3} placeholder="Reason for reset (required)" className={inputCls} />
-          <select value={sendVia} onChange={e => setSendVia(e.target.value as typeof sendVia)} className={inputCls}><option value="none">Display once only</option><option value="sms">SMS</option><option value="whatsapp">WhatsApp</option></select>
+          <textarea aria-label="Reason for reset" value={reason} onChange={e => setReason(e.target.value)} maxLength={500} rows={3} placeholder="Reason for reset (required)" className={inputCls} />
+          <select aria-label="How to send the new password" value={sendVia} onChange={e => setSendVia(e.target.value as typeof sendVia)} className={inputCls}><option value="none">Display once only</option><option value="sms">SMS</option><option value="whatsapp">WhatsApp</option></select>
           {reset.isError && <p className="text-xs text-red-600">Reset failed.</p>}
           <p className="text-xs text-amber-700 bg-amber-50 rounded px-3 py-2">Existing doctor sessions will be terminated. The doctor must change the password at next login.</p>
           <div className="flex gap-3"><button type="button" onClick={onClose} className="flex-1 border rounded-lg py-2 text-sm">Cancel</button><button type="button" disabled={reason.trim().length < 5 || reset.isPending} onClick={() => reset.mutate()} className="flex-1 bg-red-600 text-white rounded-lg py-2 text-sm disabled:opacity-50">{reset.isPending ? 'Resetting…' : 'Confirm Reset'}</button></div>
@@ -544,7 +529,7 @@ function DoctorsTab({ departments }: { departments: Department[] }) {
                     <span className="inline-flex items-center px-3 rounded-l-lg border border-r-0 border-gray-300 bg-gray-50 text-gray-500 text-sm select-none">
                       +91
                     </span>
-                    <input
+                    <input aria-label="Phone, 10 digits"
                       {...createForm.register('phone')}
                       type="tel"
                       maxLength={10}

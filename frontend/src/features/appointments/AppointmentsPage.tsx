@@ -155,7 +155,7 @@ function CheckInConfirmModal({
       <div className="bg-white rounded-2xl shadow-xl w-full max-w-md mx-4">
         <div className="p-5 border-b border-gray-100 flex items-center justify-between">
           <h2 className="font-semibold text-gray-900">Confirm Check-In</h2>
-          <button onClick={onClose} className="text-gray-400 hover:text-gray-700 text-xl leading-none">×</button>
+          <button aria-label="Close" onClick={onClose} className="text-gray-400 hover:text-gray-700 text-xl leading-none">×</button>
         </div>
 
         <div className="p-5 space-y-4">
@@ -275,7 +275,7 @@ function RescheduleModal({ appt, onClose }: { appt: Appointment; onClose: () => 
       <div className="bg-white rounded-xl shadow-xl w-full max-w-md mx-4">
         <div className="flex items-center justify-between px-6 py-4 border-b border-gray-200">
           <h2 className="text-base font-semibold text-gray-900">Reschedule Appointment</h2>
-          <button onClick={onClose} className="text-gray-400 hover:text-gray-600 text-lg leading-none">×</button>
+          <button aria-label="Close" onClick={onClose} className="text-gray-400 hover:text-gray-600 text-lg leading-none">×</button>
         </div>
         <div className="px-6 py-5 space-y-4">
           <div className="bg-gray-50 rounded-lg px-4 py-3 text-xs space-y-1">
@@ -287,8 +287,8 @@ function RescheduleModal({ appt, onClose }: { appt: Appointment; onClose: () => 
           </div>
 
           <div className="space-y-1">
-            <label className="block text-sm font-medium text-gray-700">New Date</label>
-            <input
+            <label htmlFor="appointments-new-date" className="block text-sm font-medium text-gray-700">New Date</label>
+            <input id="appointments-new-date"
               type="date"
               value={newDate}
               onChange={e => { setNewDate(e.target.value); setNewSlot('') }}
@@ -298,7 +298,7 @@ function RescheduleModal({ appt, onClose }: { appt: Appointment; onClose: () => 
 
           {newDate && (
             <div className="space-y-2">
-              <label className="block text-sm font-medium text-gray-700">New Slot</label>
+              <p className="block text-sm font-medium text-gray-700">New Slot</p>
               {slots.length === 0 ? (
                 <p className="text-xs text-gray-400">No slots available for this date</p>
               ) : (
@@ -327,8 +327,8 @@ function RescheduleModal({ appt, onClose }: { appt: Appointment; onClose: () => 
           )}
 
           <div className="space-y-1">
-            <label className="block text-sm font-medium text-gray-700">Notes (optional)</label>
-            <textarea
+            <label htmlFor="appointments-notes-optional" className="block text-sm font-medium text-gray-700">Notes (optional)</label>
+            <textarea id="appointments-notes-optional"
               value={notes}
               onChange={e => setNotes(e.target.value)}
               rows={2}
@@ -519,7 +519,7 @@ function BookModal({
       <div className="bg-white rounded-xl shadow-xl w-full max-w-lg mx-4 max-h-[90vh] overflow-y-auto">
         <div className="flex items-center justify-between px-6 py-4 border-b border-gray-200">
           <h2 className="text-base font-semibold text-gray-900">Book Appointment</h2>
-          <button onClick={onClose} className="text-gray-400 hover:text-gray-600 text-lg leading-none">×</button>
+          <button aria-label="Close" onClick={onClose} className="text-gray-400 hover:text-gray-600 text-lg leading-none">×</button>
         </div>
         <form
           onSubmit={handleSubmit(data => {
@@ -530,8 +530,8 @@ function BookModal({
         >
           {/* Patient search */}
           <div className="space-y-1 relative">
-            <label className="block text-sm font-medium text-gray-700">Patient</label>
-            <input
+            <label htmlFor="appointments-patient" className="block text-sm font-medium text-gray-700">Patient</label>
+            <input id="appointments-patient"
               value={patientSearch}
               onChange={e => { setPatientSearch(e.target.value); searchPatients(e.target.value) }}
               className={inputCls}
@@ -572,8 +572,8 @@ function BookModal({
           {/* Department filter */}
           {departments.length > 0 && (
             <div className="space-y-1">
-              <label className="block text-sm font-medium text-gray-700">Filter by Department</label>
-              <select
+              <label htmlFor="appointments-filter-by-department" className="block text-sm font-medium text-gray-700">Filter by Department</label>
+              <select id="appointments-filter-by-department"
                 value={filterDeptId}
                 onChange={e => { setFilterDeptId(e.target.value); setValue('doctor_id', ''); setValue('slot_time', '') }}
                 className={inputCls}
@@ -588,8 +588,8 @@ function BookModal({
 
           {/* Doctor */}
           <div className="space-y-1">
-            <label className="block text-sm font-medium text-gray-700">Doctor</label>
-            <select
+            <label htmlFor="appointments-doctor" className="block text-sm font-medium text-gray-700">Doctor</label>
+            <select id="appointments-doctor"
               {...register('doctor_id')}
               onChange={e => { register('doctor_id').onChange(e); setValue('slot_time', '') }}
               className={inputCls}
@@ -609,8 +609,8 @@ function BookModal({
 
           {/* Type */}
           <div className="space-y-1">
-            <label className="block text-sm font-medium text-gray-700">Type</label>
-            <select {...register('type')} className={inputCls}>
+            <label htmlFor="appointments-type" className="block text-sm font-medium text-gray-700">Type</label>
+            <select id="appointments-type" {...register('type')} className={inputCls}>
               <option value="phone">Phone Call</option>
               <option value="online">Online (Website)</option>
               <option value="walkin">Walk-in</option>
@@ -619,13 +619,13 @@ function BookModal({
 
           {/* Date & Time Picker */}
           <div className="space-y-2">
-            <label className="block text-sm font-medium text-gray-700">Appointment Date &amp; Time</label>
+            <label htmlFor="appointments-appointment-date-amp-time" className="block text-sm font-medium text-gray-700">Appointment Date &amp; Time</label>
 
             {/* ── Date row ── */}
             <div className="flex items-center gap-2">
               {/* Left arrow — only shown when selected date is NOT today */}
               {!isSelectedToday && (
-                <button
+                <button aria-label="Previous day"
                   type="button"
                   onClick={() => setCalSelectedDate(d => subDays(d, 1))}
                   className="p-2 rounded-lg border border-gray-200 hover:bg-gray-100 text-gray-500 flex-shrink-0"
@@ -642,7 +642,7 @@ function BookModal({
                   <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2}
                     d="M8 7V3m8 4V3m-9 8h10M5 21h14a2 2 0 002-2V7a2 2 0 00-2-2H5a2 2 0 00-2 2v12a2 2 0 002 2z" />
                 </svg>
-                <input
+                <input id="appointments-appointment-date-amp-time"
                   type="date"
                   value={selStr}
                   min={todayStr}
@@ -654,7 +654,7 @@ function BookModal({
               </div>
 
               {/* Right arrow — always shown */}
-              <button
+              <button aria-label="Next day"
                 type="button"
                 onClick={() => setCalSelectedDate(d => addDays(d, 1))}
                 className="p-2 rounded-lg border border-gray-200 hover:bg-gray-100 text-gray-500 flex-shrink-0"
@@ -669,8 +669,8 @@ function BookModal({
             <div className="flex items-end gap-2">
               {/* Hour */}
               <div className="flex-1 space-y-1">
-                <label className="block text-[10px] font-medium text-gray-500 uppercase tracking-wide">Hour</label>
-                <select
+                <label htmlFor="appointments-hour" className="block text-[10px] font-medium text-gray-500 uppercase tracking-wide">Hour</label>
+                <select id="appointments-hour"
                   value={pickHour}
                   onChange={e => setPickHour(e.target.value)}
                   className={inputCls}
@@ -687,8 +687,8 @@ function BookModal({
 
               {/* Minute */}
               <div className="flex-1 space-y-1">
-                <label className="block text-[10px] font-medium text-gray-500 uppercase tracking-wide">Min</label>
-                <select
+                <label htmlFor="appointments-min" className="block text-[10px] font-medium text-gray-500 uppercase tracking-wide">Min</label>
+                <select id="appointments-min"
                   value={pickMin}
                   onChange={e => setPickMin(e.target.value)}
                   className={inputCls}
@@ -704,7 +704,7 @@ function BookModal({
 
               {/* AM / PM toggle */}
               <div className="space-y-1">
-                <label className="block text-[10px] font-medium text-gray-500 uppercase tracking-wide">Period</label>
+                <p className="block text-[10px] font-medium text-gray-500 uppercase tracking-wide">Period</p>
                 <div className="flex rounded-lg border border-gray-200 overflow-hidden">
                   {(['AM', 'PM'] as const).map(p => {
                     const dis = isAmPmDisabled(p)
@@ -740,7 +740,7 @@ function BookModal({
           </div>
 
           <div className="space-y-2">
-            <label className="block text-sm font-medium text-gray-700">Generated consultation slots</label>
+            <p className="block text-sm font-medium text-gray-700">Generated consultation slots</p>
             {!watchedDoctorId ? (
               <p className="text-xs text-gray-500">Select a doctor to load availability.</p>
             ) : availableSlots.length === 0 ? (
@@ -758,8 +758,8 @@ function BookModal({
 
           {/* Notes */}
           <div className="space-y-1">
-            <label className="block text-sm font-medium text-gray-700">Notes (optional)</label>
-            <textarea {...register('notes')} rows={2} className={inputCls} placeholder="Reason for visit…" />
+            <label htmlFor="appointments-notes-optional-2" className="block text-sm font-medium text-gray-700">Notes (optional)</label>
+            <textarea id="appointments-notes-optional-2" {...register('notes')} rows={2} className={inputCls} placeholder="Reason for visit…" />
           </div>
 
           {bookMut.isError && (
@@ -938,13 +938,13 @@ export default function AppointmentsPage() {
 
       {/* Date navigator */}
       <div className="flex flex-wrap items-center gap-2 sm:gap-4 mb-5">
-        <button onClick={prevDay} className="p-1.5 rounded hover:bg-gray-100 text-gray-500">
+        <button aria-label="Previous day" onClick={prevDay} className="p-1.5 rounded hover:bg-gray-100 text-gray-500">
           <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
             <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M15 19l-7-7 7-7" />
           </svg>
         </button>
         <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
-          <input
+          <input aria-label="Date"
             type="date"
             value={selectedDate}
             onChange={e => setSelectedDate(e.target.value)}
@@ -954,7 +954,7 @@ export default function AppointmentsPage() {
             {format(new Date(selectedDate), 'EEEE, dd MMMM yyyy')}
           </span>
         </div>
-        <button onClick={nextDay} className="p-1.5 rounded hover:bg-gray-100 text-gray-500">
+        <button aria-label="Next day" onClick={nextDay} className="p-1.5 rounded hover:bg-gray-100 text-gray-500">
           <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
             <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M9 5l7 7-7 7" />
           </svg>
@@ -986,7 +986,7 @@ export default function AppointmentsPage() {
         <div className="flex-1 min-w-0">
           {/* Doctor filter */}
           <div className="mb-3">
-            <select
+            <select aria-label="Doctor"
               value={filterDoctorId}
               onChange={e => setFilterDoctorId(e.target.value)}
               className="px-3 py-2 border border-gray-200 rounded-lg text-sm text-gray-700 focus:outline-none focus:ring-2 focus:ring-primary/30 w-full sm:w-64"

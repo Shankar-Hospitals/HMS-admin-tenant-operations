@@ -221,7 +221,7 @@ export default function NurseRosterAdminPage() {
           <button type="button" onClick={() => shiftDate(-1)} aria-label="Previous" className="p-2 rounded-lg hover:bg-gray-100">
             <ChevronLeft className="h-4 w-4" aria-hidden="true" />
           </button>
-          <input
+          <input aria-label="Date"
             type="date"
             value={anchorDate}
             onChange={e => setAnchorDate(e.target.value)}
@@ -235,7 +235,7 @@ export default function NurseRosterAdminPage() {
 
         <div className="relative">
           <Search className="h-4 w-4 text-gray-400 absolute left-2.5 top-2.5" aria-hidden="true" />
-          <input
+          <input aria-label="Search nurse"
             type="text"
             placeholder="Search nurse…"
             value={filterNurse}
@@ -243,11 +243,11 @@ export default function NurseRosterAdminPage() {
             className="pl-8 pr-3 py-2 border border-gray-300 rounded-lg text-sm"
           />
         </div>
-        <select value={filterDepartment} onChange={e => setFilterDepartment(e.target.value)} className="border border-gray-300 rounded-lg px-3 py-2 text-sm">
+        <select aria-label="Department" value={filterDepartment} onChange={e => setFilterDepartment(e.target.value)} className="border border-gray-300 rounded-lg px-3 py-2 text-sm">
           <option value="">All departments</option>
           {(departments.data ?? []).map((d: any) => <option key={d.id} value={d.id}>{d.name}</option>)}
         </select>
-        <select value={filterShift} onChange={e => setFilterShift(e.target.value)} className="border border-gray-300 rounded-lg px-3 py-2 text-sm">
+        <select aria-label="Shift" value={filterShift} onChange={e => setFilterShift(e.target.value)} className="border border-gray-300 rounded-lg px-3 py-2 text-sm">
           <option value="">All shifts</option>
           {SHIFTS.map(s => <option key={s} value={s}>{SHIFT_LABELS[s]}</option>)}
         </select>

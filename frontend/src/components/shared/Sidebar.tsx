@@ -36,7 +36,7 @@ function NavLeafRow({ item, isExpanded, pathname, indent, onSelect }: NavLeafRow
   const Icon = item.icon
   const layout = isExpanded ? `${indent ? 'pl-8' : 'px-3'} pr-3` : 'justify-center px-0'
   const border = isExpanded ? (active ? 'border-l-2 border-primary' : 'border-l-2 border-transparent') : ''
-  const state = active ? 'bg-primary/10 text-primary font-medium' : 'text-gray-600 hover:bg-primary-tint hover:text-gray-900'
+  const state = active ? 'bg-primary/10 text-primary-strong font-medium' : 'text-gray-600 hover:bg-primary-tint hover:text-gray-900'
 
   return (
     <Link

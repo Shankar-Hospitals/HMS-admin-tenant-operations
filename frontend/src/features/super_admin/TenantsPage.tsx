@@ -245,7 +245,7 @@ function EditTenantModal({
         <div className="bg-white rounded-2xl shadow-2xl w-full max-w-sm">
           <div className="flex items-center justify-between px-6 py-4 border-b border-gray-200">
             <h2 className="text-lg font-semibold text-gray-900">Edit Hospital</h2>
-            <button onClick={onClose} className="p-1.5 rounded-lg hover:bg-gray-100">
+            <button aria-label="Close" onClick={onClose} className="p-1.5 rounded-lg hover:bg-gray-100">
               <svg className="w-5 h-5 text-gray-500" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                 <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M6 18L18 6M6 6l12 12" />
               </svg>
@@ -254,8 +254,8 @@ function EditTenantModal({
 
           <div className="px-6 py-5 space-y-4">
             <div>
-              <label className="block text-sm font-medium text-gray-700 mb-1">Hospital Name</label>
-              <input
+              <label htmlFor="tenants-hospital-name" className="block text-sm font-medium text-gray-700 mb-1">Hospital Name</label>
+              <input id="tenants-hospital-name"
                 type="text"
                 value={hospitalName}
                 onChange={(e) => setHospitalName(e.target.value)}
@@ -264,8 +264,8 @@ function EditTenantModal({
             </div>
 
             <div>
-              <label className="block text-sm font-medium text-gray-700 mb-1">Contact Email</label>
-              <input
+              <label htmlFor="tenants-contact-email" className="block text-sm font-medium text-gray-700 mb-1">Contact Email</label>
+              <input id="tenants-contact-email"
                 type="email"
                 value={contactEmail}
                 onChange={(e) => setContactEmail(e.target.value)}
@@ -274,8 +274,8 @@ function EditTenantModal({
             </div>
 
             <div>
-              <label className="block text-sm font-medium text-gray-700 mb-1">Phone Number <span className="text-gray-400 font-normal">(optional)</span></label>
-              <input
+              <label htmlFor="tenants-phone-number-optional" className="block text-sm font-medium text-gray-700 mb-1">Phone Number <span className="text-gray-400 font-normal">(optional)</span></label>
+              <input id="tenants-phone-number-optional"
                 type="tel"
                 value={contactPhone}
                 onChange={(e) => setContactPhone(e.target.value)}
@@ -287,7 +287,7 @@ function EditTenantModal({
             <div className="border-t border-gray-100 pt-4 space-y-4">
               <h3 className="text-sm font-semibold text-gray-800">Hospital Branding</h3>
               <div>
-                <label className="block text-sm font-medium text-gray-700 mb-1">Logo image</label>
+                <p className="block text-sm font-medium text-gray-700 mb-1">Logo image</p>
                 <div className="flex items-center gap-3">
                   {logoUrl && (
                     <img src={logoUrl} alt="Hospital logo preview" className="h-10 w-10 flex-shrink-0 rounded-full border border-gray-200 object-cover" />
@@ -306,8 +306,8 @@ function EditTenantModal({
                 <p className="mt-1 text-xs text-gray-400">Brand colors below are picked from the uploaded logo automatically — adjust if needed.</p>
               </div>
               <div>
-                <label className="block text-sm font-medium text-gray-700 mb-1">Logo URL <span className="text-gray-400 font-normal">(optional — used only if no image is uploaded)</span></label>
-                <input type="url" value={logoUrl} onChange={e => setLogoUrl(e.target.value)} placeholder="https://cdn.example.com/logo.png" className="w-full border border-gray-300 rounded-lg px-3 py-2 text-sm" />
+                <label htmlFor="tenants-logo-url-optional-used" className="block text-sm font-medium text-gray-700 mb-1">Logo URL <span className="text-gray-400 font-normal">(optional — used only if no image is uploaded)</span></label>
+                <input id="tenants-logo-url-optional-used" type="url" value={logoUrl} onChange={e => setLogoUrl(e.target.value)} placeholder="https://cdn.example.com/logo.png" className="w-full border border-gray-300 rounded-lg px-3 py-2 text-sm" />
               </div>
               <div className="grid grid-cols-2 gap-3">
                 <label className="text-sm font-medium text-gray-700">Primary color<input type="color" value={primaryColor} onChange={e => setPrimaryColor(e.target.value)} className="mt-1 block h-10 w-full cursor-pointer rounded border border-gray-300 p-1" /></label>
@@ -316,7 +316,7 @@ function EditTenantModal({
             </div>
 
             <div>
-              <label className="block text-sm font-medium text-gray-700 mb-2">Status</label>
+              <p className="block text-sm font-medium text-gray-700 mb-2">Status</p>
               <div className="flex gap-3">
                 <button
                   onClick={() => setIsActive(true)}
@@ -410,7 +410,7 @@ function CreateTenantModal({
             <h2 className="text-lg font-semibold text-gray-900">
               {createdTenant ? 'Tenant Created' : 'Add New Hospital'}
             </h2>
-            <button onClick={onClose} className="p-1.5 rounded-lg hover:bg-gray-100">
+            <button aria-label="Close" onClick={onClose} className="p-1.5 rounded-lg hover:bg-gray-100">
               <svg className="w-5 h-5 text-gray-500" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                 <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M6 18L18 6M6 6l12 12" />
               </svg>
@@ -461,8 +461,8 @@ function CreateTenantModal({
             /* ── Form state ── */
             <div className="px-6 py-5 space-y-4">
               <div>
-                <label className="block text-sm font-medium text-gray-700 mb-1">Hospital Name</label>
-                <input
+                <label htmlFor="tenants-hospital-name-2" className="block text-sm font-medium text-gray-700 mb-1">Hospital Name</label>
+                <input id="tenants-hospital-name-2"
                   type="text"
                   value={hospitalName}
                   onChange={(e) => handleNameChange(e.target.value)}
@@ -472,8 +472,8 @@ function CreateTenantModal({
               </div>
 
               <div>
-                <label className="block text-sm font-medium text-gray-700 mb-1">Schema Name</label>
-                <input
+                <label htmlFor="tenants-schema-name" className="block text-sm font-medium text-gray-700 mb-1">Schema Name</label>
+                <input id="tenants-schema-name"
                   type="text"
                   value={schemaName}
                   onChange={(e) => { setSchemaTouched(true); setSchemaName(e.target.value) }}
@@ -488,8 +488,8 @@ function CreateTenantModal({
               </div>
 
               <div>
-                <label className="block text-sm font-medium text-gray-700 mb-1">Contact Email</label>
-                <input
+                <label htmlFor="tenants-contact-email-2" className="block text-sm font-medium text-gray-700 mb-1">Contact Email</label>
+                <input id="tenants-contact-email-2"
                   type="email"
                   value={contactEmail}
                   onChange={(e) => setContactEmail(e.target.value)}
@@ -499,8 +499,8 @@ function CreateTenantModal({
               </div>
 
               <div>
-                <label className="block text-sm font-medium text-gray-700 mb-1">Phone Number <span className="text-gray-400 font-normal">(optional)</span></label>
-                <input
+                <label htmlFor="tenants-phone-number-optional-2" className="block text-sm font-medium text-gray-700 mb-1">Phone Number <span className="text-gray-400 font-normal">(optional)</span></label>
+                <input id="tenants-phone-number-optional-2"
                   type="tel"
                   value={contactPhone}
                   onChange={(e) => setContactPhone(e.target.value)}
@@ -510,8 +510,8 @@ function CreateTenantModal({
               </div>
 
               <div>
-                <label className="block text-sm font-medium text-gray-700 mb-1">Subscription Plan</label>
-                <select
+                <label htmlFor="tenants-subscription-plan" className="block text-sm font-medium text-gray-700 mb-1">Subscription Plan</label>
+                <select id="tenants-subscription-plan"
                   value={plan}
                   onChange={(e) => setPlan(e.target.value)}
                   className="w-full border border-gray-300 rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-primary/30 focus:border-primary"
@@ -631,7 +631,7 @@ function TenantDetailPanel({
           <h2 className="text-lg font-semibold text-gray-900">
             {isLoading ? 'Loading…' : tenant?.hospital_name}
           </h2>
-          <button onClick={onClose} className="p-1.5 rounded-lg hover:bg-gray-100 transition-colors">
+          <button aria-label="Close" onClick={onClose} className="p-1.5 rounded-lg hover:bg-gray-100 transition-colors">
             <svg className="w-5 h-5 text-gray-500" fill="none" stroke="currentColor" viewBox="0 0 24 24">
               <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M6 18L18 6M6 6l12 12" />
             </svg>
@@ -683,7 +683,7 @@ function TenantDetailPanel({
               ) : showReset ? (
                 <div className="bg-white border border-amber-200 rounded-lg p-3 space-y-3">
                   <p className="text-xs text-gray-700">Existing sessions will be terminated and the tenant administrator must change the password at next login.</p>
-                  <textarea
+                  <textarea aria-label="Reason for reset"
                     value={resetReason}
                     onChange={(e) => setResetReason(e.target.value)}
                     maxLength={500}
@@ -720,8 +720,8 @@ function TenantDetailPanel({
 
             {/* Plan selector */}
             <div>
-              <label className="block text-sm font-medium text-gray-700 mb-1.5">Subscription Plan</label>
-              <select
+              <label htmlFor="tenants-subscription-plan-2" className="block text-sm font-medium text-gray-700 mb-1.5">Subscription Plan</label>
+              <select id="tenants-subscription-plan-2"
                 value={tenant.plan}
                 disabled={changePlan.isPending}
                 onChange={(e) => changePlan.mutate(e.target.value)}
@@ -749,7 +749,7 @@ function TenantDetailPanel({
                       className="flex items-center justify-between py-2 px-3 rounded-lg bg-gray-50 hover:bg-gray-100 transition-colors"
                     >
                       <span className="text-sm text-gray-800">{label}</span>
-                      <button
+                      <button aria-label={label}
                         disabled={pending || changePlan.isPending}
                         onClick={() => toggleFeature.mutate({ feature: key, enabled: !enabled })}
                         className={`relative inline-flex h-5 w-9 flex-shrink-0 cursor-pointer rounded-full border-2 border-transparent transition-colors duration-200 focus:outline-none disabled:opacity-50

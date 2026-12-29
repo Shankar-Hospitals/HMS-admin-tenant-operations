@@ -230,6 +230,29 @@ def _tables():
     return [table for table in Base.metadata.sorted_tables if table.schema is None]
 
 
+def _desk_users():
+    return [
+        User(
+            id=LAB_TECH_USER_ID, tenant_id=TENANT_A_ID, tenant_name=SCHEMA_A,
+            email=LAB_TECH_EMAIL, username=LAB_TECH_USERNAME,
+            hashed_password=hash_password(LAB_TECH_PASSWORD), full_name="E2E Lab Technician",
+            role="lab_technician", is_active=True, must_change_password=False,
+        ),
+        User(
+            id=BILLING_USER_ID, tenant_id=TENANT_A_ID, tenant_name=SCHEMA_A,
+            email=BILLING_EMAIL, username=BILLING_USERNAME,
+            hashed_password=hash_password(BILLING_PASSWORD), full_name="E2E Billing Officer",
+            role="billing_officer", is_active=True, must_change_password=False,
+        ),
+        User(
+            id=SUPER_ADMIN_USER_ID, tenant_id=None, tenant_name=None,
+            email=SUPER_ADMIN_EMAIL, username=SUPER_ADMIN_USERNAME,
+            hashed_password=hash_password(SUPER_ADMIN_PASSWORD), full_name="E2E Super Admin",
+            role="super_admin", is_active=True, must_change_password=False,
+        ),
+    ]
+
+
 async def seed():
     from app.core.config import settings
     _assert_destructive_reset_allowed(settings.DATABASE_URL, "seed")
@@ -266,6 +289,8 @@ async def seed():
         })
         # Made by seed_p33_scenario only when missing: left behind, they would belong to no hospital and could not sign in.
         await conn.execute(delete(User).where(User.id.in_([STORE_MANAGER_USER_ID, RECOUNTER_USER_ID])))
+        desk = _desk_users()
+        await conn.execute(delete(User).where(User.id.in_([u.id for u in desk]) | User.username.in_([u.username for u in desk])))
         await conn.execute(text('DELETE FROM public.tenants WHERE id IN (:id_a, :id_b) OR schema_name IN (:schema_a, :schema_b)'), {
             "id_a": TENANT_A_ID,
             "id_b": TENANT_B_ID,
@@ -284,7 +309,7 @@ async def seed():
         retail_checker = User(id=RETAIL_CHECKER_USER_ID, tenant_id=TENANT_A_ID, tenant_name=SCHEMA_A, email=RETAIL_CHECKER_EMAIL, username=RETAIL_CHECKER_USERNAME, hashed_password=hash_password(RETAIL_CHECKER_PASSWORD), full_name="E2E Retail Checker", role="pharmacist", is_active=True, must_change_password=False)
         nurse_a = User(id=NURSE_USER_ID, tenant_id=TENANT_A_ID, tenant_name=SCHEMA_A, email=NURSE_EMAIL, username=NURSE_USERNAME, hashed_password=hash_password(NURSE_PASSWORD), full_name="E2E Nurse A", role="nurse", is_active=True, must_change_password=False)
         user_b = User(id=HOSPITAL_B_DOCTOR_USER_ID, tenant_id=TENANT_B_ID, tenant_name=SCHEMA_B, email=HOSPITAL_B_DOCTOR_EMAIL, username=HOSPITAL_B_DOCTOR_USERNAME, hashed_password=hash_password(HOSPITAL_B_DOCTOR_PASSWORD), full_name="E2E Doctor B", role="doctor", is_active=True, must_change_password=False)
-        session.add_all([tenant_a, tenant_b, user_a, receptionist_a, admin_a, pharmacist_a, retail_checker, nurse_a, user_b])
+        session.add_all([tenant_a, tenant_b, user_a, receptionist_a, admin_a, pharmacist_a, retail_checker, nurse_a, user_b, *_desk_users()])
         await session.commit()
         session.add_all([
             TenantFeature(id=uuid.uuid4(), tenant_id=TENANT_A_ID, feature="billing", enabled=True),
@@ -628,26 +653,7 @@ async def seed_ra5_scenario():
                 | (User.username.in_([LAB_TECH_USERNAME, BILLING_USERNAME, SUPER_ADMIN_USERNAME]))
             )
         )
-        session.add_all([
-            User(
-                id=LAB_TECH_USER_ID, tenant_id=TENANT_A_ID, tenant_name=SCHEMA_A,
-                email=LAB_TECH_EMAIL, username=LAB_TECH_USERNAME,
-                hashed_password=hash_password(LAB_TECH_PASSWORD), full_name="E2E Lab Technician",
-                role="lab_technician", is_active=True, must_change_password=False,
-            ),
-            User(
-                id=BILLING_USER_ID, tenant_id=TENANT_A_ID, tenant_name=SCHEMA_A,
-                email=BILLING_EMAIL, username=BILLING_USERNAME,
-                hashed_password=hash_password(BILLING_PASSWORD), full_name="E2E Billing Officer",
-                role="billing_officer", is_active=True, must_change_password=False,
-            ),
-            User(
-                id=SUPER_ADMIN_USER_ID, tenant_id=None, tenant_name=None,
-                email=SUPER_ADMIN_EMAIL, username=SUPER_ADMIN_USERNAME,
-                hashed_password=hash_password(SUPER_ADMIN_PASSWORD), full_name="E2E Super Admin",
-                role="super_admin", is_active=True, must_change_password=False,
-            ),
-        ])
+        session.add_all(_desk_users())
         existing_features = set((await session.execute(
             select(TenantFeature.feature).where(TenantFeature.tenant_id == TENANT_A_ID)
         )).scalars().all())

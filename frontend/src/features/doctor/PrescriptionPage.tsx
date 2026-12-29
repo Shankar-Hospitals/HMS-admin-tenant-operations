@@ -139,7 +139,7 @@ function MedicineSelector({ index, value, departmentId, setValue }: { index: num
     enabled: query.trim().length >= 2,
     staleTime: 30_000,
   })
-  return <div className="relative"><input value={query} onChange={e => { setQuery(e.target.value); setValue(`medicines.${index}.medicine_product_id`, ''); setValue(`medicines.${index}.name`, e.target.value) }} placeholder="Search formulary generic, brand or composition" className="w-full border border-gray-300 rounded-lg px-3 py-2 text-sm" />{data.length > 0 && <div className="absolute z-10 left-0 right-0 mt-1 bg-white border border-gray-200 rounded-lg shadow-lg max-h-48 overflow-auto">{data.map((item: FormularyMedicineSearchResult) => <button type="button" key={item.medicine_product_id} className="block w-full text-left px-3 py-2 hover:bg-blue-50 text-sm" onClick={() => { setQuery(`${item.generic_name}${item.brand_name ? ` (${item.brand_name})` : ''} ${item.strength ?? ''} ${item.dosage_form_name}`); setValue(`medicines.${index}.name`, item.brand_name || item.generic_name); setValue(`medicines.${index}.medicine_product_id`, item.medicine_product_id); setValue(`medicines.${index}.medicine_master_id`, ''); setValue(`medicines.${index}.strength`, item.strength ?? ''); setValue(`medicines.${index}.dosage_form`, item.dosage_form_name); setValue(`medicines.${index}.is_free_text`, false); setValue(`medicines.${index}.free_text_reason`, '') }}><strong>{item.generic_name}</strong>{item.brand_name ? ` · ${item.brand_name}` : ''} · {item.strength || 'unspecified'} · {item.dosage_form_name}</button>)}</div>}</div>
+  return <div className="relative"><input aria-label={`Drug name, medicine ${index + 1}`} value={query} onChange={e => { setQuery(e.target.value); setValue(`medicines.${index}.medicine_product_id`, ''); setValue(`medicines.${index}.name`, e.target.value) }} placeholder="Search formulary generic, brand or composition" className="w-full border border-gray-300 rounded-lg px-3 py-2 text-sm" />{data.length > 0 && <div className="absolute z-10 left-0 right-0 mt-1 bg-white border border-gray-200 rounded-lg shadow-lg max-h-48 overflow-auto">{data.map((item: FormularyMedicineSearchResult) => <button type="button" key={item.medicine_product_id} className="block w-full text-left px-3 py-2 hover:bg-blue-50 text-sm" onClick={() => { setQuery(`${item.generic_name}${item.brand_name ? ` (${item.brand_name})` : ''} ${item.strength ?? ''} ${item.dosage_form_name}`); setValue(`medicines.${index}.name`, item.brand_name || item.generic_name); setValue(`medicines.${index}.medicine_product_id`, item.medicine_product_id); setValue(`medicines.${index}.medicine_master_id`, ''); setValue(`medicines.${index}.strength`, item.strength ?? ''); setValue(`medicines.${index}.dosage_form`, item.dosage_form_name); setValue(`medicines.${index}.is_free_text`, false); setValue(`medicines.${index}.free_text_reason`, '') }}><strong>{item.generic_name}</strong>{item.brand_name ? ` · ${item.brand_name}` : ''} · {item.strength || 'unspecified'} · {item.dosage_form_name}</button>)}</div>}</div>
 }
 
 const labTestSchema = z.object({
@@ -160,7 +160,7 @@ function LabTestSelector({ index, value, excludeTestIds, setValue }: { index: nu
   const results = data.filter(item => !excludeTestIds.includes(item.id))
   return (
     <div className="relative">
-      <input
+      <input aria-label={`Lab test ${index + 1}`}
         value={query}
         onChange={e => { setQuery(e.target.value); setValue(`lab_tests.${index}.test_id`, ''); setValue(`lab_tests.${index}.test_name`, e.target.value) }}
         placeholder="Search lab test by code, name, or category"
@@ -716,7 +716,7 @@ export default function PrescriptionPage() {
 
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                   <div className="sm:col-span-2">
-                    <label className="block text-xs font-medium text-gray-600 mb-1">Drug Name *</label>
+                    <p className="block text-xs font-medium text-gray-600 mb-1">Drug Name *</p>
                     <Controller control={control} name={`medicines.${i}.name`} render={({ field }) => <MedicineSelector index={i} value={field.value} departmentId={visit?.department_id} setValue={(name, value) => setValue(name as never, value as never)} />} />
                     <input type="hidden" {...register(`medicines.${i}.medicine_master_id`)} />
                     <input type="hidden" {...register(`medicines.${i}.medicine_product_id`)} />
@@ -731,19 +731,19 @@ export default function PrescriptionPage() {
                     </label>
                     {watch(`medicines.${i}.is_free_text`) && (
                       <>
-                        <input {...register(`medicines.${i}.free_text_reason`)} placeholder="Reason required for free-text medicine" className={rx_input(!!errors.medicines?.[i]?.free_text_reason)} />
+                        <input aria-label={`Reason for free text, medicine ${i + 1}`} {...register(`medicines.${i}.free_text_reason`)} placeholder="Reason required for free-text medicine" className={rx_input(!!errors.medicines?.[i]?.free_text_reason)} />
                         {errors.medicines?.[i]?.free_text_reason && <p className="text-xs text-red-600 mt-0.5">{errors.medicines[i]?.free_text_reason?.message}</p>}
                       </>
                     )}
                   </div>
 
                   <div>
-                    <label className="block text-xs font-medium text-gray-600 mb-1">Dose *</label>
-                    <input {...register(`medicines.${i}.dose`)} placeholder="e.g. 500mg" className={rx_input(!!errors.medicines?.[i]?.dose)} />
+                    <label htmlFor={`prescription-dose-${i}`} className="block text-xs font-medium text-gray-600 mb-1">Dose *</label>
+                    <input id={`prescription-dose-${i}`} {...register(`medicines.${i}.dose`)} placeholder="e.g. 500mg" className={rx_input(!!errors.medicines?.[i]?.dose)} />
                   </div>
 
                   <div className="sm:col-span-2">
-                    <label className="block text-xs font-medium text-gray-600 mb-1">Frequency *</label>
+                    <p className="block text-xs font-medium text-gray-600 mb-1">Frequency *</p>
                     <Controller
                       control={control}
                       name={`medicines.${i}.frequency`}
@@ -754,7 +754,7 @@ export default function PrescriptionPage() {
                   </div>
 
                   <div className="sm:col-span-2">
-                    <label className="block text-xs font-medium text-gray-600 mb-1">Food Instruction</label>
+                    <p className="block text-xs font-medium text-gray-600 mb-1">Food Instruction</p>
                     <div className="flex flex-wrap gap-3">
                       {FOOD_INSTRUCTIONS.map(opt => (
                         <label key={opt} className="flex items-center gap-1.5 cursor-pointer">
@@ -771,29 +771,29 @@ export default function PrescriptionPage() {
                   </div>
 
                   <div>
-                    <label className="block text-xs font-medium text-gray-600 mb-1">Duration *</label>
-                    <select {...register(`medicines.${i}.duration`)} className={rx_input(false)}>
+                    <label htmlFor={`prescription-duration-${i}`} className="block text-xs font-medium text-gray-600 mb-1">Duration *</label>
+                    <select id={`prescription-duration-${i}`} {...register(`medicines.${i}.duration`)} className={rx_input(false)}>
                       {DURATIONS.map(d => <option key={d} value={d}>{d}</option>)}
                     </select>
                   </div>
 
                   <div>
-                    <label className="block text-xs font-medium text-gray-600 mb-1">Quantity</label>
-                    <input {...register(`medicines.${i}.quantity`)} placeholder="e.g. 10" className={rx_input(!!errors.medicines?.[i]?.quantity)} />
-                    <input {...register(`medicines.${i}.quantity_override_reason`)} placeholder="Reason if overriding calculated quantity" className={`${rx_input(!!errors.medicines?.[i]?.quantity_override_reason)} mt-2`} />
+                    <label htmlFor={`prescription-quantity-${i}`} className="block text-xs font-medium text-gray-600 mb-1">Quantity</label>
+                    <input id={`prescription-quantity-${i}`} {...register(`medicines.${i}.quantity`)} placeholder="e.g. 10" className={rx_input(!!errors.medicines?.[i]?.quantity)} />
+                    <input aria-label={`Reason for changing the quantity, medicine ${i + 1}`} {...register(`medicines.${i}.quantity_override_reason`)} placeholder="Reason if overriding calculated quantity" className={`${rx_input(!!errors.medicines?.[i]?.quantity_override_reason)} mt-2`} />
                     {errors.medicines?.[i]?.quantity_override_reason && <p className="text-xs text-red-600 mt-0.5">{errors.medicines[i]?.quantity_override_reason?.message}</p>}
                   </div>
 
                   <div>
-                    <label className="block text-xs font-medium text-gray-600 mb-1">Route</label>
-                    <select {...register(`medicines.${i}.route`)} className={rx_input(false)}>
+                    <label htmlFor={`prescription-route-${i}`} className="block text-xs font-medium text-gray-600 mb-1">Route</label>
+                    <select id={`prescription-route-${i}`} {...register(`medicines.${i}.route`)} className={rx_input(false)}>
                       {ROUTES.map(r => <option key={r} value={r} className="capitalize">{r}</option>)}
                     </select>
                   </div>
 
                   <div className="sm:col-span-2">
-                    <label className="block text-xs font-medium text-gray-600 mb-1">Notes</label>
-                    <input {...register(`medicines.${i}.notes`)} placeholder="e.g. Take after food" className={rx_input(false)} />
+                    <label htmlFor={`prescription-notes-${i}`} className="block text-xs font-medium text-gray-600 mb-1">Notes</label>
+                    <input id={`prescription-notes-${i}`} {...register(`medicines.${i}.notes`)} placeholder="e.g. Take after food" className={rx_input(false)} />
                   </div>
                 </div>
               </div>
@@ -836,13 +836,13 @@ export default function PrescriptionPage() {
                       )}
                     </div>
                     <div className="flex-1">
-                      <input
+                      <input aria-label={`Instructions, lab test ${i + 1}`}
                         {...register(`lab_tests.${i}.notes`)}
                         placeholder="Instructions / notes (optional)"
                         className={rx_input(false)}
                       />
                     </div>
-                    <button type="button" onClick={() => removeLab(i)} className="text-gray-400 hover:text-red-500 shrink-0">
+                    <button aria-label={`Remove lab test ${i + 1}`} type="button" onClick={() => removeLab(i)} className="text-gray-400 hover:text-red-500 shrink-0">
                       <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                         <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M6 18L18 6M6 6l12 12" />
                       </svg>
@@ -856,8 +856,8 @@ export default function PrescriptionPage() {
 
         {/* Instructions */}
         <div className="bg-white rounded-xl border border-gray-200 p-5">
-          <label className="block text-sm font-semibold text-gray-700 mb-2">General Instructions</label>
-          <textarea
+          <label htmlFor="prescription-general-instructions" className="block text-sm font-semibold text-gray-700 mb-2">General Instructions</label>
+          <textarea id="prescription-general-instructions"
             {...register('instructions')}
             rows={3}
             placeholder="Diet, rest, follow-up instructions for the patient…"
@@ -988,7 +988,7 @@ function FrequencyField({
         </div>
       ) : (
         <div className="space-y-1">
-          <select value={value} onChange={e => onChange(e.target.value)} className={rx_input(false)}>
+          <select aria-label="Frequency" value={value} onChange={e => onChange(e.target.value)} className={rx_input(false)}>
             {PRESET_FREQUENCIES.map(f => (
               <option key={f.value} value={f.value}>{f.label}</option>
             ))}

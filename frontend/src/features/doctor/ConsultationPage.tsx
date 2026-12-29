@@ -40,6 +40,7 @@ import { usePatientScreenSetting } from '@/features/patient-screen/usePatientScr
 import PriorityBadge from '@/components/shared/PriorityBadge'
 import ListState from '@/components/shared/ListState'
 import ListTable from '@/components/shared/ListTable'
+import FormField from '@/components/shared/FormField'
 
 const NO_VISITS: Visit[] = []
 const COMPLETED_STATUSES = 'CONSULTATION_COMPLETED,CLOSED'
@@ -142,7 +143,7 @@ function DiagnosisSelector({ list = 'diagnoses', index, value, setValue }: { lis
   })
   return (
     <div className="flex-1 relative">
-      <input
+      <input aria-label={`${list === 'diagnoses' ? 'Final' : 'Provisional'} diagnosis ${index + 1}`}
         value={query}
         onChange={e => { setQuery(e.target.value); setValue(`${list}.${index}.description`, e.target.value); setValue(`${list}.${index}.code`, ''); setValue(`${list}.${index}.master_id`, ''); setValue(`${list}.${index}.free_text`, freeText) }}
         placeholder={freeText ? 'Free-text diagnosis' : 'Search ICD-10 code or description'}
@@ -541,7 +542,7 @@ export default function ConsultationPage() {
           <h2 className="text-sm font-semibold text-gray-700">
             Patients for Consultation
             {visits.length > 0 && (
-              <span className="ml-1.5 text-xs bg-primary/10 text-primary px-1.5 py-0.5 rounded-full font-medium">
+              <span className="ml-1.5 text-xs bg-primary/10 text-primary-strong px-1.5 py-0.5 rounded-full font-medium">
                 {visits.length}
               </span>
             )}
@@ -789,23 +790,23 @@ export default function ConsultationPage() {
               {saveError && <p className="text-sm text-red-700 bg-red-50 border border-red-200 rounded-lg px-3 py-2">{consultationErrorMessage(saveError)}</p>}
               <TemplateBar kinds={['consultation', 'diagnosis']} label="Templates & favourites" onInsert={insertTemplate}
                 saveKind="consultation" saveLabel="Save as my template" buildContent={currentConsultation} />
-              <SoapField label="Chief Complaint *" error={errors.chief_complaint?.message}>
+              <FormField label="Chief Complaint *" error={errors.chief_complaint?.message}>
                 <textarea {...register('chief_complaint')} rows={2}
                   className={txtCls(!!errors.chief_complaint)}
                   placeholder="What brings the patient in today?" />
-              </SoapField>
+              </FormField>
 
-              <SoapField label="History of Present Illness">
+              <FormField label="History of Present Illness">
                 <textarea {...register('history')} rows={3}
                   className={txtCls(false)}
                   placeholder="Onset, duration, progression, associated symptoms…" />
-              </SoapField>
+              </FormField>
 
-              <SoapField label="Examination Findings">
+              <FormField label="Examination Findings">
                 <textarea {...register('examination')} rows={3}
                   className={txtCls(false)}
                   placeholder="Physical examination observations…" />
-              </SoapField>
+              </FormField>
 
               {/* A-47: provisional (working) and final ICD-10 diagnoses */}
               {([
@@ -814,7 +815,7 @@ export default function ConsultationPage() {
               ] as const).map(({ list, label, fields, append, remove }) => (
                 <div key={list}>
                   <div className="flex items-center justify-between mb-2">
-                    <label className="text-sm font-medium text-gray-700">{label}</label>
+                    <p className="text-sm font-medium text-gray-700">{label}</p>
                     <button type="button" onClick={() => append({ code: '', description: '' })}
                       aria-label={list === 'diagnoses' ? 'Add diagnosis' : 'Add provisional diagnosis'}
                       className="text-xs text-primary hover:underline font-medium">
@@ -840,31 +841,31 @@ export default function ConsultationPage() {
                 </div>
               ))}
               {[...diagFields.map((_, i) => watch(`diagnoses.${i}.free_text`)), ...provisionalFields.map((_, i) => watch(`provisional_diagnoses.${i}.free_text`))].some(Boolean) && (
-                <textarea {...register('free_text_diagnosis_reason')} rows={2} placeholder="Reason for using free-text diagnosis (required)" className="w-full border border-amber-300 rounded-lg px-3 py-2 text-sm bg-amber-50" />
+                <textarea aria-label="Reason for using free-text diagnosis" {...register('free_text_diagnosis_reason')} rows={2} placeholder="Reason for using free-text diagnosis (required)" className="w-full border border-amber-300 rounded-lg px-3 py-2 text-sm bg-amber-50" />
               )}
 
-              <SoapField label="Advice">
+              <FormField label="Advice">
                 <textarea {...register('advice')} rows={2}
                   className={txtCls(false)}
                   placeholder="Diet, rest, warning signs: printed on the prescription" />
-              </SoapField>
+              </FormField>
 
-              <SoapField label="Clinical Notes / Instructions">
+              <FormField label="Clinical Notes / Instructions">
                 <textarea {...register('notes')} rows={2}
                   className={txtCls(false)}
                   placeholder="Additional notes for the patient file…" />
-              </SoapField>
+              </FormField>
 
-              <SoapField label="Follow-up Date">
+              <FormField label="Follow-up Date">
                 <div className="flex flex-wrap items-center gap-3">
-                  <input {...register('follow_up_date')} type="date"
+                  <input aria-label="Follow-up date" {...register('follow_up_date')} type="date"
                     className="border border-gray-300 rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-primary/30 w-48" />
                   {selectedVisit && (
                     <BookFollowUpButton visitId={selectedVisit.id} disabled={!watch('follow_up_date')} />
                   )}
                 </div>
                 <p className="mt-1 text-xs text-gray-500">Save the consultation first; the follow-up is booked on the saved date.</p>
-              </SoapField>
+              </FormField>
 
               {amending ? (
                 <div className="space-y-2 pt-2 border-t border-gray-100">
@@ -1116,16 +1117,6 @@ function VitalChip({ label, value, unit }: { label: string; value: string; unit:
     <div className="text-center">
       <p className="text-xs text-gray-500 mb-0.5">{label}</p>
       <p className="font-semibold text-gray-900">{value} <span className="text-xs text-gray-400 font-normal">{unit}</span></p>
-    </div>
-  )
-}
-
-function SoapField({ label, error, children }: { label: string; error?: string; children: React.ReactNode }) {
-  return (
-    <div>
-      <label className="block text-sm font-medium text-gray-700 mb-1.5">{label}</label>
-      {children}
-      {error && <p className="text-xs text-red-600 mt-0.5">{error}</p>}
     </div>
   )
 }

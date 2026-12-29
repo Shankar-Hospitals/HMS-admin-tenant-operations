@@ -238,7 +238,7 @@ export default function GoodsReceiptPage() {
                 ))}
               </select>
               <div className="grid grid-cols-2 gap-2">
-                <input
+                <input aria-label="Received quantity"
                   value={receivedQuantity}
                   onChange={(event) => setReceivedQuantity(event.target.value)}
                   type="number"
@@ -247,7 +247,7 @@ export default function GoodsReceiptPage() {
                   placeholder="Received qty"
                   className="border border-gray-300 rounded-lg px-3 py-2"
                 />
-                <input
+                <input aria-label="Free quantity"
                   value={freeQuantity}
                   onChange={(event) => setFreeQuantity(event.target.value)}
                   type="number"
@@ -257,7 +257,7 @@ export default function GoodsReceiptPage() {
                   className="border border-gray-300 rounded-lg px-3 py-2"
                 />
               </div>
-              <input
+              <input aria-label="Batch number"
                 value={batchNumber}
                 onChange={(event) => setBatchNumber(event.target.value)}
                 placeholder="Batch number"

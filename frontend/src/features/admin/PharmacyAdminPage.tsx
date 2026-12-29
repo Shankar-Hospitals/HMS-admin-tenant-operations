@@ -135,7 +135,7 @@ export default function PharmacyAdminPage() {
       <div className="grid grid-cols-1 xl:grid-cols-[minmax(0,1fr)_360px] gap-5 items-start">
         <section className="bg-white border border-gray-200 rounded-xl overflow-hidden">
           <div className="p-4 border-b border-gray-200 flex gap-3">
-            <input value={query} onChange={event => setQuery(event.target.value)} placeholder="Search records" className="flex-1 border border-gray-300 rounded-lg px-3 py-2 text-sm" />
+            <input aria-label="Search records" value={query} onChange={event => setQuery(event.target.value)} placeholder="Search records" className="flex-1 border border-gray-300 rounded-lg px-3 py-2 text-sm" />
             <button type="button" onClick={() => { setForm({}); setEditingId(null) }} className="px-3 py-2 rounded-lg bg-primary text-white text-sm">New</button>
           </div>
           {isLoading && <p className="p-5 text-sm text-gray-500">Loading records…</p>}

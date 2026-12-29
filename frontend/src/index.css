@@ -24,6 +24,27 @@
     --destructive-foreground: 210 40% 98%;
     --ring: 221.2 83.2% 53.3%;
     --radius: 0.5rem;
+
+    /* HMS-R033: text shades (tailwind.config.ts, textColor). Each passes 4.5:1 on white, tint and pale badges. */
+    --text-faint: 95 102 116;
+    --text-quiet: 86 93 107;
+    --text-red: 197 29 29;
+    --text-amber: 163 74 8;
+    --text-yellow: 143 91 6;
+    --text-orange: 181 58 12;
+    --text-green: 21 115 57;
+    --text-blue: 31 91 216;
+  }
+  /* Wall display and payment screen: the same class names on a black page. */
+  .on-dark {
+    --text-faint: 156 163 175;
+    --text-quiet: 156 163 175;
+    --text-red: 248 113 113;
+    --text-amber: 251 191 36;
+    --text-yellow: 250 204 21;
+    --text-orange: 251 146 60;
+    --text-green: 74 222 128;
+    --text-blue: 96 165 250;
   }
 }
 

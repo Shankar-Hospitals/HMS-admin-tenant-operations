@@ -22,6 +22,9 @@ import ClinicalAlertBanner from '@/components/shared/ClinicalAlertBanner'
 import { ProcedureNurseQueue } from '@/features/procedures/ProcedurePanels'
 import PriorityBadge from '@/components/shared/PriorityBadge'
 import ListState from '@/components/shared/ListState'
+import FormField from '@/components/shared/FormField'
+
+const LABEL = 'block text-xs font-medium text-gray-600 mb-1'
 
 // The empty option comes first: Number('') is 0, so the number option would turn a blank pain score into 0.
 const vital = (min: number, max: number, whole = false) =>
@@ -306,7 +309,7 @@ export default function NurseVitalsPage() {
         </div>
         <div className="flex items-center gap-3">
           {myDepts.length > 1 && (
-            <select
+            <select aria-label="Department"
               value={activeDeptId ?? ''}
               onChange={e => { setActiveDeptId(e.target.value || undefined); setSelectedVisit(null) }}
               className="border border-gray-300 rounded-lg px-3 py-1.5 text-sm focus:outline-none focus:ring-2 focus:ring-primary/30"
@@ -396,40 +399,40 @@ export default function NurseVitalsPage() {
                         </div>
                       )}
                       <div className="grid grid-cols-2 gap-3">
-                        <VitalField label="Systolic BP (mmHg) *" error={errors.bp_systolic?.message}>
+                        <FormField labelClassName={LABEL} label="Systolic BP (mmHg) *" error={errors.bp_systolic?.message}>
                           <input {...register('bp_systolic')} type="number" placeholder="120" className={inputCls(!!errors.bp_systolic)} disabled={isCompletedAlready} />
-                        </VitalField>
-                        <VitalField label="Diastolic BP (mmHg) *" error={errors.bp_diastolic?.message}>
+                        </FormField>
+                        <FormField labelClassName={LABEL} label="Diastolic BP (mmHg) *" error={errors.bp_diastolic?.message}>
                           <input {...register('bp_diastolic')} type="number" placeholder="80" className={inputCls(!!errors.bp_diastolic)} disabled={isCompletedAlready} />
-                        </VitalField>
+                        </FormField>
                       </div>
                       <div className="grid grid-cols-2 gap-3">
-                        <VitalField label="Temperature (°F) *" error={errors.temperature?.message}>
+                        <FormField labelClassName={LABEL} label="Temperature (°F) *" error={errors.temperature?.message}>
                           <input {...register('temperature')} type="number" step="0.1" placeholder="98.6" className={inputCls(!!errors.temperature)} disabled={isCompletedAlready} />
-                        </VitalField>
-                        <VitalField label="SpO₂ (%) *" error={errors.spo2?.message}>
+                        </FormField>
+                        <FormField labelClassName={LABEL} label="SpO₂ (%) *" error={errors.spo2?.message}>
                           <input {...register('spo2')} type="number" placeholder="98" className={inputCls(!!errors.spo2)} disabled={isCompletedAlready} />
-                        </VitalField>
+                        </FormField>
                       </div>
                       <div className="grid grid-cols-2 gap-3">
-                        <VitalField label="Pulse (bpm) *" error={errors.pulse?.message}>
+                        <FormField labelClassName={LABEL} label="Pulse (bpm) *" error={errors.pulse?.message}>
                           <input {...register('pulse')} type="number" placeholder="72" className={inputCls(!!errors.pulse)} disabled={isCompletedAlready} />
-                        </VitalField>
-                        <VitalField label="Respiratory Rate (breaths/min) *" error={errors.respiratory_rate?.message}>
+                        </FormField>
+                        <FormField labelClassName={LABEL} label="Respiratory Rate (breaths/min) *" error={errors.respiratory_rate?.message}>
                           <input {...register('respiratory_rate')} type="number" placeholder="18" className={inputCls(!!errors.respiratory_rate)} disabled={isCompletedAlready} />
-                        </VitalField>
+                        </FormField>
                       </div>
                       <div className="grid grid-cols-2 gap-3">
-                        <VitalField label="Weight (kg) *" error={errors.weight?.message}>
+                        <FormField labelClassName={LABEL} label="Weight (kg) *" error={errors.weight?.message}>
                           <input {...register('weight')} type="number" step="0.1" placeholder="70" className={inputCls(!!errors.weight)} disabled={isCompletedAlready} />
-                        </VitalField>
-                        <VitalField label="Height (cm) *" error={errors.height?.message}>
+                        </FormField>
+                        <FormField labelClassName={LABEL} label="Height (cm) *" error={errors.height?.message}>
                           <input {...register('height')} type="number" step="0.1" placeholder="170" className={inputCls(!!errors.height)} disabled={isCompletedAlready} />
-                        </VitalField>
+                        </FormField>
                       </div>
                       <div className="grid grid-cols-2 gap-3">
                         <div>
-                          <label className="block text-xs font-medium text-gray-600 mb-1">BMI (auto-calculated)</label>
+                          <p className="block text-xs font-medium text-gray-600 mb-1">BMI (auto-calculated)</p>
                           {liveBmi !== null ? (
                             <div className={`flex items-center gap-2 px-3 py-2 rounded-lg border text-sm font-semibold ${bmiCategory(liveBmi).cls}`}>
                               <span className="text-base">{liveBmi}</span>
@@ -442,30 +445,30 @@ export default function NurseVitalsPage() {
                           )}
                           <p className="text-[11px] text-gray-400 mt-1">Server calculates the authoritative BMI on save.</p>
                         </div>
-                        <VitalField label="Blood Glucose (mg/dL) *" error={errors.blood_glucose?.message}>
+                        <FormField labelClassName={LABEL} label="Blood Glucose (mg/dL) *" error={errors.blood_glucose?.message}>
                           <input {...register('blood_glucose')} type="number" step="0.1" placeholder="96" className={inputCls(!!errors.blood_glucose)} disabled={isCompletedAlready} />
-                        </VitalField>
+                        </FormField>
                       </div>
-                      <VitalField label="Pain Score (0-10) *" error={errors.pain_score?.message}>
+                      <FormField labelClassName={LABEL} label="Pain Score (0-10) *" error={errors.pain_score?.message}>
                         <input {...register('pain_score')} type="number" min={0} max={10} placeholder="2" className={inputCls(!!errors.pain_score)} disabled={isCompletedAlready} />
-                      </VitalField>
-                      <VitalField label="Chief Complaint *" error={errors.chief_complaint?.message}>
+                      </FormField>
+                      <FormField labelClassName={LABEL} label="Chief Complaint *" error={errors.chief_complaint?.message}>
                         <textarea {...register('chief_complaint')} rows={2} placeholder="e.g. Fever and cough for 2 days"
                           className={inputCls(!!errors.chief_complaint)} disabled={isCompletedAlready} />
-                      </VitalField>
+                      </FormField>
                       <div>
                         <label className="flex items-center gap-2 text-xs font-medium text-gray-600 mb-1">
                           <input type="checkbox" {...register('known_no_allergies')} disabled={isCompletedAlready} className="rounded" />
                           Known No Allergies (KNA) *
                         </label>
-                          <VitalField label="Allergies *" error={errors.allergies?.message}>
+                          <FormField labelClassName={LABEL} label="Allergies *" error={errors.allergies?.message}>
                           <input {...register('allergies')} type="text" placeholder="e.g. Penicillin"
                             disabled={isCompletedAlready || !!watchKna}
                             className={inputCls(!!errors.allergies)} />
-                        </VitalField>
+                        </FormField>
                       </div>
                       <div className="grid grid-cols-2 gap-3">
-                        <VitalField label="General Condition *" error={errors.general_condition?.message}>
+                        <FormField labelClassName={LABEL} label="General Condition *" error={errors.general_condition?.message}>
                           <select {...register('general_condition')} className={inputCls(!!errors.general_condition)} disabled={isCompletedAlready}>
                             <option value="">Select…</option>
                             <option value="Stable">Stable</option>
@@ -473,8 +476,8 @@ export default function NurseVitalsPage() {
                             <option value="Distressed">Distressed</option>
                             <option value="Critical">Critical</option>
                           </select>
-                        </VitalField>
-                        <VitalField label="Level of Consciousness *" error={errors.level_of_consciousness?.message}>
+                        </FormField>
+                        <FormField labelClassName={LABEL} label="Level of Consciousness *" error={errors.level_of_consciousness?.message}>
                           <select {...register('level_of_consciousness')} className={inputCls(!!errors.level_of_consciousness)} disabled={isCompletedAlready}>
                             <option value="">Select…</option>
                             <option value="Alert">Alert</option>
@@ -482,12 +485,12 @@ export default function NurseVitalsPage() {
                             <option value="Pain">Responds to Pain</option>
                             <option value="Unresponsive">Unresponsive</option>
                           </select>
-                        </VitalField>
+                        </FormField>
                       </div>
-                      <VitalField label="Nurse Notes *" error={errors.nurse_notes?.message}>
+                      <FormField labelClassName={LABEL} label="Nurse Notes *" error={errors.nurse_notes?.message}>
                         <textarea {...register('nurse_notes')} rows={2} placeholder="Additional observations…"
                           className={inputCls(!!errors.nurse_notes)} disabled={isCompletedAlready} />
-                      </VitalField>
+                      </FormField>
                       <div className="flex gap-3 pt-1">
                         <button type="button" onClick={() => openPatient(null)}
                           className="flex-1 border border-gray-300 text-gray-700 py-2 rounded-lg text-sm font-medium hover:bg-white">
@@ -561,16 +564,6 @@ export default function NurseVitalsPage() {
         </div>
       </div>
 
-    </div>
-  )
-}
-
-function VitalField({ label, error, children }: { label: string; error?: string; children: React.ReactNode }) {
-  return (
-    <div>
-      <label className="block text-xs font-medium text-gray-600 mb-1">{label}</label>
-      {children}
-      {error && <p className="text-xs text-red-600 mt-0.5">{error}</p>}
     </div>
   )
 }

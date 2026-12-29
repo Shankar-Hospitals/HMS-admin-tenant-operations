@@ -89,19 +89,23 @@ export default function AppLayout() {
             className="relative"
             onMouseEnter={openUserMenu}
             onMouseLeave={closeUserMenu}
+            onBlur={e => { if (!e.currentTarget.contains(e.relatedTarget)) setUserMenuOpen(false) }}
           >
-            {/* Avatar trigger */}
-            <div className="flex items-center gap-2 px-2 py-1.5 rounded-lg cursor-pointer hover:bg-gray-100 transition-colors select-none">
+            {/* Avatar trigger: opens on hover, and by click, touch or keyboard */}
+            <button type="button" aria-expanded={userMenuOpen}
+              onClick={openUserMenu} onKeyDown={e => { if (e.key === 'Escape') setUserMenuOpen(false) }}
+              className="flex items-center gap-2 px-2 py-1.5 rounded-lg cursor-pointer hover:bg-gray-100 transition-colors select-none">
               <div className="w-8 h-8 rounded-full bg-primary/10 flex items-center justify-center flex-shrink-0">
-                <span className="text-sm font-semibold text-primary">
+                <span aria-hidden="true" className="text-sm font-semibold text-primary-strong">
                   {user?.fullName?.charAt(0)?.toUpperCase() ?? 'U'}
                 </span>
               </div>
-              <div className="text-right hidden sm:block">
+              <div className="text-right sr-only sm:not-sr-only">
+                <span className="sr-only">Account: </span>
                 <p className="text-sm font-medium text-gray-900 leading-tight">{user?.fullName}</p>
                 <p className="text-xs text-gray-500 capitalize">{user?.role?.replace(/_/g, ' ')}</p>
               </div>
-            </div>
+            </button>
 
             {/* Dropdown */}
             {userMenuOpen && (

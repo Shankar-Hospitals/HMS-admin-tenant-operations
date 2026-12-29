@@ -218,17 +218,17 @@ export default function LabPage() {
                   {enterResultsFor.patient_name} · {enterResultsFor.doctor_name ? `Dr. ${enterResultsFor.doctor_name}` : ''}
                 </p>
               </div>
-              <button onClick={() => setEnterResultsFor(null)} className="text-gray-400 hover:text-gray-600 text-xl leading-none">×</button>
+              <button aria-label="Close" onClick={() => setEnterResultsFor(null)} className="text-gray-400 hover:text-gray-600 text-xl leading-none">×</button>
             </div>
 
             {/* Body */}
             <div className="p-5 space-y-5 overflow-y-auto flex-1">
               {/* Lab Notes */}
               <div>
-                <label className="text-xs font-semibold text-gray-500 uppercase tracking-wide mb-1.5 block">
+                <label htmlFor="lab-lab-notes-optional" className="text-xs font-semibold text-gray-500 uppercase tracking-wide mb-1.5 block">
                   Lab Notes <span className="normal-case font-normal text-gray-400">(optional)</span>
                 </label>
-                <textarea
+                <textarea id="lab-lab-notes-optional"
                   value={labNotes}
                   onChange={e => setLabNotes(e.target.value)}
                   rows={3}
@@ -239,14 +239,14 @@ export default function LabPage() {
 
               {/* Per-test results */}
               <div>
-                <label className="text-xs font-semibold text-gray-500 uppercase tracking-wide mb-1.5 block">
+                <label htmlFor="lab-results-optional" className="text-xs font-semibold text-gray-500 uppercase tracking-wide mb-1.5 block">
                   Results <span className="normal-case font-normal text-gray-400">(optional)</span>
                 </label>
                 <div className="space-y-2">
                   {Object.keys(testResults).map(test => (
                     <div key={test} className="flex items-center gap-3">
                       <span className="text-sm text-gray-700 w-1/3 truncate">{test}</span>
-                      <input
+                      <input id="lab-results-optional"
                         value={testResults[test]}
                         onChange={e => setTestResults(p => ({ ...p, [test]: e.target.value }))}
                         placeholder="Enter value…"
@@ -282,7 +282,7 @@ export default function LabPage() {
                     Click to select file
                   </button>
                 )}
-                <input
+                <input aria-label="Report file"
                   ref={fileRef}
                   type="file"
                   accept=".pdf,.jpg,.jpeg,.png"
