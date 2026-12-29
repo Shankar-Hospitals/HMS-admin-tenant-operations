@@ -960,6 +960,11 @@ Migration 0138 (new table `prescription_drafts`). What a doctor types on the pre
 on leaving and on signing out, and comes back marked "Not prescribed yet". The pharmacy never sees it, and a
 consultation cannot be completed while it is there. An unsaved amendment is not kept: the page asks to save or cancel it.
 
+### [x] HMS-R025 One internet address does not lock out the hospital
+No migration. nginx lets 60 people sign in at once from one address and gives session renewal its own limit. An open page
+renews its session once, not once for every list, and a busy or unreachable server no longer signs people out. The
+sign-in page says when a password was not checked. The account lock is unchanged.
+
 ### [ ] HMS-R069 One login, several roles
 Approved 29 Dec, after the planned Release 1 tasks. See the review backlog.
 

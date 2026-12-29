@@ -68,6 +68,12 @@ Steps:
    `sudo certbot certonly --webroot -w /var/www/certbot -d <HMS domain>`, then enable the whole file.
    Run `sudo nginx -t && sudo systemctl reload nginx`. `nginx -t` checks the insurance app's config too: if it
    fails, fix only the HMS file. Certbot's timer renews the certificate.
+
+   **Sign-in limits (HMS-R025).** All staff behind the hospital's router share one internet address, so the limits in
+   this file count for the whole hospital: 60 sign-ins at once and then one a second; 100 session renewals at once and
+   then ten a second. Guessing one person's password is stopped by HMS itself, which locks the account
+   (`LOGIN_MAX_FAILED_ATTEMPTS`). A server that already runs HMS needs the new file copied and nginx reloaded. If staff
+   see "Too many sign-ins from this hospital", raise `burst` of `hms_auth`. `scripts/ci/signin-burst.sh` checks the file.
 9. **Backup and alert configuration.** First make the backup key **on another computer, not on this server**. The
    copies can be read only with the private key, so keep that file and its passphrase with the master key (step 4),
    in two places. If it is lost, no backup can be read.

@@ -16,7 +16,28 @@ apiClient.interceptors.request.use((config) => {
   return config
 })
 
-// On 401, attempt silent refresh then retry once; if that also fails, mark session expired
+/** The server refused the refresh token itself. Too many requests, a server error or no connection is not a refusal. */
+function sessionRefused(reason: unknown): boolean {
+  const status = axios.isAxiosError(reason) ? reason.response?.status : undefined
+  return status !== undefined && status >= 400 && status < 500 && status !== 408 && status !== 429
+}
+
+// HMS-R025: a page asks for several lists at once. They share one refresh, so that a hospital behind one internet
+// address does not use up its sign-in limit when many sessions renew together.
+let refreshing: Promise<string> | null = null
+function refreshAccess(refreshToken: string): Promise<string> {
+  refreshing ??= axios.post('/api/v1/auth/refresh', { refresh_token: refreshToken })
+    .then(({ data }) => {
+      // Signed out, or signed in as someone else, while the answer was on its way: leave that alone.
+      if (useAuthStore.getState().refreshToken !== refreshToken) throw new Error('The session changed')
+      useAuthStore.getState().setTokens(data.access_token, data.refresh_token)
+      return data.access_token as string
+    })
+    .finally(() => { refreshing = null })
+  return refreshing
+}
+
+// On 401, attempt silent refresh then retry once; if the server refuses the refresh token, mark session expired
 apiClient.interceptors.response.use(
   (response) => { noteReached(); return response },
   async (error) => {
@@ -24,20 +45,20 @@ apiClient.interceptors.response.use(
     const originalRequest = error.config
     if (error.response?.status === 401 && !originalRequest._retry) {
       originalRequest._retry = true
-      const { refreshToken, markSessionExpired, setTokens } = useAuthStore.getState()
+      const { refreshToken, markSessionExpired } = useAuthStore.getState()
       if (!refreshToken) {
         markSessionExpired()
         return Promise.reject(error)
       }
       try {
-        const { data } = await axios.post('/api/v1/auth/refresh', { refresh_token: refreshToken })
-        setTokens(data.access_token, data.refresh_token)
-        originalRequest.headers.Authorization = `Bearer ${data.access_token}`
-        return apiClient(originalRequest)
-      } catch {
-        // Refresh token also rejected — secret key likely changed
-        markSessionExpired()
+        const accessToken = await refreshAccess(refreshToken)
+        originalRequest.headers.Authorization = `Bearer ${accessToken}`
+      } catch (reason) {
+        // Otherwise the session is kept: the next request tries again.
+        if (sessionRefused(reason)) markSessionExpired()
+        return Promise.reject(error)
       }
+      return apiClient(originalRequest)
     }
     return Promise.reject(error)
   },

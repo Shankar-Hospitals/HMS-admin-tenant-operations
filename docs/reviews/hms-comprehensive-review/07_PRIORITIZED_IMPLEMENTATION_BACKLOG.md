@@ -680,7 +680,7 @@ Priority: P0 must be fixed before the stage it blocks, P1 next, P2 useful, P3 la
 | Risks | Too loose a limit; the account lock remains |
 | Rollback | Restore the old config |
 | Business approval required | No |
-| Status | Proposed, not started |
+| Status | Done, waiting for review; the server needs the new nginx file |
 
 ### HMS-R026
 

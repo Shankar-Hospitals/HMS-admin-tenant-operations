@@ -217,6 +217,10 @@ jobs:
           done
           PATH="$RUNNER_TEMP/pg:$PATH" REHEARSAL_URL=postgresql://hospital_user:release_a_ci_only_password@localhost:5433/hospital_test \
             scripts/ci/backup-rehearsal.sh
+      - name: Sign-in burst through the HMS nginx site
+        run: |
+          command -v nginx > /dev/null || sudo apt-get install -y nginx-light
+          scripts/ci/signin-burst.sh
       - name: Install Playwright Chromium
         working-directory: frontend
         run: npx playwright install --with-deps chromium
