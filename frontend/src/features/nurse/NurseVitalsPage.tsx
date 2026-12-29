@@ -21,6 +21,7 @@ import type { Visit } from '@/types/common'
 import { ProcedureNurseQueue } from '@/features/procedures/ProcedurePanels'
 import PriorityBadge from '@/components/shared/PriorityBadge'
 import ListState from '@/components/shared/ListState'
+import { ALL_REQUIRED, ALL_VITALS, isMeasurement, MEASUREMENTS, NOT_TAKEN_REASONS, VITAL_NAMES, type Measurement, type VitalName } from '@/lib/vitalRequirements'
 import FormField from '@/components/shared/FormField'
 import PatientHeader, { PatientIdentityLine } from '@/components/shared/PatientHeader'
 
@@ -59,13 +60,7 @@ const EMPTY_VITALS: VitalsForm = {
   known_no_allergies: false, general_condition: '', level_of_consciousness: '', nurse_notes: '',
 }
 
-// Fields that must be present to complete pre-vitals and send the patient to
-// the doctor queue — mirrors the server-side mandatory-field validation.
-const MANDATORY_COMPLETION_FIELDS: (keyof VitalsForm)[] = [
-  'bp_systolic', 'bp_diastolic', 'temperature', 'weight', 'height', 'spo2', 'pulse',
-  'respiratory_rate', 'pain_score', 'blood_glucose', 'chief_complaint',
-  'general_condition', 'level_of_consciousness', 'nurse_notes',
-]
+const isBlank = (value: unknown) => value === undefined || value === null || String(value).trim() === ''
 
 function fahrenheitToCelsius(f: number): number {
   return Math.round(((f - 32) * 5 / 9) * 10) / 10
@@ -148,6 +143,16 @@ export default function NurseVitalsPage() {
   })
   const isCompletedAlready = existingVitals?.status === 'completed'
 
+  // HMS-R037: the department and the patient's age decide what is asked. Until that is known everything is, as before.
+  const { data: levels = ALL_REQUIRED } = useQuery({
+    queryKey: ['vital-requirements', selectedVisit?.id],
+    queryFn: () => vitalsService.requirementsFor(selectedVisit!.id),
+    enabled: !!selectedVisit?.id,
+  })
+  const asks = (...vitals: VitalName[]) => vitals.some(vital => levels[vital] !== 'hidden')
+  const star = (vital: VitalName) => (levels[vital] === 'required' ? ' *' : '')
+  const [notTaken, setNotTaken] = useState<Partial<Record<Measurement, string>>>({})
+
   useEffect(() => {
     if (!selectedVisit) return
     if (existingVitals && existingVitals.status === 'draft') {
@@ -170,6 +175,7 @@ export default function NurseVitalsPage() {
         level_of_consciousness: existingVitals.level_of_consciousness ?? '',
         nurse_notes: existingVitals.nurse_notes ?? '',
       } as VitalsForm)
+      setNotTaken(existingVitals.not_taken ?? {})
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [selectedVisit?.id, existingVitals])
@@ -178,6 +184,7 @@ export default function NurseVitalsPage() {
   const watchWeight = useWatch({ control, name: 'weight' })
   const watchHeight = useWatch({ control, name: 'height' })
   const watchKna = useWatch({ control, name: 'known_no_allergies' })
+  const typed = useWatch({ control })
   const liveBmi = (() => {
     const w = Number(watchWeight)
     const h = Number(watchHeight)
@@ -213,6 +220,7 @@ export default function NurseVitalsPage() {
       if (vars.status === 'completed') {
         setSelectedVisit(null)
         reset(EMPTY_VITALS)
+        setNotTaken({})
       }
     },
     onError: () => setActiveSubmission(null),
@@ -233,22 +241,15 @@ export default function NurseVitalsPage() {
     resetVitalsMutation()
 
     if (requestedStatus === 'completed') {
-      const missing = MANDATORY_COMPLETION_FIELDS.filter(f => {
-        const v = values[f]
-        return v === undefined || v === '' || v === null
-      })
+      const missing = VITAL_NAMES.filter(vital => levels[vital] === 'required'
+        && !(isMeasurement(vital) && notTaken[vital]?.trim())
+        && ALL_VITALS[vital].fields.some(field => isBlank(values[field])))
       const hasAllergyInfo = !!values.known_no_allergies || !!(values.allergies && values.allergies.trim())
       if (missing.length > 0 || !hasAllergyInfo) {
-        const labels: Record<string, string> = {
-          bp_systolic: 'Systolic BP', bp_diastolic: 'Diastolic BP', temperature: 'Temperature',
-          weight: 'Weight', height: 'Height', spo2: 'SpO2', pulse: 'Pulse',
-          respiratory_rate: 'Respiratory Rate', pain_score: 'Pain Score', blood_glucose: 'Blood Glucose',
-          chief_complaint: 'Chief Complaint', general_condition: 'General Condition',
-          level_of_consciousness: 'Level of Consciousness', nurse_notes: 'Nurse Notes',
-        }
-        const missingLabels = [...missing.map(field => labels[field]), ...(!hasAllergyInfo ? ['Allergies/KNA'] : [])]
-        setClientValidationError(`Cannot send to doctor. Complete: ${missingLabels.join(', ')}.`)
-        setFocus(missing[0] ?? 'allergies')
+        const missingLabels = [...missing.map(vital => ALL_VITALS[vital].label), ...(!hasAllergyInfo ? ['Allergies/KNA'] : [])]
+        setClientValidationError(`Cannot send to doctor. Complete: ${missingLabels.join(', ')}.`
+          + (missing.some(isMeasurement) ? ' If one could not be taken, choose why below it.' : ''))
+        setFocus(missing.length ? ALL_VITALS[missing[0]].fields.find(field => isBlank(values[field]))! : 'allergies')
         return
       }
     }
@@ -274,13 +275,40 @@ export default function NurseVitalsPage() {
       general_condition: values.general_condition || undefined,
       level_of_consciousness: values.level_of_consciousness || undefined,
       nurse_notes: values.nurse_notes || undefined,
+      not_taken: Object.fromEntries(Object.entries(notTaken).filter(([vital, reason]) => reason?.trim() && levels[vital as Measurement] !== 'hidden')),
       status: requestedStatus,
     })
+  }
+
+  /** Under an empty measurement that the department needs: the reason stands in for the value. */
+  const whyNotTaken = (vital: Measurement) => {
+    if (levels[vital] !== 'required' || isCompletedAlready) return null
+    if (MEASUREMENTS[vital].fields.every(field => !isBlank(typed[field]))) return null
+    const label = MEASUREMENTS[vital].label
+    const reason = notTaken[vital]
+    const other = reason !== undefined && !NOT_TAKEN_REASONS.includes(reason)
+    const set = (value: string | undefined) => setNotTaken(current => ({ ...current, [vital]: value }))
+    return (
+      <div className="mt-1 space-y-1">
+        <select aria-label={`${label} not taken, reason`} value={reason === undefined ? '' : other ? 'other' : reason}
+          onChange={e => set(e.target.value === '' ? undefined : e.target.value === 'other' ? '' : e.target.value)}
+          className="w-full rounded border border-gray-200 bg-white px-2 py-1 text-xs text-gray-700">
+          <option value="">Not taken? Choose why</option>
+          {NOT_TAKEN_REASONS.map(text => <option key={text} value={text}>{text}</option>)}
+          <option value="other">Other reason…</option>
+        </select>
+        {other && (
+          <input aria-label={`${label} not taken, other reason`} value={reason} maxLength={200} autoFocus
+            onChange={e => set(e.target.value)} placeholder="Reason" className={inputCls(false)} />
+        )}
+      </div>
+    )
   }
 
   const openPatient = (visit: Visit | null) => {
     setSelectedVisit(visit)
     reset(EMPTY_VITALS)
+    setNotTaken({})
     setClientValidationError(null)
     setDraftSaved(false)
     if (vitalsError) resetVitalsMutation()
@@ -399,39 +427,69 @@ export default function NurseVitalsPage() {
                           {apiErrorMessage(vitalsError, 'Failed to save vitals. Please check the values and try again.')}
                         </div>
                       )}
-                      <div className="grid grid-cols-2 gap-3">
-                        <FormField labelClassName={LABEL} label="Systolic BP (mmHg) *" error={errors.bp_systolic?.message}>
-                          <input {...register('bp_systolic')} type="number" placeholder="120" className={inputCls(!!errors.bp_systolic)} disabled={isCompletedAlready} />
-                        </FormField>
-                        <FormField labelClassName={LABEL} label="Diastolic BP (mmHg) *" error={errors.bp_diastolic?.message}>
-                          <input {...register('bp_diastolic')} type="number" placeholder="80" className={inputCls(!!errors.bp_diastolic)} disabled={isCompletedAlready} />
-                        </FormField>
+                      {asks('blood_pressure') && (
+                      <div>
+                        <div className="grid grid-cols-2 gap-3">
+                          <FormField labelClassName={LABEL} label={`Systolic BP (mmHg)${star('blood_pressure')}`} error={errors.bp_systolic?.message}>
+                            <input {...register('bp_systolic')} type="number" placeholder="120" className={inputCls(!!errors.bp_systolic)} disabled={isCompletedAlready} />
+                          </FormField>
+                          <FormField labelClassName={LABEL} label={`Diastolic BP (mmHg)${star('blood_pressure')}`} error={errors.bp_diastolic?.message}>
+                            <input {...register('bp_diastolic')} type="number" placeholder="80" className={inputCls(!!errors.bp_diastolic)} disabled={isCompletedAlready} />
+                          </FormField>
+                        </div>
+                        {whyNotTaken('blood_pressure')}
                       </div>
-                      <div className="grid grid-cols-2 gap-3">
-                        <FormField labelClassName={LABEL} label="Temperature (°F) *" error={errors.temperature?.message}>
-                          <input {...register('temperature')} type="number" step="0.1" placeholder="98.6" className={inputCls(!!errors.temperature)} disabled={isCompletedAlready} />
-                        </FormField>
-                        <FormField labelClassName={LABEL} label="SpO₂ (%) *" error={errors.spo2?.message}>
-                          <input {...register('spo2')} type="number" placeholder="98" className={inputCls(!!errors.spo2)} disabled={isCompletedAlready} />
-                        </FormField>
-                      </div>
-                      <div className="grid grid-cols-2 gap-3">
-                        <FormField labelClassName={LABEL} label="Pulse (bpm) *" error={errors.pulse?.message}>
-                          <input {...register('pulse')} type="number" placeholder="72" className={inputCls(!!errors.pulse)} disabled={isCompletedAlready} />
-                        </FormField>
-                        <FormField labelClassName={LABEL} label="Respiratory Rate (breaths/min) *" error={errors.respiratory_rate?.message}>
-                          <input {...register('respiratory_rate')} type="number" placeholder="18" className={inputCls(!!errors.respiratory_rate)} disabled={isCompletedAlready} />
-                        </FormField>
-                      </div>
-                      <div className="grid grid-cols-2 gap-3">
-                        <FormField labelClassName={LABEL} label="Weight (kg) *" error={errors.weight?.message}>
-                          <input {...register('weight')} type="number" step="0.1" placeholder="70" className={inputCls(!!errors.weight)} disabled={isCompletedAlready} />
-                        </FormField>
-                        <FormField labelClassName={LABEL} label="Height (cm) *" error={errors.height?.message}>
-                          <input {...register('height')} type="number" step="0.1" placeholder="170" className={inputCls(!!errors.height)} disabled={isCompletedAlready} />
-                        </FormField>
-                      </div>
-                      <div className="grid grid-cols-2 gap-3">
+                      )}
+                      <div className="grid grid-cols-2 gap-3 empty:hidden">
+                        {asks('temperature') && (
+                        <div>
+                          <FormField labelClassName={LABEL} label={`Temperature (°F)${star('temperature')}`} error={errors.temperature?.message}>
+                            <input {...register('temperature')} type="number" step="0.1" placeholder="98.6" className={inputCls(!!errors.temperature)} disabled={isCompletedAlready} />
+                          </FormField>
+                          {whyNotTaken('temperature')}
+                        </div>
+                        )}
+                        {asks('spo2') && (
+                        <div>
+                          <FormField labelClassName={LABEL} label={`SpO₂ (%)${star('spo2')}`} error={errors.spo2?.message}>
+                            <input {...register('spo2')} type="number" placeholder="98" className={inputCls(!!errors.spo2)} disabled={isCompletedAlready} />
+                          </FormField>
+                          {whyNotTaken('spo2')}
+                        </div>
+                        )}
+                        {asks('pulse') && (
+                        <div>
+                          <FormField labelClassName={LABEL} label={`Pulse (bpm)${star('pulse')}`} error={errors.pulse?.message}>
+                            <input {...register('pulse')} type="number" placeholder="72" className={inputCls(!!errors.pulse)} disabled={isCompletedAlready} />
+                          </FormField>
+                          {whyNotTaken('pulse')}
+                        </div>
+                        )}
+                        {asks('respiratory_rate') && (
+                        <div>
+                          <FormField labelClassName={LABEL} label={`Respiratory Rate (breaths/min)${star('respiratory_rate')}`} error={errors.respiratory_rate?.message}>
+                            <input {...register('respiratory_rate')} type="number" placeholder="18" className={inputCls(!!errors.respiratory_rate)} disabled={isCompletedAlready} />
+                          </FormField>
+                          {whyNotTaken('respiratory_rate')}
+                        </div>
+                        )}
+                        {asks('weight') && (
+                        <div>
+                          <FormField labelClassName={LABEL} label={`Weight (kg)${star('weight')}`} error={errors.weight?.message}>
+                            <input {...register('weight')} type="number" step="0.1" placeholder="70" className={inputCls(!!errors.weight)} disabled={isCompletedAlready} />
+                          </FormField>
+                          {whyNotTaken('weight')}
+                        </div>
+                        )}
+                        {asks('height') && (
+                        <div>
+                          <FormField labelClassName={LABEL} label={`Height (cm)${star('height')}`} error={errors.height?.message}>
+                            <input {...register('height')} type="number" step="0.1" placeholder="170" className={inputCls(!!errors.height)} disabled={isCompletedAlready} />
+                          </FormField>
+                          {whyNotTaken('height')}
+                        </div>
+                        )}
+                        {asks('weight') && asks('height') && (
                         <div>
                           <p className="block text-xs font-medium text-gray-600 mb-1">BMI (auto-calculated)</p>
                           {liveBmi !== null ? (
@@ -446,17 +504,30 @@ export default function NurseVitalsPage() {
                           )}
                           <p className="text-[11px] text-gray-400 mt-1">Server calculates the authoritative BMI on save.</p>
                         </div>
-                        <FormField labelClassName={LABEL} label="Blood Glucose (mg/dL) *" error={errors.blood_glucose?.message}>
-                          <input {...register('blood_glucose')} type="number" step="0.1" placeholder="96" className={inputCls(!!errors.blood_glucose)} disabled={isCompletedAlready} />
-                        </FormField>
+                        )}
+                        {asks('blood_glucose') && (
+                        <div>
+                          <FormField labelClassName={LABEL} label={`Blood Glucose (mg/dL)${star('blood_glucose')}`} error={errors.blood_glucose?.message}>
+                            <input {...register('blood_glucose')} type="number" step="0.1" placeholder="96" className={inputCls(!!errors.blood_glucose)} disabled={isCompletedAlready} />
+                          </FormField>
+                          {whyNotTaken('blood_glucose')}
+                        </div>
+                        )}
+                        {asks('pain_score') && (
+                        <div>
+                          <FormField labelClassName={LABEL} label={`Pain Score (0-10)${star('pain_score')}`} error={errors.pain_score?.message}>
+                            <input {...register('pain_score')} type="number" min={0} max={10} placeholder="2" className={inputCls(!!errors.pain_score)} disabled={isCompletedAlready} />
+                          </FormField>
+                          {whyNotTaken('pain_score')}
+                        </div>
+                        )}
                       </div>
-                      <FormField labelClassName={LABEL} label="Pain Score (0-10) *" error={errors.pain_score?.message}>
-                        <input {...register('pain_score')} type="number" min={0} max={10} placeholder="2" className={inputCls(!!errors.pain_score)} disabled={isCompletedAlready} />
-                      </FormField>
-                      <FormField labelClassName={LABEL} label="Chief Complaint *" error={errors.chief_complaint?.message}>
+                      {asks('chief_complaint') && (
+                      <FormField labelClassName={LABEL} label={`Chief Complaint${star('chief_complaint')}`} error={errors.chief_complaint?.message}>
                         <textarea {...register('chief_complaint')} rows={2} placeholder="e.g. Fever and cough for 2 days"
                           className={inputCls(!!errors.chief_complaint)} disabled={isCompletedAlready} />
                       </FormField>
+                      )}
                       <div>
                         <label className="flex items-center gap-2 text-xs font-medium text-gray-600 mb-1">
                           <input type="checkbox" {...register('known_no_allergies')} disabled={isCompletedAlready} className="rounded" />
@@ -468,8 +539,9 @@ export default function NurseVitalsPage() {
                             className={inputCls(!!errors.allergies)} />
                         </FormField>
                       </div>
-                      <div className="grid grid-cols-2 gap-3">
-                        <FormField labelClassName={LABEL} label="General Condition *" error={errors.general_condition?.message}>
+                      <div className="grid grid-cols-2 gap-3 empty:hidden">
+                        {asks('general_condition') && (
+                        <FormField labelClassName={LABEL} label={`General Condition${star('general_condition')}`} error={errors.general_condition?.message}>
                           <select {...register('general_condition')} className={inputCls(!!errors.general_condition)} disabled={isCompletedAlready}>
                             <option value="">Select…</option>
                             <option value="Stable">Stable</option>
@@ -478,7 +550,9 @@ export default function NurseVitalsPage() {
                             <option value="Critical">Critical</option>
                           </select>
                         </FormField>
-                        <FormField labelClassName={LABEL} label="Level of Consciousness *" error={errors.level_of_consciousness?.message}>
+                        )}
+                        {asks('level_of_consciousness') && (
+                        <FormField labelClassName={LABEL} label={`Level of Consciousness${star('level_of_consciousness')}`} error={errors.level_of_consciousness?.message}>
                           <select {...register('level_of_consciousness')} className={inputCls(!!errors.level_of_consciousness)} disabled={isCompletedAlready}>
                             <option value="">Select…</option>
                             <option value="Alert">Alert</option>
@@ -487,11 +561,14 @@ export default function NurseVitalsPage() {
                             <option value="Unresponsive">Unresponsive</option>
                           </select>
                         </FormField>
+                        )}
                       </div>
-                      <FormField labelClassName={LABEL} label="Nurse Notes *" error={errors.nurse_notes?.message}>
+                      {asks('nurse_notes') && (
+                      <FormField labelClassName={LABEL} label={`Nurse Notes${star('nurse_notes')}`} error={errors.nurse_notes?.message}>
                         <textarea {...register('nurse_notes')} rows={2} placeholder="Additional observations…"
                           className={inputCls(!!errors.nurse_notes)} disabled={isCompletedAlready} />
                       </FormField>
+                      )}
                       <div className="flex gap-3 pt-1">
                         <button type="button" onClick={() => openPatient(null)}
                           className="flex-1 border border-gray-300 text-gray-700 py-2 rounded-lg text-sm font-medium hover:bg-white">

@@ -11,6 +11,7 @@ import PatientScreenSettingsCard from './PatientScreenSettingsCard'
 import PrivacyNoticeCard from './PrivacyNoticeCard'
 import CertificateTemplatesCard from './CertificateTemplatesCard'
 import VitalFlagRangesCard from './VitalFlagRangesCard'
+import VitalRequirementsCard from './VitalRequirementsCard'
 import CriticalLabLimitsCard from './CriticalLabLimitsCard'
 import LabVerificationCard from './LabVerificationCard'
 import UhidSettingsCard from './UhidSettingsCard'
@@ -182,6 +183,7 @@ export default function BrandingPage() {
       <OpinionFeesCard />
       <PrivacyNoticeCard />
       <CertificateTemplatesCard />
+      <VitalRequirementsCard />
       <VitalFlagRangesCard />
       <CriticalLabLimitsCard />
       <LabVerificationCard />

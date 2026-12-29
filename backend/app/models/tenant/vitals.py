@@ -2,7 +2,7 @@ from typing import Optional
 import uuid
 from datetime import datetime
 
-from sqlalchemy import Boolean, DateTime, Float, ForeignKey, String, Text, UniqueConstraint, func
+from sqlalchemy import JSON, Boolean, DateTime, Float, ForeignKey, String, Text, UniqueConstraint, func
 from sqlalchemy.orm import Mapped, mapped_column
 
 from app.db.base import Base
@@ -32,6 +32,8 @@ class Vitals(Base):
     general_condition: Mapped[Optional[str]] = mapped_column(String(100))
     level_of_consciousness: Mapped[Optional[str]] = mapped_column(String(100))
     nurse_notes: Mapped[Optional[str]] = mapped_column(Text)
+    # HMS-R037: {vital: why it was not taken}, see app.services.vital_requirements
+    not_taken: Mapped[Optional[dict]] = mapped_column(JSON(none_as_null=True))
     status: Mapped[str] = mapped_column(String(20), nullable=False, default="draft")
     recorded_by_user_id: Mapped[uuid.UUID] = mapped_column(nullable=False)
     started_at: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True))

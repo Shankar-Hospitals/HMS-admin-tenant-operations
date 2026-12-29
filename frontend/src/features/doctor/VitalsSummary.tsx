@@ -1,7 +1,9 @@
+import { ALL_VITALS, type VitalName } from '@/lib/vitalRequirements'
 import type { Vitals } from '@/types/common'
 
 /** What the nurse recorded before the consultation. `compact` is for a narrow column. */
 export default function VitalsSummary({ vitals, compact = false }: { vitals: Vitals; compact?: boolean }) {
+  const notTaken = Object.entries(vitals.not_taken ?? {})
   return (
     <div className="bg-gradient-to-r from-blue-50 to-indigo-50 border border-blue-100 rounded-xl p-4">
       <h3 className="text-xs font-semibold text-blue-600 uppercase tracking-wide mb-3">Vitals</h3>
@@ -19,6 +21,11 @@ export default function VitalsSummary({ vitals, compact = false }: { vitals: Vit
       <div className={`mt-3 grid grid-cols-1 gap-2 text-xs text-gray-700 ${compact ? '' : 'md:grid-cols-2'}`}>
         <p><span className="font-medium">Chief complaint:</span> {vitals.chief_complaint ?? '—'}</p>
         <p><span className="font-medium">Allergies:</span> {vitals.known_no_allergies ? 'Known no allergies' : vitals.allergies ?? '—'}</p>
+        {notTaken.length > 0 && (
+          <p className={compact ? '' : 'md:col-span-2'}>
+            <span className="font-medium">Not taken:</span> {notTaken.map(([vital, reason]) => `${ALL_VITALS[vital as VitalName]?.label ?? vital} (${reason})`).join(', ')}
+          </p>
+        )}
         <p className={compact ? '' : 'md:col-span-2'}><span className="font-medium">Nurse notes:</span> {vitals.nurse_notes ?? '—'}</p>
       </div>
     </div>

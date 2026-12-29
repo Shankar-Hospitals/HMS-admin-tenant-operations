@@ -1,3 +1,4 @@
+import type { Measurement, VitalLevels, VitalRule } from '@/lib/vitalRequirements'
 import apiClient from './apiClient'
 import type { Visit, VisitStatus, VisitTestWait, Vitals, Consultation } from '@/types/common'
 
@@ -26,6 +27,8 @@ export interface VitalsCreate {
   general_condition?: string
   level_of_consciousness?: string
   nurse_notes?: string
+  /** HMS-R037: why a measurement was not taken. */
+  not_taken?: Partial<Record<Measurement, string>>
   status?: 'draft' | 'completed'
 }
 
@@ -118,6 +121,14 @@ export const vitalsService = {
 
   get: (visitId: string) =>
     apiClient.get<Vitals>(`/vitals/${visitId}`).then(r => r.data),
+
+  // HMS-R037: what this visit's form asks for, and the hospital's rules behind it
+  requirementsFor: (visitId: string) =>
+    apiClient.get<{ levels: VitalLevels }>(`/vitals/requirements/${visitId}`).then(r => r.data.levels),
+  rules: () =>
+    apiClient.get<{ rules: VitalRule[] }>('/vitals/requirements').then(r => r.data.rules),
+  setRules: (rules: VitalRule[]) =>
+    apiClient.put<{ rules: VitalRule[] }>('/vitals/requirements', { rules }).then(r => r.data.rules),
 
   // A-49: abnormal-vitals ranges (flag below `low`, above `high`; null turns a bound off)
   flagRanges: () =>

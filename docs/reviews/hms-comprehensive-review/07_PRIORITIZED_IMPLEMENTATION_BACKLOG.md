@@ -972,7 +972,7 @@ Priority: P0 must be fixed before the stage it blocks, P1 next, P2 useful, P3 la
 | Risks | Clinical head must approve the sets |
 | Rollback | Fall back to the full set |
 | Business approval required | Yes, BD-15 |
-| Status | Proposed, not started |
+| Status | Done, waiting for review |
 
 ### HMS-R038
 

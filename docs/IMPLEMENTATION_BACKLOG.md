@@ -1034,6 +1034,12 @@ results, because relatives share phones, and what was searched for is carried in
 doctor needs no choice. A new walk-in takes 5 clicks to a token, 7 where the hospital has published a privacy notice.
 Age-based rules, such as critical lab limits, use the estimated date.
 
+### [x] HMS-R037 Vitals by department and age
+The hospital admin sets, for each department and age range, which vitals are required, optional or not asked (Logo &
+Colors page). Without a rule every vital is still required. A required measurement that could not be taken needs a
+reason, which the doctor sees. Allergies are always asked. Migration 0141 adds `vitals.not_taken`. BD-15's default was
+used; department heads must agree to their sets.
+
 ### [ ] HMS-R069 One login, several roles
 Approved 29 Dec, after the planned Release 1 tasks. See the review backlog.
 

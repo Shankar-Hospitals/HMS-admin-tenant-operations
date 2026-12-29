@@ -215,6 +215,7 @@ export interface Vitals {
   general_condition?: string
   level_of_consciousness?: string
   nurse_notes?: string
+  not_taken?: Record<string, string> | null   // HMS-R037: why a measurement is missing
   status?: 'draft' | 'completed'
   recorded_at: string
   flags?: VitalFlag[]

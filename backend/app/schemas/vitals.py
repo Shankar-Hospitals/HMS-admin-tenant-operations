@@ -1,8 +1,14 @@
 import uuid
 from datetime import datetime
-from typing import Any, Dict, List, Literal, Optional
+from typing import Any, Dict, List, Literal, Optional, Union
 
-from pydantic import BaseModel, field_validator, model_validator
+from pydantic import BaseModel, Field, StringConstraints, field_validator, model_validator
+from typing_extensions import Annotated
+
+Measurement = Literal["blood_pressure", "temperature", "spo2", "pulse", "respiratory_rate", "weight", "height",
+                      "blood_glucose", "pain_score"]
+VitalName = Union[Measurement, Literal["chief_complaint", "general_condition", "level_of_consciousness", "nurse_notes"]]
+Reason = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=200)]
 
 # Clinically plausible ranges — reject obviously wrong/dangerous data entry.
 # (min, max) inclusive.
@@ -38,6 +44,8 @@ class VitalsCreate(BaseModel):
     general_condition: Optional[str] = None
     level_of_consciousness: Optional[str] = None
     nurse_notes: Optional[str] = None
+    # HMS-R037: why a measurement was not taken, e.g. {"weight": "Patient refused"}
+    not_taken: Optional[Dict[Measurement, Reason]] = None
     status: Literal["draft", "completed"] = "draft"
 
     @field_validator(
@@ -80,24 +88,7 @@ class VitalsCreate(BaseModel):
     def validate_required_for_completion(self):
         if self.status != "completed":
             return self
-        required = [
-            self.temperature,
-            self.pulse,
-            self.respiratory_rate,
-            self.bp_systolic,
-            self.bp_diastolic,
-            self.spo2,
-            self.pain_score,
-            self.height,
-            self.weight,
-            self.blood_glucose,
-            self.chief_complaint,
-            self.general_condition,
-            self.level_of_consciousness,
-            self.nurse_notes,
-        ]
-        if any(value is None or (isinstance(value, str) and not value.strip()) for value in required):
-            raise ValueError("Completed pre-vitals require all clinical observations and notes.")
+        # Which vitals are needed depends on the department and age: checked when saving (HMS-R037).
         allergy_text = (self.allergies or "").strip()
         has_real_allergy = bool(allergy_text) and allergy_text.lower() not in {"none", "nil", "no known allergies", "nka"}
         if self.known_no_allergies is not True and not has_real_allergy:
@@ -125,6 +116,7 @@ class VitalsRead(BaseModel):
     general_condition: Optional[str] = None
     level_of_consciousness: Optional[str] = None
     nurse_notes: Optional[str] = None
+    not_taken: Optional[Dict[str, str]] = None   # HMS-R037
     status: str = "draft"
     recorded_by_user_id: uuid.UUID
     started_at: Optional[datetime] = None
@@ -143,3 +135,19 @@ class VitalBounds(BaseModel):
 
 class VitalFlagRanges(BaseModel):
     ranges: Dict[str, VitalBounds]
+
+
+class VitalRule(BaseModel):
+    """HMS-R037: the vitals one department (or all) needs, for all ages or for ``age_from`` up to, not including, ``age_to``."""
+    department_id: Optional[uuid.UUID] = None
+    age_from: Optional[int] = Field(default=None, ge=0, le=130)
+    age_to: Optional[int] = Field(default=None, ge=1, le=131)
+    levels: Dict[VitalName, Literal["required", "optional", "hidden"]] = {}
+
+
+class VitalRules(BaseModel):
+    rules: List[VitalRule] = Field(max_length=200)
+
+
+class VitalLevels(BaseModel):
+    levels: Dict[str, Literal["required", "optional", "hidden"]]

@@ -1278,6 +1278,21 @@ Migration `0120_certificates_consents` (tenant schemas): `certificate_templates`
 `consent_forms` and sequences `medical_certificate_number_seq`, `consent_form_number_seq` (new objects only).
 Signature images and scans are stored under `uploads/consents/` with the same write-once storage as documents.
 
+## Vitals each department asks for (HMS-R037)
+
+| Method | Path | Roles | Notes |
+|---|---|---|---|
+| GET | `/vitals/requirements` | hospital_admin | The hospital's rules. |
+| PUT | `/vitals/requirements` | hospital_admin | Replaces them; audited. 422 for an unknown vital, a wrong age range or two rules for the same department and ages. |
+| GET | `/vitals/requirements/{visit_id}` | nurse, doctor, hospital_admin | The level of each vital for this visit: `required`, `optional` or `hidden`. |
+
+- A rule has `department_id` (null for all departments), `age_from`, `age_to` (from, and under, in years) and `levels`.
+  The closest rule applies: department and age, then department, then age, then all. With no rule every vital is required.
+- `POST /vitals` takes `not_taken`: `{vital: reason}` for a required measurement that could not be taken. Completing the
+  vitals with a required one neither entered nor explained returns 422 naming what is missing. Allergies, or "known no
+  allergies", are always required. Drafts are not checked.
+- Existing callers that send the full set are not affected.
+
 ## Abnormal vitals flags (A-49)
 
 Flags are advisory: they never block saving or completing vitals. Each flagged vital has a `low` bound (flag when
