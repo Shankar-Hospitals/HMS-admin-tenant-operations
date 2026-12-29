@@ -200,13 +200,28 @@ Endpoints:
   and are cancelled at once. `InvoiceRead` adds `cancelled_at`, `cancelled_by`, `cancel_reason`,
   `cancel_approved_by`, `refunded_amount`. A cancelled bill and its lines are immutable (database triggers).
 - **Credit notes** `POST /api/v1/billing/{id}/credit-notes` `{reason, lines?: [{invoice_line_id, amount}]}` on a
-  fully paid bill: per line up to what is still creditable, or (no `lines`) everything still refundable. Each line
+  fully paid bill (part-paid: see HMS-R042): per line up to what is still creditable, or (no `lines`) everything still refundable. Each line
   carries the original GST in proportion (`taxable + CGST + SGST + IGST = total`); numbered `CN-000001` per
   hospital; paired with one refund of the same amount (`refunds.credit_note_id`). When all collected money has
   been refunded the bill becomes `refunded`. `GET /api/v1/billing/{id}/credit-notes` lists them.
   `POST /api/v1/billing/{id}/refund` (full refund) now issues a credit note for the refundable amount.
 - Every step is audited (`DISCOUNT`, `REQUEST_DISCOUNT`, `APPROVE_*`, `REJECT_*`, `REQUEST_CANCEL`, `CANCEL`,
   `CREDIT_NOTE`, `REFUND`).
+
+## Money screens (HMS-R042)
+
+- **No double payment or refund.** `POST /billing/{id}/pay` and `/payments` take an optional `expected_paid` (the bill's
+  `paid_amount` as shown to the cashier); `/refund` and `/credit-notes` take `expected_refunded` (`refunded_amount`). When
+  the bill has moved on meanwhile the answer is 409 and nothing is saved. The bill page always sends them.
+- **Part-paid bills.** `/refund`, and `/credit-notes` without `lines`, also close a `partially_paid` bill: the credit note is
+  for the whole charge, the refund is what was paid, and the bill becomes `refunded` with nothing left to collect. With
+  `lines` it is 409. A credit note's answer has `refund_amount` and `refund_method` next to its `total`.
+- **Money to return.** `GET /billing/worklist?state=to_refund` lists, whatever their date, bills with money of a cancelled
+  visit and bills overpaid after a move to a cheaper doctor. The latter is `invoices.refund_due` (migration 0143, also in
+  `InvoiceRead`); a credit note brings it down. Rows have `visit_cancelled`.
+- `GET /billing/approval-requests` adds `visit_id`, `patient_name`, `uhid`, age, sex and `bill_total` to each request.
+- `GET /billing/visit/{visit_id}/statement` adds `refunded_amount`, per bill and in total.
+- Returning money and cancelling: billing officer and hospital admin. Discounts and payments: reception too.
 
 ## Cashier shifts and day-end closing (A-16)
 

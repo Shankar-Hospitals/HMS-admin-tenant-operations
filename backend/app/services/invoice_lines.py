@@ -334,7 +334,8 @@ async def visit_statement(session: AsyncSession, visit_id: uuid.UUID) -> dict[st
         lines = await invoice_lines(session, inv.id)
         all_lines.extend(lines)
         out.append({"id": inv.id, "source": inv.source, "status": inv.status, "receipt_number": inv.receipt_number,
-                    "total": d(inv.total), "paid_amount": d(inv.paid_amount), "balance": inv.balance,
+                    "total": d(inv.total), "paid_amount": d(inv.paid_amount),
+                    "refunded_amount": d(inv.refunded_amount), "balance": inv.balance,
                     "lines": lines})
     total = sum((i["total"] for i in out), ZERO)
     paid = sum((i["paid_amount"] for i in out), ZERO)
@@ -343,7 +344,8 @@ async def visit_statement(session: AsyncSession, visit_id: uuid.UUID) -> dict[st
         "subtotal": sum((d(inv.subtotal) for inv in invoices), ZERO),
         "discount": sum((d(inv.discount) for inv in invoices), ZERO),
         "tax": sum((d(inv.tax) for inv in invoices), ZERO),
-        "total": total, "paid_amount": paid, "balance": sum((i["balance"] for i in out), ZERO),
+        "total": total, "paid_amount": paid,
+        "refunded_amount": sum((i["refunded_amount"] for i in out), ZERO), "balance": sum((i["balance"] for i in out), ZERO),
         "gst_summary": gst_summary(all_lines),
     }
 

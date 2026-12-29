@@ -2,7 +2,7 @@ import { useState, type ReactNode } from 'react'
 import Dialog from './Dialog'
 
 /** HMS-R039: asks before a step that is hard to undo. With `askReason` the step needs a written reason. */
-export default function ConfirmDialog({ title, children, confirmLabel, cancelLabel = 'Go back', danger = false, askReason, pending = false, error, onConfirm, onClose }: {
+export default function ConfirmDialog({ title, children, confirmLabel, cancelLabel = 'Go back', danger = false, askReason, disabled = false, pending = false, error, onConfirm, onClose }: {
   title: string
   children?: ReactNode
   confirmLabel: string
@@ -10,6 +10,8 @@ export default function ConfirmDialog({ title, children, confirmLabel, cancelLab
   danger?: boolean
   /** The question above the reason field. */
   askReason?: string
+  /** While the fields given as children are not complete. */
+  disabled?: boolean
   pending?: boolean
   error?: string
   onConfirm: (reason: string) => void
@@ -30,7 +32,7 @@ export default function ConfirmDialog({ title, children, confirmLabel, cancelLab
       <div className="flex gap-3">
         <button type="button" data-autofocus={askReason ? undefined : true} disabled={pending} onClick={onClose}
           className="flex-1 rounded-lg border border-gray-300 py-2.5 font-medium text-gray-700 hover:bg-gray-50 disabled:opacity-60">{cancelLabel}</button>
-        <button type="button" disabled={pending || (!!askReason && reason.trim().length < 3)} onClick={() => onConfirm(reason.trim())}
+        <button type="button" disabled={pending || disabled || (!!askReason && reason.trim().length < 3)} onClick={() => onConfirm(reason.trim())}
           className={`flex-1 rounded-lg py-2.5 font-medium text-white disabled:opacity-50 ${danger ? 'bg-red-700 hover:bg-red-800' : 'bg-primary hover:bg-primary/90'}`}>
           {pending ? 'Saving…' : confirmLabel}
         </button>

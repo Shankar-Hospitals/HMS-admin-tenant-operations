@@ -99,3 +99,9 @@
   .list-table-cards > tbody > tr > td[data-label=''],
   .list-table-cards > tbody > tr > td[colspan] { grid-column: 1 / -1; }
 }
+
+/* HMS-R042: a page with a .print-area prints that part alone, over as many sheets as it needs. */
+@media print {
+  body:has(.print-area) *:not(:has(.print-area)):not(.print-area):not(.print-area *) { display: none !important; }
+  body:has(.print-area) *:has(.print-area) { display: block !important; height: auto !important; overflow: visible !important; background: none !important; }
+}

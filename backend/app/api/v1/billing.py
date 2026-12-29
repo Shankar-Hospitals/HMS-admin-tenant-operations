@@ -50,6 +50,7 @@ from app.schemas.invoice import (
     BillingDues,
     BillingWorkItem,
     ApprovalDecision,
+    ApprovalRequestItem,
     ApprovalRequestRead,
     CreditNoteCreate,
     CreditNoteRead,
@@ -180,7 +181,7 @@ async def list_invoices(
 
 @router.get("/worklist", response_model=List[BillingWorkItem])
 async def billing_worklist_page(
-    state: Literal["unpaid", "part_paid", "paid"] = "unpaid",
+    state: Literal["unpaid", "part_paid", "paid", "to_refund"] = "unpaid",
     older: Annotated[bool, Query(description="Unpaid or part-paid bills from before today instead of today's")] = False,
     q: Annotated[str | None, Query(max_length=100, description="Name, phone, UHID, today's token or receipt number; any date and state")] = None,
     page: worklist.Page = 1,
@@ -239,6 +240,9 @@ def _invoice_to_snapshot(invoice: Invoice, visit: Visit | None, patient: Patient
     )
 
 
+BILL_CHANGED = "Money was taken or returned on this bill since you opened it. Check the bill before you try again"
+
+
 async def _record_payment(
     invoice: Invoice,
     payload: InvoicePayment,
@@ -247,6 +251,8 @@ async def _record_payment(
 ) -> Payment:
     if invoice.source == "pharmacy_dispense":
         record_audit(session, current_user=current_user, action="PHARMACY_PAYMENT_INITIATED", resource_type="invoice", resource_id=invoice.id, visit_id=invoice.visit_id, new_value={"invoice_id": str(invoice.id), "dispense_id": str(invoice.pharmacy_dispense_id), "payment_method": payload.payment_method, "amount": str(payload.amount if payload.amount is not None else invoice.balance)})
+    if payload.expected_paid is not None and payload.expected_paid != Decimal(str(invoice.paid_amount or 0)):
+        raise HTTPException(status_code=409, detail=BILL_CHANGED)
     visit = await session.get(Visit, invoice.visit_id)
     try:
         shift = await require_open_shift(session, current_user)  # A-16: counter money belongs to a cash shift
@@ -661,11 +667,13 @@ async def refund_invoice(
     invoice = await _locked_invoice(session, invoice_id)
     if invoice.source == "pharmacy_dispense":
         await _require_pharmacy_permission(session, _, "PHARMACY_BILLING_PAYMENT")
-    if invoice.status != "paid":
-        raise HTTPException(status_code=400, detail="Only fully paid invoices can be refunded")
+    _unchanged(invoice, payload.expected_refunded)
+    if invoice.status not in ("paid", "partially_paid"):
+        raise HTTPException(status_code=400, detail="Only paid invoices can be refunded")
     refundable = Decimal(str(invoice.paid_amount)) - Decimal(str(invoice.refunded_amount or 0))
     if payload.amount is not None and Decimal(str(payload.amount)) != refundable:
         raise HTTPException(status_code=400, detail="Only full invoice refunds are supported here; use a credit note for part of a bill")
+    old_status = invoice.status
     channel, shift = await _refund_channel(session, invoice, _, payload.refund_method)
     note = await _controls(billing_controls.issue_credit_note(session, invoice, _, reason=payload.reason,
                                                               payment_method=channel.payment_method, shift=shift))
@@ -676,8 +684,8 @@ async def refund_invoice(
         resource_type="invoice",
         resource_id=invoice.id,
         visit_id=invoice.visit_id,
-        old_value={"status": "paid", "paid_amount": str(invoice.paid_amount)},
-        new_value={"status": invoice.status, "refund_amount": str(note.total), "credit_note": note.credit_note_number},
+        old_value={"status": old_status, "paid_amount": str(invoice.paid_amount)},
+        new_value={"status": invoice.status, "refund_amount": str(refundable), "credit_note_total": str(note.total), "credit_note": note.credit_note_number},
         reason=payload.reason,
     )
     await session.commit()
@@ -939,7 +947,7 @@ async def _refund_channel(session: AsyncSession, invoice: Invoice, current_user:
     """A-50: money handed back at a counter needs the refunder's open cash shift (share-locked until commit)."""
     channel = await billing_controls.refund_channel(session, invoice, method)
     shift = None
-    if channel.at_counter and invoice.status == "paid":
+    if channel.at_counter and invoice.status in ("paid", "partially_paid"):
         try:
             shift = await require_open_shift(session, current_user)
         except ShiftError as exc:
@@ -952,6 +960,12 @@ async def _locked_invoice(session: AsyncSession, invoice_id: uuid.UUID) -> Invoi
     if not invoice:
         raise HTTPException(status_code=404, detail="Invoice not found")
     return invoice
+
+
+def _unchanged(invoice: Invoice, expected_refunded: Decimal | None) -> None:
+    """HMS-R042: a second click, or a retry after a lost answer, never returns the money twice."""
+    if expected_refunded is not None and expected_refunded != Decimal(str(invoice.refunded_amount or 0)):
+        raise HTTPException(status_code=409, detail=BILL_CHANGED)
 
 
 async def _controls(coro):
@@ -1019,7 +1033,7 @@ async def request_invoice_discount(
     return req
 
 
-@router.get("/approval-requests", response_model=List[ApprovalRequestRead])
+@router.get("/approval-requests", response_model=List[ApprovalRequestItem])
 async def list_approval_requests(
     status_filter: str | None = Query(default="PENDING", alias="status"),
     invoice_id: uuid.UUID | None = None,
@@ -1031,7 +1045,7 @@ async def list_approval_requests(
         stmt = stmt.where(BillingApprovalRequest.status == status_filter.upper())
     if invoice_id:
         stmt = stmt.where(BillingApprovalRequest.invoice_id == invoice_id)
-    return (await session.execute(stmt.limit(200))).scalars().all()
+    return await billing_worklist.with_bills(session, (await session.execute(stmt.limit(200))).scalars().all())
 
 
 async def _decide(request_id: uuid.UUID, approve: bool, payload: ApprovalDecision, session: AsyncSession,
@@ -1083,6 +1097,7 @@ async def create_credit_note(
     invoice = await _locked_invoice(session, invoice_id)
     if invoice.source == "pharmacy_dispense":
         await _require_pharmacy_permission(session, current_user, "PHARMACY_BILLING_PAYMENT")
+    _unchanged(invoice, payload.expected_refunded)
     lines = [(li.invoice_line_id, li.amount) for li in payload.lines] if payload.lines else None
     channel, shift = await _refund_channel(session, invoice, current_user, payload.refund_method)
     note = await _controls(billing_controls.issue_credit_note(session, invoice, current_user, reason=payload.reason,
@@ -1113,4 +1128,5 @@ async def _credit_note_read(session: AsyncSession, note_id: uuid.UUID) -> dict:
     lines = (await session.execute(select(CreditNoteLine).where(CreditNoteLine.credit_note_id == note_id))).scalars().all()
     refund = await session.scalar(select(Refund).where(Refund.credit_note_id == note_id))
     return {**CreditNoteRead.model_validate(note, from_attributes=True).model_dump(exclude={"lines", "refund_id"}),
-            "lines": lines, "refund_id": refund.id if refund else None}
+            "lines": lines, "refund_id": refund.id if refund else None,
+            "refund_amount": refund.amount if refund else None, "refund_method": refund.payment_method if refund else None}

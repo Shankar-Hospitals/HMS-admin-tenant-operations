@@ -337,6 +337,11 @@ export interface Invoice {
   razorpay_order_id?: string
   razorpay_payment_id?: string
   receipt_number?: string
+  /** Text, as sent. */
+  refunded_amount?: string
+  /** HMS-R042: overpaid after a move to a cheaper doctor. */
+  refund_due?: string
+  cancel_reason?: string | null
 }
 
 export interface Appointment {

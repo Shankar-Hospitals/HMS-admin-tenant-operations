@@ -14,25 +14,27 @@ import ListTable from '@/components/shared/ListTable'
 import { identityText } from '@/lib/patientLabel'
 import StatusBadge from '@/components/shared/StatusBadge'
 import PageHeader from '@/components/shared/PageHeader'
+import { useHasRole } from '@/lib/roles'
+import { REFUND_ROLES, rupees } from './money'
 
 const TABS: { id: BillState; label: string; empty: string }[] = [
   { id: 'unpaid', label: 'Unpaid', empty: 'No unpaid bills.' },
   { id: 'part_paid', label: 'Part-paid', empty: 'No part-paid bills.' },
   { id: 'paid', label: 'Paid today', empty: 'No bill has been paid today.' },
+  { id: 'to_refund', label: 'To return', empty: 'No money has to be returned.' },
 ]
 
-const rupees = (value: string) => Number(value).toLocaleString('en-IN', { style: 'currency', currency: 'INR' })
-
 function RowAction({ row }: { row: BillingWorkItem }) {
+  const mayRefund = useHasRole(...REFUND_ROLES)
   const button = 'rounded-lg px-3 py-1.5 text-xs font-medium'
   if (row.status === 'no_bill') {
     return <Link to={`/billing?visitId=${row.visit_id}`} className={`${button} border border-primary text-primary`}>Make bill</Link>
   }
-  if (row.status === 'cancelled' || row.status === 'refunded') return null
-  const due = Number(row.balance) > 0
+  const back = mayRefund && Number(row.refund_due) > 0
+  const due = !back && Number(row.balance) > 0 && row.status !== 'cancelled' && row.status !== 'refunded'
   return (
-    <Link to={`/billing?visitId=${row.visit_id}&invoiceId=${row.id}`} className={`${button} ${due ? 'bg-primary text-white' : 'border border-gray-300 text-gray-700'}`}>
-      {due ? 'Collect' : 'Open'}
+    <Link to={`/billing?visitId=${row.visit_id}&invoiceId=${row.id}`} className={`${button} ${due || back ? 'bg-primary text-white' : 'border border-gray-300 text-gray-700'}`}>
+      {back ? 'Return money' : due ? 'Collect' : 'Open'}
     </Link>
   )
 }
@@ -47,7 +49,7 @@ export default function BillingHome() {
     const timer = setTimeout(() => setSearch(text.trim()), 300)
     return () => clearTimeout(timer)
   }, [text])
-  const showOlder = older && tab !== 'paid'
+  const showOlder = older && (tab === 'unpaid' || tab === 'part_paid')
 
   const list = useWorklist(['billing-home', 'list', tab, showOlder, search],
     paging => billingService.worklist({ state: tab, older: showOlder, ...(search ? { q: search } : {}), ...paging }), { refetchInterval: 30_000 })
@@ -82,7 +84,7 @@ export default function BillingHome() {
               </button>
             ))}
           </div>
-          {tab !== 'paid' && (
+          {(tab === 'unpaid' || tab === 'part_paid') && (
             <label className="flex items-center gap-2 text-sm text-gray-700">
               <input type="checkbox" checked={older} onChange={e => setOlder(e.target.checked)} /> From earlier days
             </label>
@@ -110,7 +112,7 @@ export default function BillingHome() {
                     <p className="mt-1 text-xs text-gray-600">{[row.source === 'pharmacy_dispense' && 'Pharmacy', row.receipt_number, new Date(row.created_at).toLocaleDateString('en-IN')].filter(Boolean).join(' · ')}</p>
                   </td>
                   {row.status === 'no_bill' ? <td colSpan={3} /> : (
-                    <><td className="px-4 py-3">{rupees(row.total)}</td><td className="px-4 py-3">{rupees(row.paid_amount)}{Number(row.refund_due) > 0 && <p className="text-xs font-medium text-red-700">Visit cancelled: return {rupees(row.refund_due!)}</p>}</td><td className="px-4 py-3 font-medium">{rupees(row.balance)}</td></>
+                    <><td className="px-4 py-3">{rupees(row.total)}</td><td className="px-4 py-3">{rupees(row.paid_amount)}{Number(row.refund_due) > 0 && <p className="text-xs font-medium text-red-700">{row.visit_cancelled ? 'Visit cancelled: return' : 'Return'} {rupees(row.refund_due!)}</p>}</td><td className="px-4 py-3 font-medium">{rupees(row.balance)}</td></>
                   )}
                   <td className="px-4 py-3 text-right"><RowAction row={row} /></td>
                 </tr>

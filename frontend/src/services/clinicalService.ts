@@ -103,12 +103,49 @@ export interface BillingApprovalRequest {
   amount?: string | null
   percent?: string | null
   reason: string
+  requested_by?: string
   requested_role: string
   requested_at: string
   decision_note?: string | null
+  /** The bill it is about, in the list only (HMS-R042). */
+  visit_id?: string | null
+  patient_name?: string | null
+  uhid?: string | null
+  patient_age?: string | null
+  patient_gender?: string | null
+  bill_total?: string | null
 }
 
-export type BillState = 'unpaid' | 'part_paid' | 'paid'
+// HMS-R042: the money screens. Money is text, as sent.
+export interface BillPayment { id: string; amount: number; payment_method: string; status: string; transaction_reference?: string | null; gateway?: string | null; paid_at: string }
+export interface BillLine { id: string; line_no: number; description: string; qty: string; rate: string; discount: string; gst_rate: string; total: string }
+export interface CreditNote {
+  id: string
+  credit_note_number: string
+  reason: string
+  total: string
+  refund_amount?: string | null
+  refund_method?: string | null
+  created_at?: string | null
+  lines: { invoice_line_id: string; description: string; total: string }[]
+}
+export interface DiscountLimit { role: string; max_percent: string; max_amount: string }
+export interface VisitStatement {
+  visit_id: string
+  invoices: { id: string; source?: string | null; status: string; receipt_number?: string | null; total: string; paid_amount: string; refunded_amount: string; balance: string; lines: BillLine[] }[]
+  subtotal: string
+  discount: string
+  tax: string
+  total: string
+  paid_amount: string
+  refunded_amount: string
+  balance: string
+  gst_summary: { gst_rate: string; taxable_value: string; cgst: string; sgst: string; igst: string }[]
+}
+export interface PaymentInput { payment_method: string; amount?: number; transaction_reference?: string; expected_paid?: number }
+export interface ReturnMoneyInput { reason: string; lines?: { invoice_line_id: string; amount: string }[]; refund_method?: string; expected_refunded: string }
+
+export type BillState = 'unpaid' | 'part_paid' | 'paid' | 'to_refund'
 
 /** A row of the billing home (HMS-R009). `no_bill`: a visit of today that nobody has billed yet. Money is text, as sent. */
 export interface BillingWorkItem {
@@ -126,6 +163,7 @@ export interface BillingWorkItem {
   paid_amount: string
   balance: string
   refund_due?: string
+  visit_cancelled?: boolean
   receipt_number?: string
   created_at: string
 }
@@ -135,8 +173,8 @@ export interface BillingDues { today_total: string; today_count: number; older_t
 export type QueueBill = Pick<Invoice, 'visit_id' | 'id' | 'status'> & { total: string; razorpay_order_id?: string | null }
 
 export const billingService = {
-  listApprovals: (status = 'PENDING') =>
-    apiClient.get<BillingApprovalRequest[]>('/billing/approval-requests', { params: { status } }).then(r => r.data),
+  listApprovals: (status = 'PENDING', invoice_id?: string) =>
+    apiClient.get<BillingApprovalRequest[]>('/billing/approval-requests', { params: { status, invoice_id } }).then(r => r.data),
 
   decideApproval: (id: string, approve: boolean, note?: string) =>
     apiClient.post<BillingApprovalRequest>(`/billing/approval-requests/${id}/${approve ? 'approve' : 'reject'}`, { note })
@@ -169,17 +207,38 @@ export const billingService = {
       .then(r => (r.data.source === 'visit' && !['cancelled', 'refunded'].includes(r.data.status) ? r.data : null))
       .catch(err => { if (err?.response?.status === 404) return null; throw err }),
 
-  pay: (invoiceId: string, payment_method: string) =>
-    apiClient.post<Invoice>(`/billing/${invoiceId}/pay`, { payment_method }).then(r => r.data),
+  /** The whole balance, or `amount` of it. */
+  pay: (invoiceId: string, data: PaymentInput) =>
+    apiClient.post<Invoice>(`/billing/${invoiceId}/pay`, data).then(r => r.data),
 
-  recordPayment: (invoiceId: string, data: { payment_method: string; amount?: number; transaction_reference?: string }) =>
-    apiClient.post(`/billing/${invoiceId}/payments`, data).then(r => r.data),
+  payments: (invoiceId: string) =>
+    apiClient.get<BillPayment[]>(`/billing/${invoiceId}/payments`).then(r => r.data),
+
+  lines: (invoiceId: string) =>
+    apiClient.get<BillLine[]>(`/billing/${invoiceId}/lines`).then(r => r.data),
+
+  creditNotes: (invoiceId: string) =>
+    apiClient.get<CreditNote[]>(`/billing/${invoiceId}/credit-notes`).then(r => r.data),
+
+  /** Gives money back with a credit note: the lines given, or everything that was paid. */
+  returnMoney: (invoiceId: string, data: ReturnMoneyInput) =>
+    apiClient.post<CreditNote>(`/billing/${invoiceId}/credit-notes`, data).then(r => r.data),
+
+  /** True when the bill is cancelled, false when a hospital admin still has to approve it. */
+  cancel: (invoiceId: string, reason: string) =>
+    apiClient.post(`/billing/${invoiceId}/cancel`, { reason }).then(r => r.status !== 202),
+
+  statement: (visitId: string) =>
+    apiClient.get<VisitStatement>(`/billing/visit/${visitId}/statement`).then(r => r.data),
+
+  discountLimits: () =>
+    apiClient.get<DiscountLimit[]>('/billing/discount-limits').then(r => r.data),
+
+  setDiscountLimit: (role: string, data: { max_percent: string; max_amount: string }) =>
+    apiClient.put<DiscountLimit>(`/billing/discount-limits/${role}`, data).then(r => r.data),
 
   getReceipt: (invoiceId: string) =>
     apiClient.get<Invoice>(`/billing/${invoiceId}/receipt`).then(r => r.data),
-
-  refund: (invoiceId: string, data: { amount?: number; reason: string }) =>
-    apiClient.post<Invoice>(`/billing/${invoiceId}/refund`, data).then(r => r.data),
 
   syncPayment: (invoiceId: string) =>
     apiClient.post<Invoice>(`/billing/${invoiceId}/sync-payment`).then(r => r.data),

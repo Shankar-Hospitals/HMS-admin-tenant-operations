@@ -134,6 +134,7 @@ stateDiagram-v2
     pending --> partially_paid: payment < balance
     pending --> paid: payment = balance
     partially_paid --> paid: payment = balance
+    partially_paid --> refunded: everything paid is returned, bill closed (HMS-R042)
     paid --> partially_paid: charge added (lab, procedure) after a payment
     paid --> pending: charge added to a ₹0 paid bill
     draft --> cancelled

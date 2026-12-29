@@ -204,6 +204,7 @@ async def _reprice(session: AsyncSession, visit: Visit, doctor: Doctor, patient:
                 bill.payment_method = None
         elif bill.status == "paid":
             bill.paid_at = bill.paid_at or now
+        bill.refund_due = refund
         return refund
     await registration_bill(session, visit, doctor, fee, waive_fee=waived, uhid=patient.uhid, now=now)
     return ZERO
