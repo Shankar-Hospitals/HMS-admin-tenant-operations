@@ -52,7 +52,7 @@ test.describe.serial('Release A Nurse Roster real-role workflow', () => {
     await page.getByRole('button', { name: 'New Roster Entry' }).click()
     const rosterForm = page.getByRole('heading', { name: 'New Roster Entry' }).locator('..')
     await rosterForm.getByRole('combobox').first().selectOption({ label: 'E2E Nurse A' })
-    await page.getByLabel('Department').selectOption({ label: 'E2E General Medicine' })
+    await rosterForm.getByLabel('Department').selectOption({ label: 'E2E General Medicine' })
     await page.getByLabel('Room').fill('RA-5 Ward')
     const create = page.waitForResponse(response => response.url().endsWith('/api/v1/nurse-roster') && response.request().method() === 'POST')
     await page.getByRole('button', { name: 'Save' }).click()
