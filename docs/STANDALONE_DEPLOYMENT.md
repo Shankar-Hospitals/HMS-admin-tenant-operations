@@ -10,9 +10,9 @@ Nothing here touches them. `docs/DEPLOYMENT.md` describes the older, optional Do
 | Worker (outbox, periodic jobs) | `python -m app.worker` | `infra/systemd/hms-worker.service` |
 | Frontend | `frontend/dist` copied to `/var/www/hms` | built by `npm run build` |
 | nginx site | its own `server` block for the HMS domain, HTTPS | `infra/nginx/hms-site.conf.example`, `infra/nginx/hms-proxy.conf` |
-| Nightly backup | 01:30 server time, kept off the server | `infra/backup/hms-backup.sh`, `infra/systemd/hms-backup.{service,timer}` |
-| Restore test | into a disposable database | `infra/backup/hms-restore-check.sh` |
-| Health monitoring | every 5 minutes, alert webhook | `infra/monitoring/hms-healthcheck.sh`, `infra/systemd/hms-healthcheck.{service,timer}` |
+| Backup of the database and documents | every 15 minutes, encrypted, kept off the server | `infra/backup/hms-backup.sh`, `infra/systemd/hms-backup.{service,timer}` |
+| Restore, and restore test | clean server, or a disposable database | `infra/backup/hms-restore.sh`, `infra/backup/hms-restore-check.sh` |
+| Checks and alerts | every 2 minutes, alert to a named person | `infra/monitoring/hms-healthcheck.sh`, `infra/systemd/hms-healthcheck.{service,timer}` |
 
 Adjust `User=` and the `/app/HMS` paths in the unit files if the server layout differs.
 
@@ -68,14 +68,44 @@ Steps:
    `sudo certbot certonly --webroot -w /var/www/certbot -d <HMS domain>`, then enable the whole file.
    Run `sudo nginx -t && sudo systemctl reload nginx`. `nginx -t` checks the insurance app's config too: if it
    fails, fix only the HMS file. Certbot's timer renews the certificate.
-9. **Backup and alert configuration.** Create `/etc/hms/backup.env` (`chmod 600`):
+
+   **Sign-in limits (HMS-R025).** All staff behind the hospital's router share one internet address, so the limits in
+   this file count for the whole hospital: 60 sign-ins at once and then one a second; 100 session renewals at once and
+   then ten a second. Guessing one person's password is stopped by HMS itself, which locks the account
+   (`LOGIN_MAX_FAILED_ATTEMPTS`). A server that already runs HMS needs the new file copied and nginx reloaded. If staff
+   see "Too many sign-ins from this hospital", raise `burst` of `hms_auth`. `scripts/ci/signin-burst.sh` checks the file.
+9. **Backup and alert configuration.** First make the backup key **on another computer, not on this server**. The
+   copies can be read only with the private key, so keep that file and its passphrase with the master key (step 4),
+   in two places. If it is lost, no backup can be read.
+   ```bash
+   gpg --quick-generate-key "HMS backup" rsa3072 encr,sign never    # asks for a passphrase
+   gpg --armor --export "HMS backup" > hms-backup-public.asc        # copy this one to /etc/hms/ on the server
+   gpg --armor --export-secret-keys "HMS backup" > hms-backup-private.asc     # never on the server
+
+   # prove that the saved file can read a backup, with an empty keyring:
+   echo test | gpg --trust-model always --recipient-file hms-backup-public.asc --encrypt > test.gpg
+   mkdir -m 700 /tmp/keytest && gpg --homedir /tmp/keytest --import hms-backup-private.asc
+   gpg --homedir /tmp/keytest --decrypt test.gpg                    # must print: test
+   gpgconf --homedir /tmp/keytest --kill all; rm -r /tmp/keytest test.gpg
+   ```
+   Use `rsa3072` as written. With gpg 2.4.8 (Ubuntu 26.04), a key of the default kind cannot be read back from its
+   saved file ("Bad secret key"), so its backups could not be restored.
+   Then create `/etc/hms/backup.env` (`chmod 600`, readable by the service user):
    ```
    HMS_BACKUP_REMOTE=rsync:backup@backup-host:/srv/hms     # or rclone:remote:bucket/hms
-   HMS_BACKUP_KEEP_DAYS=14
+   HMS_BACKUP_PUBLIC_KEY=/etc/hms/hms-backup-public.asc
+   HMS_BACKUP_KEEP_HOURS=24      # every 15-minute backup
+   HMS_BACKUP_KEEP_DAYS=14       # the first of each day, on this server
    ```
-   For alerts, create `/etc/hms/monitoring.env` (`chmod 600`) containing `HMS_ALERT_WEBHOOK=https://...`.
+   The service user needs `/var/backups/hms`: `sudo install -d -m 700 -o devuser /var/backups/hms`. `rsync` and
+   `gpg` must be installed. The first run encrypts every existing document (about 40 seconds per 10,000).
+   For alerts, create `/etc/hms/monitoring.env` (`chmod 600`) as section 5 describes.
    Run one backup by hand with `sudo systemctl start hms-backup`, check `journalctl -u hms-backup`, and confirm
-   the file arrived on the target. Then do the restore test (section 4).
+   `recent/`, `daily/` and `files/` arrived on the target. Then do the restore test (section 4).
+
+   **Coming from the nightly backup (before HMS-R019):** keep the old timer until the new script has made one complete
+   backup and a restore test has passed, then copy the new unit files and run `sudo systemctl daemon-reload`.
+   Without `HMS_BACKUP_PUBLIC_KEY` the new script sends nothing and fails with exit code 3.
 
 ## 2. Deploy a new version
 
@@ -84,11 +114,13 @@ Migrations run **before** the restart, never from a unit file.
 ```bash
 cd /app/HMS
 git fetch origin && git checkout <release tag or main commit>
-sudo systemctl start hms-backup                               # fresh dump before migrating (wait for it to finish)
+sudo systemctl start hms-backup                               # fresh backup before migrating (wait for it to finish)
+sudo systemctl stop hms-backup.timer                          # a backup and a migration would wait for each other
 cd backend && .venv/bin/pip install -r requirements.txt
 .venv/bin/alembic upgrade head && .venv/bin/alembic heads    # one head
 cd ../frontend && npm ci && npm run build && sudo rsync -a --delete dist/ /var/www/hms/
 sudo systemctl restart hms-api hms-worker
+sudo systemctl start hms-backup.timer
 curl -fsS http://127.0.0.1:8100/health/ready
 ```
 
@@ -107,46 +139,102 @@ bill. Note the deployed commit in the release log.
      plain column and needs the master key.
 3. After a rollback, run the health check and the smoke test, then tell the users to sign out and sign in again.
 
-## 4. Restore test
+## 4. Backup and restore
+
+### What is kept
+
+| Where | What | How long |
+| --- | --- | --- |
+| This server, `/var/backups/hms/hms-*.dump` | database only, for a quick rollback | every one for 24 hours, the first of each day for 14 days |
+| Off the server, `recent/` | database and list of documents, every 15 minutes | 24 hours |
+| Off the server, `daily/` | the same, the first of each day (UTC) | until you delete it |
+| Off the server, `files/` | each document once, named by its checksum | until you delete it |
+
+Everything off the server is encrypted. HMS never deletes `daily/` or `files/` there, so a lost or attacked server
+cannot empty them; watch their size. The integration master key is not in the backup (section 1, step 4).
+
+**Loss window: about 15 minutes. Time to restore: record it in the table below.** These are the BD-10 targets
+(15 minutes and 4 hours). Decrypting takes about 2.5 minutes per 10,000 documents, so 4 hours is enough for several
+hundred thousand. The database is dumped in full each time instead of using PostgreSQL WAL archiving: WAL
+covers the whole PostgreSQL server, so it would need a restart of, and would copy, the insurance app's database too. If one
+dump starts to take more than about 5 minutes, move HMS to its own PostgreSQL and turn on WAL archiving there.
+
+### Restore on a clean server
+
+1. Do steps 1 to 4 of section 1 with an **empty** `hms` database and the saved master key. Do not run migrations and do
+   not start the services.
+2. Fetch the off-server folder, for example `rsync -a backup@backup-host:/srv/hms/ /srv/hms-fetched/`.
+3. Bring the private key, restore, and remove the key again:
+   ```bash
+   export HMS_RESTORE_DATABASE_URL=postgresql://hms_user:...@localhost:5432/hms
+   infra/backup/hms-restore.sh --from /srv/hms-fetched --uploads /app/HMS/uploads --key /path/hms-backup-private.asc
+   ```
+   Use `/app/uploads` instead if that folder exists on the new server, because HMS then reads documents from there.
+   Add `--backup hms-YYYYmmdd-HHMMSS` for an older one. The script refuses a database or folder that is not empty.
+4. Check out the HMS version that was running, run `alembic upgrade head`, then continue with section 1 from step 6.
+
+The script checks every file, compares the documents with the database, and prints how long it took and how old the
+backup was. Exit code 4 means everything in the backup came back, but the database names documents that were
+already missing on the old server.
+
+### Restore test
 
 This proves that the backups can be used. Run it after the first install, then once a month, and after any change
-to the backup setup.
+to the backup setup. Do it on another machine where possible, because it needs the private key.
 
 ```bash
 export HMS_RESTORE_DATABASE_URL=postgresql://hms_user:...@localhost:5432/hms_restore_check
-infra/backup/hms-restore-check.sh                  # newest dump in /var/backups/hms
-infra/backup/hms-restore-check.sh /path/to/hms-YYYYmmdd-HHMMSS.dump   # a copy fetched back from the off-server target
+infra/backup/hms-restore-check.sh --offsite /srv/hms-fetched --key /path/hms-backup-private.asc   # everything
+infra/backup/hms-restore-check.sh                  # only the newest local database dump
 ```
 
 The script refuses any database whose name doesn't end in `_restore_check`, so it can never touch `hms` or
-`hms_test`. Each run:
+`hms_test`. It does the full restore above, checks that the Alembic version and each tenant's core tables are
+present, prints row counts per tenant (no patient data), then empties the database and deletes the documents.
 
-- verifies the checksum;
-- restores the dump;
-- checks that the Alembic version and each tenant's core tables are present;
-- prints row counts per tenant (counts only, no patient data);
-- empties the database again.
-
-Record each run below. The A-23 acceptance needs at least one run from a copy fetched back from the off-server
+Record each run below, with the time and the age of the backup that the script prints. The acceptance of A-23 and HMS-R019 needs at least one run from a copy fetched back from the off-server
 target.
 
-| Date | Environment | Dump (file, size) | Source (local / off-server) | Result | By |
+| Date | Environment | Dump (file, size) | Source (local / off-server) | Result, time taken, age of the backup | By |
 | --- | --- | --- | --- | --- | --- |
+| 29 Dec 2026 | Development container, made-up data | 5,000 documents, 0.5 GB, empty database | copy of the off-server folder | OK, 71 seconds | Claude (HMS-R019) |
 | _pending: needs `hms_restore_check` created by the DBA_ | | | | | |
 
 ## 5. Monitoring
 
-- **`/health/ready`** returns 200 when the database, Redis and the worker heartbeat are fine. A 503 names the
-  failing part. `hms-healthcheck.timer` calls it every 5 minutes and posts to `HMS_ALERT_WEBHOOK` on failure.
-  Point an external uptime monitor at `https://<HMS domain>/health/ready` as well, so that a dead server also
-  raises an alert.
-- **Backups**: `hms-backup.service` exits non-zero if the dump fails, and exits 2 when no off-server target is
-  set. Check with `systemctl list-timers hms-*` and `systemctl status hms-backup`.
-- **Errors**: `journalctl -u hms-api -p err` and `journalctl -u hms-worker -p err`. HMS logs mask phone numbers
-  and never log Aadhaar, OTPs or tokens.
-- **Worker queue**: dead outbox events and stuck notifications. The queries are in `docs/GO_LIVE_RUNBOOK.md`,
-  section 6.
+`hms-healthcheck.timer` runs every 2 minutes and sends one message to a chat (Slack, Teams or Google Chat) when something
+is wrong, again every 30 minutes while it lasts, and once more when it is over (HMS-R027). It reports:
 
+| What | When |
+| --- | --- |
+| HMS, database, Redis or worker is down | `/health/ready` does not return 200 |
+| Backup | the last one failed, or none is complete for 60 minutes. Looks once `/var/backups/hms` exists |
+| Server errors | any, with the kind, the place in the code and the code the user sees |
+| Worker is behind | a job has waited 5 minutes |
+| Jobs given up | a new one, after all retries. Queries: `docs/GO_LIVE_RUNBOOK.md`, section 6 |
+| Patient messages failed | 5 or more in 15 minutes |
+| Disk | 85% full |
+
+Create `/etc/hms/monitoring.env` (`chmod 600`):
+```
+HMS_ALERT_WEBHOOK=https://...        # incoming webhook of the chat; without it only the journal has the alert
+HMS_ALERT_CONTACT=<name of the person on call>
+```
+The other limits are listed at the top of `infra/monitoring/hms_healthcheck.py`. Send a test alert with
+`sudo systemd-run --pipe -p EnvironmentFile=/etc/hms/monitoring.env /app/HMS/infra/monitoring/hms-healthcheck.sh --test`.
+Alerts and logs hold no patient data: an error is written as its kind and its place in the code, without its text,
+because a database error quotes the patient's row. Request lines leave out everything after the question mark.
+
+**Alert drill**, before go-live and after a change here, each within 5 minutes: `sudo systemctl stop hms-worker`, then start
+it again; and make one backup fail by setting `HMS_BACKUP_PUBLIC_KEY` to a file that does not exist, then set it back.
+
+- **Outside check.** Point an external uptime monitor at `https://<HMS domain>/health/ready` as well, because a server
+  that is off cannot send an alert.
+- **Finding an error.** The user's message and the alert give an 8-character code:
+  `journalctl -u hms-api --since today | grep -A40 <code>`. All errors: `journalctl -u hms-api | grep " ERROR "`, and the
+  same with `hms-worker`.
+- **Backup exit codes.** `hms-backup.service` exits 1 on a failure, 2 with no off-server target and 3 with no key.
+  Check with `systemctl list-timers hms-*` and `journalctl -u hms-backup`.
 - **Load**: `scripts/load/morning_rush.py` plays 50 staff with their pages open while patients arrive (HMS-R005).
   It creates made-up patients, so run it only against a test hospital, never against a hospital in use. The top of the
   file explains the settings.

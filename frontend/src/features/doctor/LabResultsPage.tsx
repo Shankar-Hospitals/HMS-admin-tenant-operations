@@ -17,6 +17,7 @@ import { visitService } from '@/services/visitService'
 import type { LabOrder, LabResultFlag, Visit } from '@/types/common'
 import { flagLabel } from '@/features/lab/criticalText'
 import ListState from '@/components/shared/ListState'
+import { localDay } from '@/lib/localDay'
 
 interface ResultEncounter {
   visit: Visit
@@ -151,7 +152,7 @@ export default function DoctorLabResultsPage() {
   const filteredRows = dateRange.from || dateRange.to
     ? tableRows.filter(row => {
         if (!row.verifiedAt) return false
-        const rowDate = new Date(row.verifiedAt).toISOString().split('T')[0]
+        const rowDate = localDay(new Date(row.verifiedAt))
         const fromMatch = !dateRange.from || rowDate >= dateRange.from
         const toMatch = !dateRange.to || rowDate <= dateRange.to
         return fromMatch && toMatch

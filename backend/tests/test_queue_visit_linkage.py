@@ -29,8 +29,10 @@ from app.db.base import Base
 from app.models.tenant.audit_log import AuditLog
 from app.models.tenant.invoice import Invoice
 from app.models.tenant.lab_order import LabOrder, LabResult
+from app.models.tenant.lab_sample import LabSample
 from app.models.tenant.patient import Patient
 from app.models.tenant.patient_allergy import HospitalSetting
+from app.models.tenant.patient_route import PatientRouteStep
 from app.models.tenant.vitals import Vitals
 from app.models.tenant.queue_token import QueueToken
 from app.models.tenant.visit import Visit, VisitStatus
@@ -48,7 +50,7 @@ _TABLES = [
     Visit.__table__,
     QueueToken.__table__,
     LabOrder.__table__,
-    LabResult.__table__,
+    LabResult.__table__, LabSample.__table__, PatientRouteStep.__table__,  # HMS-R018: shown with each order
     AuditLog.__table__,
     Invoice.__table__,  # HMS-R011: a cancelled token settles the visit's bills
 ]

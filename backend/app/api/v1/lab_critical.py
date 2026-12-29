@@ -9,10 +9,11 @@ from app.api.dependencies import get_facility_id
 from app.core.dependencies import require_feature, require_role
 from app.db.engine import get_session
 from app.models.tenant.lab_test_master import LabTestMaster
+from app.schemas.lab import LabVerificationSettings
 from app.schemas.lab_critical import (
     CriticalAcknowledge, CriticalAlertRead, CriticalAlertSettings, CriticalAlertSummary, CriticalInform, CriticalLimits,
 )
-from app.services import hospital_settings, lab_critical
+from app.services import hospital_settings, lab_critical, lab_samples
 from app.services.audit_service import record_audit
 from app.websocket.manager import ws_manager
 
@@ -83,6 +84,29 @@ async def put_critical_settings(
     await hospital_settings.set_setting(session, lab_critical.SETTINGS_KEY, new, updated_by=uuid.UUID(current_user["sub"]))
     record_audit(session, current_user=current_user, action="UPDATE", resource_type="hospital_setting",
                  resource_id=lab_critical.SETTINGS_KEY, old_value=old, new_value=new)
+    await session.commit()
+    return new
+
+
+@router.get("/verification-settings", response_model=LabVerificationSettings)
+async def get_verification_settings(
+    session: AsyncSession = Depends(get_session),
+    _: dict = Depends(require_role("lab_technician", "hospital_admin")),
+):
+    """Whether a second person must verify lab results (HMS-R018)."""
+    return await lab_samples.get_settings(session)
+
+
+@router.put("/verification-settings", response_model=LabVerificationSettings)
+async def put_verification_settings(
+    payload: LabVerificationSettings,
+    session: AsyncSession = Depends(get_session),
+    current_user: dict = Depends(require_role("hospital_admin")),
+):
+    old, new = await lab_samples.get_settings(session), payload.model_dump()
+    await hospital_settings.set_setting(session, lab_samples.SETTINGS_KEY, new, updated_by=uuid.UUID(current_user["sub"]))
+    record_audit(session, current_user=current_user, action="UPDATE", resource_type="hospital_setting",
+                 resource_id=lab_samples.SETTINGS_KEY, old_value=old, new_value=new)
     await session.commit()
     return new
 

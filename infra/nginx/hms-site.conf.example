@@ -8,11 +8,13 @@
 #
 # The frontend is the output of `npm run build` (frontend/dist), copied to /var/www/hms by the deploy steps.
 
-limit_req_zone $binary_remote_addr zone=hms_auth:10m rate=10r/m;
+limit_req_zone $binary_remote_addr zone=hms_auth:10m rate=60r/m;
+limit_req_zone $binary_remote_addr zone=hms_session:10m rate=10r/s;
 limit_req_zone $binary_remote_addr zone=hms_public:10m rate=5r/s;
 limit_req_zone $binary_remote_addr zone=hms_api:10m rate=60r/s;
 
-# Access-log line without the query string: WebSocket clients pass their token as ?token=...
+# Access-log line without the query string: it can hold a search for a patient (HMS-R027), and WebSocket clients pass
+# their token as ?token=...
 log_format hms_noquery '$remote_addr - $remote_user [$time_local] "$request_method $uri" $status '
                        '$body_bytes_sent "$http_user_agent"';
 
@@ -47,13 +49,22 @@ server {
     add_header Referrer-Policy strict-origin-when-cross-origin always;
 
     client_max_body_size 20M;
-    access_log /var/log/nginx/hms.access.log;
+    access_log /var/log/nginx/hms.access.log hms_noquery;
     error_log  /var/log/nginx/hms.error.log warn;
 
     root /var/www/hms;
 
-    location ~ ^/api/v1/auth/(login|refresh|logout) {
-        limit_req zone=hms_auth burst=5 nodelay;
+    # HMS-R025: a hospital's staff share one internet address, so these two limits are for the whole hospital: 60 people
+    # may sign in at once, then one a second. Guessing one person's password is stopped by the account lock (A-45).
+    location ~ ^/api/v1/auth/login {
+        limit_req zone=hms_auth burst=60 nodelay;
+        limit_req_status 429;
+        include /etc/nginx/hms-proxy.conf;
+    }
+
+    # Open pages renew their session by themselves every hour, all together after a shift starts.
+    location ~ ^/api/v1/auth/(refresh|logout) {
+        limit_req zone=hms_session burst=100 nodelay;
         limit_req_status 429;
         include /etc/nginx/hms-proxy.conf;
     }
@@ -80,7 +91,6 @@ server {
     }
 
     location /ws/ {
-        access_log /var/log/nginx/hms.access.log hms_noquery;
         include /etc/nginx/hms-proxy.conf;
         proxy_http_version 1.1;
         proxy_set_header Upgrade $http_upgrade;

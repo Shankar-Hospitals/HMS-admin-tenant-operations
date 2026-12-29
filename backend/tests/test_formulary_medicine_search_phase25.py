@@ -1,5 +1,6 @@
 import uuid
-from datetime import datetime, timedelta, timezone
+from datetime import datetime, timedelta
+from zoneinfo import ZoneInfo
 from decimal import Decimal
 
 import pytest
@@ -31,7 +32,7 @@ DOCTOR = {"sub": str(uuid.uuid4()), "role": "doctor", "tenant_schema": "tenant_a
 
 
 def _business_date():
-    return datetime.now(timezone.utc).date()
+    return datetime.now(ZoneInfo("Asia/Kolkata")).date()   # the hospital's day (HMS-R028)
 
 
 @pytest_asyncio.fixture

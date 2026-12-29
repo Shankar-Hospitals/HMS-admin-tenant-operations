@@ -1,8 +1,8 @@
 """
 Queue tokens API — priority-based token allocation engine.
 
-Priority ordering for token_no assignment:
-  emergency > senior_citizen > normal
+Lists are ordered by priority (``queue_sla.PRIORITY_ORDER``), then by token number:
+  emergency > urgent > pregnant > disabled > senior_citizen > normal
 
 Token numbering is per-department per-day when department_id is provided,
 falling back to per-queue_type per-day for legacy/undepartment tokens.
@@ -11,16 +11,17 @@ Daily sequence resets at midnight.
 import asyncio
 import uuid
 from decimal import Decimal
-from datetime import date, datetime, timezone
+from datetime import datetime, timezone
 from typing import List, Optional
 
 from fastapi import APIRouter, Depends, HTTPException, Query, status
-from sqlalchemy import case, select
+from sqlalchemy import case, func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.dependencies import ensure_feature_enabled, get_current_user, require_role, require_feature
 from app.core.config import settings
 from app.core.razorpay_service import create_razorpay_order
+from app.services.hospital_day import today_window
 from app.services.razorpay_keys import tenant_razorpay_keys
 from app.db.engine import get_session
 from app.models.tenant.appointment import Appointment
@@ -34,7 +35,7 @@ from app.schemas.queue_summary import QueueStageSummary, QueueSummaryRead
 from app.services.audit_service import record_audit
 from app.services import follow_up, vital_flags
 from app.services.invoice_lines import registration_bill
-from app.services.queue_sla import queue_stage_summary
+from app.services.queue_sla import PRIORITY_ORDER, queue_stage_summary
 from app.services.appointment_status import actor_id, can_transition, set_status
 from app.services.facility_service import default_facility
 from app.services.outbox import EventType, appointment_payload, emit_event
@@ -364,7 +365,7 @@ async def list_queue(
     _: dict = Depends(require_role("operations_manager", "receptionist", "nurse", "doctor", "hospital_admin")),
 ):
     """Returns today's queue, sorted by priority then token_no."""
-    today_start = datetime.combine(date.today(), datetime.min.time()).replace(tzinfo=timezone.utc)
+    today_start, _tomorrow = await today_window(session)
     stmt = (
         select(QueueToken, Patient)
         .join(Patient, QueueToken.patient_id == Patient.id)
@@ -379,14 +380,7 @@ async def list_queue(
 
     # Sort: priority ASC (emergency=0), then token_no ASC
     stmt = stmt.order_by(
-        case(
-            (QueueToken.priority == "emergency", 0),
-            (QueueToken.priority == "urgent", 1),
-            (QueueToken.priority == "pregnant", 2),
-            (QueueToken.priority == "disabled", 3),
-            (QueueToken.priority == "senior_citizen", 4),
-            else_=5,
-        ),
+        case(PRIORITY_ORDER, value=QueueToken.priority, else_=PRIORITY_ORDER["normal"]),
         QueueToken.token_no,
     )
 
@@ -414,8 +408,11 @@ async def queue_summary(
     session: AsyncSession = Depends(get_session),
     _: dict = Depends(require_role("operations_manager", "receptionist", "nurse", "doctor", "hospital_admin")),
 ):
+    """Who waits now, of the patients who came today: the same day as the token list on the page."""
+    today_start, _tomorrow = await today_window(session)
     visits = (await session.execute(
         select(Visit).where(
+            func.coalesce(Visit.registered_at, Visit.created_at) >= today_start,
             Visit.status.in_([
                 VisitStatus.WAITING_FOR_NURSE.value,
                 VisitStatus.WAITING_FOR_DOCTOR.value,

@@ -8,7 +8,7 @@ Nothing here starts without approval. Effort is in developer days including test
 | --- | --- | --- | --- | --- |
 | 1, pilot part | Safe to try with real patients in one department | 25 | 69 to 109 | 6 to 9 weeks |
 | 1, cutover part | Safe to leave MocDoc for OPD | 5 | 17 to 27 | 1 to 2 weeks |
-| 2 | Faster, clearer screens | 11 | 38 to 56 | 3 to 5 weeks |
+| 2 | Faster, clearer screens | 12 | 44 to 66 | 3 to 5 weeks |
 | 3 | Complete the patient journey | 16 | 123 to 188 | 10 to 16 weeks |
 | 4 | Emergency, inpatient, theatre, ICU, radiology, home | 7 | 300 to 445 | 25 to 37 weeks |
 | 5 | Machines, AI, CRM, movement tracking | 4 | 96 to 175 | 8 to 15 weeks |

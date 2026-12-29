@@ -15,7 +15,7 @@ import { zodFormResolver } from '@/lib/zodFormResolver'
 import { z } from 'zod'
 import { visitService, vitalsService, consultationService } from '@/services/visitService'
 import { patientService } from '@/services/patientService'
-import { labService } from '@/services/labService'
+import LabReportButton from '@/components/shared/LabReportButton'
 import { useWebSocket } from '@/hooks/useWebSocket'
 import { useRefreshSoon } from '@/hooks/useRefreshSoon'
 import type { Visit, Vitals, PatientHistoryItem, Consultation } from '@/types/common'
@@ -36,18 +36,8 @@ import PatientScreenControl from '@/features/patient-screen/PatientScreenControl
 import PicturePanel from '@/features/patient-screen/PicturePanel'
 import { clearPicture, clearScreen, usePatientScreen } from '@/features/patient-screen/patientScreenStore'
 import { usePatientScreenSetting } from '@/features/patient-screen/usePatientScreenSetting'
+import PriorityBadge from '@/components/shared/PriorityBadge'
 import ListState from '@/components/shared/ListState'
-
-function PriorityBadge({ priority }: { priority?: string }) {
-  if (!priority || priority === 'normal') return null
-  if (priority === 'emergency')
-    return <span className="text-xs bg-red-100 text-red-700 px-2 py-0.5 rounded-full font-semibold border border-red-200">🚨 Emergency</span>
-  if (priority === 'urgent')
-    return <span className="text-xs bg-orange-100 text-orange-800 px-2 py-0.5 rounded-full font-semibold border border-orange-200">Urgent</span>
-  if (priority === 'senior_citizen')
-    return <span className="text-xs bg-amber-100 text-amber-700 px-2 py-0.5 rounded-full font-semibold border border-amber-200">👴 Senior</span>
-  return null
-}
 
 const NO_VISITS: Visit[] = []
 // The old statuses (prescription_done, dispatched_*, billing_pending) are all CONSULTATION_COMPLETED on the server.
@@ -170,30 +160,6 @@ function DiagnosisSelector({ list = 'diagnoses', index, value, setValue }: { lis
   )
 }
 
-function ReportButton({ orderId }: { orderId: string }) {
-  const [loading, setLoading] = useState(false)
-  return (
-    <button
-      disabled={loading}
-      onClick={async () => {
-        setLoading(true)
-        try {
-          const url = await labService.getReportUrl(orderId)
-          window.open(url, '_blank', 'noreferrer')
-        } finally {
-          setLoading(false)
-        }
-      }}
-      className="inline-flex items-center gap-1 text-xs text-blue-600 hover:underline mt-2 disabled:opacity-50"
-    >
-      <svg className="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-        <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M15.172 7l-6.586 6.586a2 2 0 102.828 2.828l6.414-6.586a4 4 0 00-5.656-5.656l-6.415 6.585a6 6 0 108.486 8.486L20.5 13" />
-      </svg>
-      {loading ? 'Opening…' : 'View Report'}
-    </button>
-  )
-}
-
 export default function ConsultationPage() {
   const [selectedVisit, setSelectedVisit] = useState<Visit | null>(null)
   const [existingConsultation, setExistingConsultation] = useState<Consultation | null>(null)
@@ -218,8 +184,8 @@ export default function ConsultationPage() {
 
   // Count of patients still being prepared by nurse
   const { data: preparingVisits = [] } = useQuery({
-    queryKey: ['visits', 'vitals_recorded'],
-    queryFn: () => visitService.list({ status: 'vitals_recorded' }),
+    queryKey: ['visits', 'IN_PRE_VITAL'],
+    queryFn: () => visitService.list({ status: 'IN_PRE_VITAL' }),
     refetchInterval: 30_000,
   })
 
@@ -1098,7 +1064,7 @@ function PatientHistoryPanel({ history, loading }: { history: PatientHistoryItem
                             <p className="text-xs font-medium text-gray-700">
                               {lo.tests?.map((t: { test?: string; test_name?: string }) => t.test_name || t.test).join(', ') || 'Lab tests'}
                             </p>
-                            {lo.status === 'resulted'
+                            {['result_ready', 'verified', 'completed'].includes(lo.status)
                               ? <span className="text-xs px-2 py-0.5 rounded-full font-medium bg-green-100 text-green-700">Results available</span>
                               : <span className="text-xs px-2 py-0.5 rounded-full font-medium bg-gray-100 text-gray-500">Pending</span>
                             }
@@ -1113,7 +1079,7 @@ function PatientHistoryPanel({ history, loading }: { history: PatientHistoryItem
                             </div>
                           )}
                           {lo.result?.report_url && lo.id && (
-                            <ReportButton orderId={lo.id} />
+                            <LabReportButton orderId={lo.id} />
                           )}
                         </div>
                       ))}

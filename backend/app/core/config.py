@@ -43,6 +43,11 @@ class Settings(BaseSettings):
     # Patient notifications (A-05): WhatsApp first, SMS if WhatsApp fails or is
     # still undelivered after this delay.
     WHATSAPP_FALLBACK_DELAY_SECONDS: int = 900
+    # HMS-R023: staff sign-in details by SMS or WhatsApp (app/core/sms.py). Empty: nothing is sent and the screen says so.
+    TWILIO_ACCOUNT_SID: str = ""
+    TWILIO_AUTH_TOKEN: str = ""
+    TWILIO_SMS_FROM_NUMBER: str = ""
+    TWILIO_WHATSAPP_FROM: str = ""             # e.g. whatsapp:+1415...
     # Signed patient document links: absolute base URL patients reach HMS on
     # (e.g. https://hms.example.com) and how long a link stays valid.
     PUBLIC_BASE_URL: str | None = None

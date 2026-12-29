@@ -3,11 +3,12 @@ Prescriptions API — build and retrieve prescriptions for a visit.
 """
 import uuid
 import re
+from datetime import datetime, timezone
 from decimal import Decimal, InvalidOperation
 
 from fastapi import APIRouter, Depends, HTTPException, status
 from fastapi.responses import Response
-from sqlalchemy import select
+from sqlalchemy import delete, select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
@@ -19,6 +20,7 @@ from app.models.tenant.doctor import Doctor
 from app.models.tenant.document import DOCUMENT_TYPE_PRESCRIPTION
 from app.models.tenant.patient import Patient
 from app.models.tenant.prescription import Prescription, PrescriptionItem
+from app.models.tenant.prescription_draft import PrescriptionDraft
 from app.models.tenant.visit import Visit, VisitStatus
 from app.models.tenant.dosage_form import DosageForm
 from app.models.tenant.generic_medicine import GenericMedicine
@@ -31,6 +33,8 @@ from app.schemas.prescription import (
     PatientMedicineView,
     PatientPrescriptionView,
     PrescriptionCreate,
+    PrescriptionDraftForm,
+    PrescriptionDraftRead,
     PrescriptionRead,
     PrescriptionSafetyCheck,
     PrescriptionSafetyCheckRead,
@@ -340,6 +344,7 @@ async def create_prescription(
         visit_id=visit.id,
         new_value={"status": prescription.status, "medicines": medicines_data, "has_lab_tests": bool(payload.lab_tests)},
     )
+    await session.execute(delete(PrescriptionDraft).where(PrescriptionDraft.visit_id == visit.id))   # HMS-R024
     await session.commit()
     loaded = await session.execute(
         select(Prescription)
@@ -432,6 +437,60 @@ async def update_prescription(
         await ws_manager.broadcast(current_user.get("tenant_schema", "public"), "pharmacy:update", {
             "event": "prescription_amended", "prescription_id": str(rx.id), "visit_id": str(visit_id)})
     return rx
+
+
+async def _draft_visit(session: AsyncSession, visit_id: uuid.UUID, current_user: dict, *, lock: bool = False) -> Visit:
+    stmt = select(Visit).where(Visit.id == visit_id)
+    visit = await session.scalar(stmt.with_for_update(key_share=True) if lock else stmt)
+    if visit is None:
+        raise HTTPException(status_code=404, detail="Visit not found")
+    await require_assigned_doctor(session, visit, current_user)
+    return visit
+
+
+@router.get("/{visit_id}/draft", response_model=PrescriptionDraftRead | None)
+async def get_prescription_draft(
+    visit_id: uuid.UUID,
+    session: AsyncSession = Depends(get_session),
+    current_user: dict = Depends(require_role("doctor", "hospital_admin")),
+):
+    """HMS-R024: what was typed on the prescription page and not saved, or null. It is not a prescription."""
+    await _draft_visit(session, visit_id, current_user)
+    draft = await session.get(PrescriptionDraft, visit_id)
+    if draft is None:
+        return None
+    name = await session.scalar(select(User.full_name).where(User.id == draft.saved_by_user_id))
+    return PrescriptionDraftRead(form=draft.form, saved_at=draft.saved_at, saved_by_name=name)
+
+
+@router.put("/{visit_id}/draft", status_code=status.HTTP_204_NO_CONTENT)
+async def keep_prescription_draft(
+    visit_id: uuid.UUID,
+    payload: PrescriptionDraftForm,
+    session: AsyncSession = Depends(get_session),
+    current_user: dict = Depends(require_role("doctor", "hospital_admin")),
+):
+    # The visit is locked, so a draft cannot slip in behind a completion.
+    prescription_versions.refuse_if_locked(await _draft_visit(session, visit_id, current_user, lock=True))
+    draft = await session.get(PrescriptionDraft, visit_id)
+    if draft is None:
+        draft = PrescriptionDraft(visit_id=visit_id)
+        session.add(draft)
+    draft.form = payload.model_dump(mode="json")
+    draft.saved_by_user_id = uuid.UUID(str(current_user["sub"]))
+    draft.saved_at = datetime.now(timezone.utc)
+    await session.commit()
+
+
+@router.delete("/{visit_id}/draft", status_code=status.HTTP_204_NO_CONTENT)
+async def discard_prescription_draft(
+    visit_id: uuid.UUID,
+    session: AsyncSession = Depends(get_session),
+    current_user: dict = Depends(require_role("doctor", "hospital_admin")),
+):
+    await _draft_visit(session, visit_id, current_user, lock=True)
+    await session.execute(delete(PrescriptionDraft).where(PrescriptionDraft.visit_id == visit_id))
+    await session.commit()
 
 
 @router.get("/{visit_id}/versions", response_model=list[PrescriptionVersionRead])

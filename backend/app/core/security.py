@@ -4,7 +4,8 @@ import string
 import uuid
 from typing import Any, Dict, Optional
 
-from jose import JWTError, jwt
+import jwt
+from jwt import PyJWTError
 from passlib.context import CryptContext
 
 from app.core.config import settings
@@ -61,9 +62,9 @@ def create_refresh_token(subject: str, extra_claims: Optional[Dict[str, Any]] = 
 
 
 def decode_token(token: str) -> Dict[str, Any]:
-    """Decode and validate a JWT. Raises JWTError on failure."""
+    """Decode and validate a JWT. Raises PyJWTError on failure."""
     try:
         payload = jwt.decode(token, settings.SECRET_KEY, algorithms=[settings.ALGORITHM])
         return payload
-    except JWTError:
+    except PyJWTError:
         raise

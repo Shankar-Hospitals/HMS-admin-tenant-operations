@@ -18,16 +18,8 @@ import PatientConsentPanel from '@/features/privacy/PatientConsentPanel'
 import { ProceduresToBill } from '@/features/procedures/ProcedurePanels'
 import OpinionDesk from '@/features/opinions/OpinionDesk'
 import { useAuthStore } from '@/features/auth/authStore'
+import PriorityBadge from '@/components/shared/PriorityBadge'
 import ListState, { StaleNote } from '@/components/shared/ListState'
-
-const PRIORITY_BADGE: Record<string, string> = {
-  emergency: 'bg-red-100 text-red-700',
-  urgent: 'bg-orange-100 text-orange-700',
-  pregnant: 'bg-pink-100 text-pink-700',
-  disabled: 'bg-indigo-100 text-indigo-700',
-  senior_citizen: 'bg-yellow-100 text-yellow-700',
-  normal: 'bg-gray-100 text-gray-600',
-}
 
 const STATUS_BADGE: Record<string, string> = {
   checked_in: 'bg-blue-50 text-blue-700',
@@ -395,9 +387,7 @@ export default function QueuePage() {
                   <span className="text-2xl font-bold text-primary tabular-nums">{token.token_no}</span>
                 </td>
                 <td className="px-4 py-3">
-                  <span className={`px-2 py-0.5 rounded-full text-xs font-medium ${PRIORITY_BADGE[token.priority] || ''}`}>
-                    {token.priority.replace('_', ' ')}
-                  </span>
+                  <PriorityBadge priority={token.priority} showNormal />
                 </td>
                 <td className="px-4 py-3 font-medium text-gray-900">{token.patient_name || '—'}</td>
                 <td className="px-4 py-3 text-gray-500">{token.patient_phone || '—'}</td>

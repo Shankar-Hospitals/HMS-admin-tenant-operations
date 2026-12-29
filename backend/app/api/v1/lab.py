@@ -1,7 +1,6 @@
 """
 Lab Orders API — manage lab tests ordered by doctors and enter results.
 """
-import asyncio
 import uuid
 from datetime import datetime, timezone
 from typing import List, Optional
@@ -16,11 +15,16 @@ from app.db.engine import get_session
 from app.models.tenant.doctor import Doctor
 from app.models.tenant.lab_critical_alert import LabCriticalAlert
 from app.models.tenant.lab_order import LabOrder, LabResult, LAB_STATUS_TRANSITIONS, can_transition_lab_order
+from app.models.tenant.lab_sample import LabSample
 from app.models.tenant.patient import Patient
+from app.models.tenant.patient_route import PatientRouteStep
 from app.models.tenant.visit import Visit
 from app.schemas.lab_critical import CriticalAlertSummary, LabVerify
-from app.schemas.lab import LabOrderCreate, LabOrderRead, LabResultCreate, LabResultRead, NurseLabOrderRead, ReceptionLabOrderRead
-from app.services import lab_critical, worklist
+from app.schemas.lab import (
+    LabOrderCreate, LabOrderRead, LabPatientArrival, LabReject, LabResultCreate, LabResultRead, LabSampleRead,
+    NurseLabOrderRead, ReceptionLabOrderRead,
+)
+from app.services import lab_critical, lab_reports, lab_samples, worklist
 from app.services.audit_service import record_audit
 from app.services.clinical_visit_access import authorized_clinical_visit
 from app.services.patient_routing import follow_lab
@@ -29,7 +33,6 @@ from app.websocket.manager import ws_manager
 
 router = APIRouter(dependencies=[Depends(require_feature("lab"))])
 
-ALLOWED_MIME = {"application/pdf", "image/jpeg", "image/png", "image/jpg"}
 def validate_lab_transition(current_status: str, new_status: str) -> None:
     if new_status not in LAB_STATUS_TRANSITIONS:
         raise HTTPException(status_code=400, detail="Invalid lab order status")
@@ -147,7 +150,7 @@ async def list_lab_orders(
     start = await worklist.today_start(session)
     stmt = select(LabOrder).where(LabOrder.facility_id == facility_id, *await worklist.scope(
         session, LabOrder.ordered_at, start=start, date_from=date_from, date_to=date_to, everything=visit_id is not None,
-        still_open=LabOrder.status.not_in(("completed", "rejected", "cancelled")),
+        still_open=LabOrder.status.not_in(("completed", "cancelled")),
         also_today=LabOrder.completed_at >= start))
     if status_filter:
         stmt = stmt.where(LabOrder.status == status_filter)
@@ -191,8 +194,9 @@ async def update_lab_order_status(
     old_status = order.status
     now = datetime.now(timezone.utc)
     order.status = new_status
+    sample = None
     if new_status == "sample_collected":
-        order.sample_collected_at = order.sample_collected_at or now
+        sample = await lab_samples.collect(session, order, by=uuid.UUID(current_user["sub"]), now=now)   # HMS-R018
     elif new_status == "processing":
         order.processing_started_at = order.processing_started_at or now
     elif new_status == "completed":
@@ -207,7 +211,7 @@ async def update_lab_order_status(
         patient_id=(await session.get(Visit, order.visit_id)).patient_id,
         visit_id=order.visit_id,
         old_value={"status": old_status},
-        new_value={"status": new_status},
+        new_value={"status": new_status, **({"sample": sample.label, "attempt": sample.attempt} if sample else {})},
     )
     await session.commit()
     await session.refresh(order)
@@ -224,16 +228,19 @@ async def update_lab_order_status(
 @router.post("/{order_id}/reject", response_model=LabOrderRead)
 async def reject_lab_order(
     order_id: uuid.UUID,
+    payload: LabReject,
     session: AsyncSession = Depends(get_session),
     current_user: dict = Depends(require_role("lab_technician", "hospital_admin")),
     facility_id: uuid.UUID = Depends(get_facility_id),
 ):
-    """Reject a sample (contaminated/insufficient) — resets order to 'ordered' for recollection."""
+    """Reject the sample, with the reason (HMS-R018). Moving the order to ``sample_pending`` asks for a new one."""
     order = await _scoped_order(session, order_id=order_id, facility_id=facility_id, current_user=current_user, for_update=True)
-    if order.status not in ("sample_pending", "sample_collected", "processing"):
+    if order.status not in ("sample_collected", "processing"):
         raise HTTPException(status_code=400, detail="Can only reject after sample collection")
     old_status = order.status
     order.status = "rejected"
+    sample = await lab_samples.reject(session, order, reason=payload.reason, by=uuid.UUID(current_user["sub"]),
+                                      now=datetime.now(timezone.utc))
     await follow_lab(session, order, current_user)   # HMS-R007
     record_audit(
         session,
@@ -243,8 +250,8 @@ async def reject_lab_order(
         resource_id=order.id,
         visit_id=order.visit_id,
         old_value={"status": old_status},
-        new_value={"status": "rejected"},
-        reason="Sample rejected",
+        new_value={"status": "rejected", "sample": sample.label},
+        reason=payload.reason,
     )
     await session.commit()
     await session.refresh(order)
@@ -329,6 +336,7 @@ async def verify_lab_results(
     )).scalar_one_or_none()
     if not result:
         raise HTTPException(status_code=400, detail="No results available for verification")
+    await lab_samples.require_second_person(session, result, current_user)   # HMS-R018
     visit = await session.get(Visit, order.visit_id)
     patient = await session.get(Patient, visit.patient_id) if visit else None
     alerted = await lab_critical.confirm_before_verification(   # HMS-R017
@@ -366,9 +374,7 @@ async def verify_lab_results(
         )
     except Exception as exc:
         import logging
-        logging.getLogger(__name__).error(
-            f"Failed to create lab invoice for order {order_id}: {exc}", exc_info=True
-        )
+        logging.getLogger(__name__).exception("Failed to create lab invoice for order %s", order_id)
         await session.rollback()
         raise HTTPException(
             status_code=status.HTTP_502_BAD_GATEWAY,
@@ -398,136 +404,28 @@ async def upload_lab_report(
     current_user: dict = Depends(require_role("lab_technician", "hospital_admin")),
     facility_id: uuid.UUID = Depends(get_facility_id),
 ):
-    """Upload a PDF/image report file and attach it to the existing LabResult."""
-    if file.content_type not in ALLOWED_MIME:
-        raise HTTPException(status_code=400, detail="Only PDF, JPEG, and PNG files are allowed")
-
+    """Add or replace the order's report file (PDF, JPEG or PNG, up to 10 MB) before verification (HMS-R016)."""
+    data = await file.read(lab_reports.MAX_BYTES + 1)
     order = await _scoped_order(session, order_id=order_id, facility_id=facility_id, current_user=current_user, for_update=True)
     result = (await session.execute(
         select(LabResult).where(LabResult.lab_order_id == order_id)
     )).scalar_one_or_none()
     if not result:
         raise HTTPException(status_code=404, detail="No result record yet — enter results first")
-
-    # Build meaningful public_id: lab-reports/{UHID}_{PatientName}_{Tests}_{Date}
-    visit = await session.get(Visit, order.visit_id) if order else None
-    patient = await session.get(Patient, visit.patient_id) if visit else None
-
-    def _safe(s: str) -> str:
-        return s.replace(" ", "_").replace("/", "-")
-
-    uhid = _safe(patient.uhid) if patient else "UNKNOWN"
-    patient_name = _safe(f"{patient.first_name}_{patient.last_name}") if patient else "Patient"
-    test_names = "-".join(
-        _safe(t.get("test", t.get("test_name", "Test")))
-        for t in (order.tests or [])
-    ) or "Lab"
-    date_str = datetime.now(timezone.utc).strftime("%Y%m%d_%H%M%S")
-
-    # Determine resource type and preserve original file extension
-    _MIME_TO_EXT = {
-        "application/pdf": ".pdf",
-        "image/jpeg": ".jpg",
-        "image/jpg": ".jpg",
-        "image/png": ".png",
-    }
-    _MIME_TO_FMT = {
-        "image/jpeg": "jpg",
-        "image/jpg": "jpg",
-        "image/png": "png",
-    }
-    resource_type = "raw" if file.content_type == "application/pdf" else "image"
-    file_ext = _MIME_TO_EXT.get(file.content_type or "", "")
-
-    # For raw (PDF) the extension must be part of public_id so Cloudinary preserves it in the URL.
-    # For images the extension is managed via the 'format' upload param instead.
-    if resource_type == "raw":
-        public_id = f"lab-reports/{uhid}_{patient_name}_{test_names}_{date_str}{file_ext}"
-    else:
-        public_id = f"lab-reports/{uhid}_{patient_name}_{test_names}_{date_str}"
-
-    content = await file.read()
-
-    # Upload to Cloudinary
-    from app.core.config import settings
-    import cloudinary
-    import cloudinary.uploader
-    import io
-
-    if not (settings.CLOUDINARY_CLOUD_NAME and settings.CLOUDINARY_API_KEY and settings.CLOUDINARY_API_SECRET):
-        raise HTTPException(status_code=503, detail="File storage not configured (Cloudinary credentials missing)")
-
-    cloudinary.config(
-        cloud_name=settings.CLOUDINARY_CLOUD_NAME,
-        api_key=settings.CLOUDINARY_API_KEY,
-        api_secret=settings.CLOUDINARY_API_SECRET,
-        secure=True,
+    row, replaced = await lab_reports.attach(session, order, result, data, by=uuid.UUID(current_user["sub"]))
+    record_audit(
+        session,
+        current_user=current_user,
+        action="UPDATE" if replaced else "CREATE",
+        resource_type="lab_report_file",
+        resource_id=row.id,
+        visit_id=order.visit_id,
+        old_value={"sha256": replaced.sha256} if replaced else None,
+        new_value={"lab_order_id": str(order.id), "sha256": row.sha256, "content_type": row.content_type, "size_bytes": row.size_bytes},
     )
-
-    # Delete old Cloudinary file if present (best-effort)
-    if result.report_url and result.report_url.startswith("https://res.cloudinary.com"):
-        try:
-            old_public_id = result.report_url.split("/upload/")[-1]
-            # Strip version prefix (v1234567890/) if present
-            if old_public_id.startswith("v") and "/" in old_public_id:
-                old_public_id = old_public_id.split("/", 1)[1]
-            # For images (Cloudinary appends extension to URL), strip it for the API call
-            if resource_type == "image" and "." in old_public_id.split("/")[-1]:
-                old_public_id = old_public_id.rsplit(".", 1)[0]
-            await asyncio.to_thread(cloudinary.uploader.destroy, old_public_id, resource_type=resource_type)
-        except Exception:
-            pass  # non-critical
-
-    upload_kwargs: dict = dict(
-        public_id=public_id,
-        resource_type=resource_type,
-        overwrite=False,
-        type="upload",
-    )
-    # Force the original image format so Cloudinary doesn't auto-convert to webp/avif
-    if resource_type == "image" and file.content_type in _MIME_TO_FMT:
-        upload_kwargs["format"] = _MIME_TO_FMT[file.content_type]
-
-    upload_result = await asyncio.to_thread(cloudinary.uploader.upload, io.BytesIO(content), **upload_kwargs)
-
-    result.report_url = upload_result["secure_url"]
     await session.commit()
     await session.refresh(result)
     return result
-
-
-def signed_report_url(report_url: str) -> str:
-    """A signed Cloudinary delivery URL for a stored lab report."""
-    import cloudinary.utils
-    from app.core.config import settings
-
-    # Extract clean public_id from stored URL
-    # Handles: s--sig--/v123/lab-reports/file.pdf  |  v123/lab-reports/file.pdf  |  lab-reports/file.pdf
-    url_path = report_url.split("/upload/")[-1].split("?")[0]
-    if url_path.startswith("s--") and "--/" in url_path:
-        url_path = url_path.split("--/", 1)[1]
-    if url_path.startswith("v") and "/" in url_path and url_path[1:].split("/")[0].isdigit():
-        url_path = url_path.split("/", 1)[1]
-    public_id = url_path
-
-    resource_type = "raw"
-
-    # Generate a signed delivery URL — bypasses account-level PDF delivery restrictions
-    cloudinary.config(
-        cloud_name=settings.CLOUDINARY_CLOUD_NAME,
-        api_key=settings.CLOUDINARY_API_KEY,
-        api_secret=settings.CLOUDINARY_API_SECRET,
-        secure=True,
-    )
-    signed_url, _ = cloudinary.utils.cloudinary_url(
-        public_id,
-        resource_type=resource_type,
-        type="upload",
-        sign_url=True,
-        secure=True,
-    )
-
-    return signed_url
 
 
 @router.get("/{order_id}/results/report")
@@ -537,15 +435,9 @@ async def download_lab_report(
     current_user: dict = Depends(require_role("doctor", "lab_technician", "hospital_admin")),
     facility_id: uuid.UUID = Depends(get_facility_id),
 ):
-    """Return a short-lived signed Cloudinary URL for the lab report."""
+    """The report file itself (HMS-R016)."""
     await _scoped_order(session, order_id=order_id, facility_id=facility_id, current_user=current_user)
-    result = (await session.execute(
-        select(LabResult).where(LabResult.lab_order_id == order_id)
-    )).scalar_one_or_none()
-    if not result or not result.report_url:
-        raise HTTPException(status_code=404, detail="No report available for this order")
-
-    return {"url": signed_report_url(result.report_url)}
+    return await lab_reports.respond(session, order_id)
 
 
 @router.get("/{order_id}/results", response_model=LabResultRead)
@@ -565,7 +457,7 @@ async def get_lab_results(
 
 
 async def _contexts(orders: list[LabOrder], session: AsyncSession) -> dict[uuid.UUID, tuple]:
-    """Visit, patient, doctor, result and critical alert of each order, in one query per table (HMS-R004)."""
+    """Visit, patient, doctor, result, critical alert, samples and arrival of each order, in one query per table (HMS-R004)."""
     visits = await worklist.load(session, Visit, (o.visit_id for o in orders))
     patients = await worklist.load(session, Patient, (v.patient_id for v in visits.values()))
     doctors = await worklist.load(session, Doctor, (v.doctor_id for v in visits.values()))
@@ -574,16 +466,19 @@ async def _contexts(orders: list[LabOrder], session: AsyncSession) -> dict[uuid.
     critical = [order_id for order_id, r in results.items() if r.critical_flags]
     alerts = {a.lab_order_id: a for a in (await session.scalars(
         select(LabCriticalAlert).where(LabCriticalAlert.lab_order_id.in_(critical)))).all()} if critical else {}
+    samples = await lab_samples.of_orders(session, [o.id for o in orders]) if orders else {}
+    arrivals = await lab_samples.arrivals(session, orders) if orders else {}
     contexts = {}
     for order in orders:
         visit = visits.get(order.visit_id)
         contexts[order.id] = (visit, patients.get(visit.patient_id) if visit else None,
-                              doctors.get(visit.doctor_id) if visit else None, results.get(order.id), alerts.get(order.id))
+                              doctors.get(visit.doctor_id) if visit else None, results.get(order.id), alerts.get(order.id),
+                              samples.get(order.id, []), arrivals.get(order.id))
     return contexts
 
 
 def _nurse_projection(order: LabOrder, visit: Visit, patient: Patient, doctor: Doctor | None,
-                      result: LabResult | None, _alert: LabCriticalAlert | None) -> NurseLabOrderRead:
+                      result: LabResult | None, *_rest) -> NurseLabOrderRead:
     tests = [{
         "test_code": test.get("test_code"),
         "test_name": test.get("test_name") or test.get("test"),
@@ -604,7 +499,7 @@ def _nurse_projection(order: LabOrder, visit: Visit, patient: Patient, doctor: D
 
 
 def _reception_projection(order: LabOrder, visit: Visit, patient: Patient, doctor: Doctor | None,
-                          result: LabResult | None, _alert: LabCriticalAlert | None) -> ReceptionLabOrderRead:
+                          result: LabResult | None, *_rest) -> ReceptionLabOrderRead:
     return ReceptionLabOrderRead(
         id=order.id, patient_id=patient.id, patient_name=f"{patient.first_name} {patient.last_name}".strip(),
         visit_id=visit.id, appointment_id=visit.appointment_id,
@@ -618,7 +513,8 @@ async def _enrich_order(order: LabOrder, session) -> LabOrderRead:
 
 
 def _enrich(order: LabOrder, visit: Visit | None, patient: Patient | None, doctor: Doctor | None,
-            lab_result: LabResult | None, alert: LabCriticalAlert | None) -> LabOrderRead:
+            lab_result: LabResult | None, alert: LabCriticalAlert | None, samples: list[LabSample],
+            arrival: PatientRouteStep | None) -> LabOrderRead:
     item = LabOrderRead.model_validate(order)
     # Legacy free-text prescriptions stored {"test_name": ...} with no
     # test_id/test_code — normalise those (read-compat only) to the older
@@ -640,5 +536,8 @@ def _enrich(order: LabOrder, visit: Visit | None, patient: Patient | None, docto
         item.result = LabResultRead.model_validate(lab_result)
     if alert:
         item.critical_alert = CriticalAlertSummary.model_validate(alert)
+    item.samples = [LabSampleRead.model_validate(sample) for sample in samples]
+    if arrival:
+        item.patient_arrival = LabPatientArrival.model_validate(arrival)
     return item
 

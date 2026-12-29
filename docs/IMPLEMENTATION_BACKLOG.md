@@ -927,6 +927,71 @@ confirmed. Older bills are unchanged.
 No migration. Worker job every two minutes, hold time 30 minutes (BD-08, not yet confirmed). Paid orders, and orders with
 an online payment request, keep their stock.
 
+### [x] HMS-R019 Documents are backed up with the database
+No migration. Every 15 minutes, encrypted for a key that is not on the server, each document stored once. Restore script,
+restore test and rehearsal in CI. A full dump each time instead of WAL archiving, because WAL would include the insurance
+app's database. The server still needs the key, the off-server target and one recorded restore test.
+
+### [x] HMS-R016 Lab report files stay inside the hospital
+Migration 0134 (`lab_report_files`). The outside service is removed. A report is fixed once the results are verified;
+corrections come with HMS-R050.
+
+### [x] HMS-R018 Samples, rejection reasons and second-person verification
+Migration 0135 (`lab_samples`). One sample number per order, also when its tests need different tubes. Second-person
+verification is a setting, off by default, with optional night hours (BD-04, not yet confirmed).
+
+### [x] HMS-R020 One priority order on every list
+No migration. Emergency, urgent, pregnant, disabled, senior citizen, normal (BD-11, not yet confirmed), with one badge.
+
+### [x] HMS-R021 Three broken calls
+No migration. Visit timing, creating a visit directly, and the doctor's "being prepared by nurse" count answer again.
+
+### [x] HMS-R022 Store managers can choose medicines on a purchase order
+Migration 0136 (one permission). The page has a medicine search and says when a list cannot be loaded. Approving stays
+with the hospital admin.
+
+### [x] HMS-R023 Honest message status
+Migration 0137 (index). New accounts and password resets say what happened to the message and show the one-time password
+to the admin. Failed patient messages are counted on the dashboard and listed with the reason. Staff messages need a
+Twilio account in `.env`; without one nothing is sent and the screen says so.
+
+### [x] HMS-R024 Unsaved medicines are kept
+Migration 0138 (new table `prescription_drafts`). What a doctor types on the prescription page is kept a moment later,
+on leaving and on signing out, and comes back marked "Not prescribed yet". The pharmacy never sees it, and a
+consultation cannot be completed while it is there. An unsaved amendment is not kept: the page asks to save or cancel it.
+
+### [x] HMS-R025 One internet address does not lock out the hospital
+No migration. nginx lets 60 people sign in at once from one address and gives session renewal its own limit. An open page
+renews its session once, not once for every list, and a busy or unreachable server no longer signs people out. The
+sign-in page says when a password was not checked. The account lock is unchanged.
+
+### [x] HMS-R026 Libraries with known security advisories
+No migration. Pillow 13, python-multipart 0.0.37, FastAPI 0.136.3 with Starlette 1.11.2, axios 1.23 and pytest 9.2;
+PyJWT replaces python-jose, which has advisories without a fix. Open sessions stay valid. reportlab stays at 4.2.5. The
+workflow `library-audit.yml` checks both lists on every pull request and every Monday. One Pillow advisory has no fixed
+version yet and is excepted there: it concerns ImageMath, which HMS does not use.
+
+### [x] HMS-R027 Errors and alerts reach a named person
+No migration. A check every 2 minutes reports a stopped part, a failed backup, server errors, a slow worker, jobs given up,
+failed patient messages and a full disk to the on-call person's chat. A fault gives the user a code that finds it in the
+log. Logs hold the kind and place of an error, never its text, and no search words, tokens or document links. The server
+needs the webhook, the person's name and the alert drill (`docs/STANDALONE_DEPLOYMENT.md`, section 5).
+
+### [x] HMS-R028 Numbers of the hospital's own day
+No migration. "Today" starts at midnight in the hospital instead of 05:30, also for stock expiry and date checks. The
+dashboard matches the MIS reports and the lab page: it no longer counts future appointments as today's, cancelled visits
+as in progress or verified lab results as pending, and it shows money collected less refunds instead of paid bills.
+**Numbers change on the day it is installed; tell the managers.**
+
+### [x] HMS-R029 Setup checklist for a new hospital
+No migration. Administration, Settings, Setup Checklist shows ten items as ready, not ready or not used, with a link to where
+each is entered; the admin's dashboard says how many are missing. New hospitals start with a standard ICD-10 list (12,014
+codes of three and four characters, US edition ICD-10-CM); an existing hospital loads it with one click. Lab tests and
+prices other than consultation fees still have no page (HMS-R043 covers prices).
+
+### [ ] HMS-R069 One login, several roles
+Approved 29 Dec, after the planned Release 1 tasks. See the review backlog.
+
 ## Track A — Billing (weeks 3–6)
 
 ### [ ] A-13 Service/tariff master and rate plans — week 3

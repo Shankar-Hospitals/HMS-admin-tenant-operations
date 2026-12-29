@@ -437,7 +437,7 @@ def test_tokens_only_work_on_their_own_route_group(tenants):
 def test_client_tokens_cannot_be_decoded_as_staff_tokens():
     from datetime import timedelta
 
-    from jose import JWTError
+    from jwt import PyJWTError
 
     from app.core.client_tokens import FIELD, PATIENT, encode_client_token
     from app.core.security import decode_token
@@ -445,7 +445,7 @@ def test_client_tokens_cannot_be_decoded_as_staff_tokens():
     for audience in (PATIENT, FIELD):
         token, _ = encode_client_token(audience, str(uuid.uuid4()), "access", timedelta(minutes=5),
                                        {"role": "hospital_admin", "tenant_id": str(uuid.uuid4())})
-        with pytest.raises(JWTError):
+        with pytest.raises(PyJWTError):
             decode_token(token)
 
 

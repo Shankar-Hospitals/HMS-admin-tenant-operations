@@ -2,6 +2,7 @@ import { useDeferredValue, useRef, useState } from 'react'
 import { useMutation, useQuery } from '@tanstack/react-query'
 import { CheckCircle2, Minus, Pill, Plus, ReceiptText, Search, ShoppingBasket, ShieldCheck, Trash2 } from 'lucide-react'
 import { pharmacyRetailService, type RetailClassification, type RetailMedicine, type RetailSaleInput } from '@/services/pharmacyRetailService'
+import { localDay } from '@/lib/localDay'
 
 type CartLine = { medicine: RetailMedicine; quantity: number; durationDays: number }
 
@@ -22,7 +23,7 @@ export default function RetailSalePage() {
   const [error, setError] = useState('')
   const [paymentMethod, setPaymentMethod] = useState<'CASH' | 'CARD' | 'UPI'>('CASH')
   const [paymentReference, setPaymentReference] = useState('')
-  const [fields, setFields] = useState<Record<string, string>>({ prescription_date: new Date().toISOString().slice(0, 10) })
+  const [fields, setFields] = useState<Record<string, string>>({ prescription_date: localDay() })
 
   const locations = useQuery({ queryKey: ['retail-locations'], queryFn: pharmacyRetailService.locations })
   const medicines = useQuery({

@@ -169,9 +169,9 @@ def test_pharmacy_and_lab_keep_older_unfinished_orders(small):
     pending = _order(small, ("pending", "ordered"), OLD)
     part_given = _order(small, ("partially_dispensed", "verified"), OLD)
     finished = _order(small, ("dispensed", "completed"), OLD)
-    _order(small, ("cancelled", "rejected"), OLD)
+    again = _order(small, ("cancelled", "rejected"), OLD)       # HMS-R018: the sample is still to be taken again
     assert _pharmacy(small) == [today[0], *([pending[0], part_given[0]] if pending[0] < part_given[0] else [part_given[0], pending[0]])]
-    assert set(_lab(small)) == {today[1], pending[1], part_given[1]} and _lab(small)[0] == today[1]
+    assert set(_lab(small)) == {today[1], pending[1], part_given[1], again[1]} and _lab(small)[0] == today[1]
     _run(_exec(small.schema, "UPDATE lab_orders SET completed_at = now() WHERE id = :i", i=finished[1]))
     assert finished[1] in _lab(small)   # ordered earlier, completed today
     assert len(_pharmacy(small, date_from=date(2020, 1, 1))) == 5

@@ -422,7 +422,7 @@ asked until one of them takes the request. Every change is audited, without clin
 | POST | `/{id}/read` | visit's doctor | Marks a signed opinion as read. |
 | GET | `/incoming` | doctor | Open requests, urgent first, then those answered in the last 7 days. |
 | GET | `/{id}/case` | specialist | The visit, read only: saved notes, vitals, allergies, medicines, verified lab results. No phone number. |
-| GET | `/{id}/lab-reports/{order_id}` | specialist | Link to a verified lab report of this visit. |
+| GET | `/{id}/lab-reports/{order_id}` | specialist | The file of a verified lab report of this visit (HMS-R016). |
 | PUT | `/{id}/draft` | specialist | Saves a draft. |
 | POST | `/{id}/sign` | specialist | Final. `{findings?, advice?, suggested_medicines?, visit_needed?}`; `visit_needed` is `routine` or `urgent` when the specialist needs to see the patient. 422 without findings or `visit_needed`. |
 | POST | `/{id}/decline` | specialist | `{reason}`. |
@@ -797,6 +797,16 @@ Template registry (hospital_admin only; tenant from the JWT):
 - `PATCH /api/v1/notification-templates/{id}` updates fields (re-validated as a whole). Deactivate with
   `is_active=false`; templates are not deleted. Create and update are audited.
 
+**What became of the messages (HMS-R023, hospital admin only; screens: dashboard and Admin → Message Templates)**
+
+- `GET /api/v1/notifications/summary?days=7` (1 to 31) → `{days: [{day, sent, failed, waiting, no_consent}], stuck}`,
+  today first, in the hospital's time zone. `sent` means the vendor accepted it (or it was delivered or read).
+  `no_consent` messages were held back because the patient did not agree, and are not counted as failed. `stuck` counts
+  messages still waiting after 15 minutes: the worker is probably not running.
+- `GET /api/v1/notifications/failed?date_from=&date_to=&page=&page_size=` → the failed messages, newest first (today
+  when no date is given), with patient, message and reason. `X-Total-Count` holds the number of matches.
+- Migration `0137_notifications_by_day`: index on `notifications.created_at`.
+
 Variables used by the built-in call sites (the registry entry must list the names it uses, in template order):
 
 | template_key | variables available |
@@ -829,6 +839,8 @@ Public document link (no login; rate limited per IP, `PUBLIC_DOCUMENT_RATE_LIMIT
 `GET /api/v1/queue/summary` returns waiting counts, longest persisted wait, breach counts, and the configured SLA threshold for `WAITING_FOR_NURSE` and `WAITING_FOR_DOCTOR`. Configure thresholds with `QUEUE_SLA_NURSE_MINUTES` and `QUEUE_SLA_DOCTOR_MINUTES`.
 
 Queue priorities are `normal`, `senior_citizen`, `pregnant`, `disabled`, `urgent`, and `emergency`. Non-normal assignments should include `priority_reason`; the API persists the assigning user and timestamp and records priority changes in the tenant audit log.
+
+Every list (`GET /queue`, `GET /visits`) is sorted by one order (HMS-R020, BD-11): emergency, urgent, pregnant, disabled, senior citizen, normal; within one priority by token number. The order is `PRIORITY_ORDER` in `backend/app/services/queue_sla.py`, and the screens keep the order they receive.
 
 ## Webhooks and WebSockets
 
@@ -1036,7 +1048,7 @@ whole table. By default they return today's rows (hospital time zone) plus older
 | --- | --- | --- |
 | visits | not `CLOSED` or `CANCELLED` | created |
 | pharmacy | not `dispensed` or `cancelled` | last change |
-| lab | not `completed`, `rejected` or `cancelled`; also completed today | ordered |
+| lab | not `completed` or `cancelled` (a rejected sample is still to be taken again); also completed today | ordered |
 | billing | `draft`, `pending`, `partially_paid` | created |
 
 - `date_from`, `date_to` (`YYYY-MM-DD`): every row of those days instead, whatever its status. 422 if reversed.
@@ -1065,6 +1077,21 @@ as `12-16`, and `unchecked` means that the test has limits but the result is not
 An alert is escalated when it has waited `escalation_minutes`, or at once when the visit has no doctor. It follows the
 visit's current doctor after a hand-over. When sex or age is unknown, every limit that cannot be ruled out applies.
 `GET /api/v1/lab` adds `critical_alert` (who was told, who acknowledged, when) to the order.
+
+## Lab report files, samples and verification (HMS-R016, HMS-R018)
+
+| Method | Path | Roles | Notes |
+| --- | --- | --- | --- |
+| POST | `/api/v1/lab/{order_id}/results/upload` | lab_technician, hospital_admin | Multipart `file`: PDF, JPEG or PNG up to 10 MB, judged by its content. Adds or replaces the report while the order is `result_ready`; a replaced file is kept. 413 too large, 422 wrong type, 409 before results or after verification, 503 not stored. Audited. |
+| GET | `/api/v1/lab/{order_id}/results/report` | doctor (own visits), lab_technician, hospital_admin | The file itself (`no-store`). It needs the staff login; there is no public link. 404 none, 503 missing or damaged. Before HMS-R016 this returned `{url}` of an outside service. |
+| POST | `/api/v1/lab/{order_id}/reject` | lab_technician, hospital_admin | `{reason}`, 3 to 500 characters, **required**. Only after a sample was collected (400). Audited with the reason. |
+| PATCH | `/api/v1/lab/{order_id}/status?new_status=` | lab_technician, hospital_admin | `sample_pending` after a rejection asks for a new sample; `sample_collected` records a sample with its number, time and collector, linked to the rejected one. |
+| POST | `/api/v1/lab/{order_id}/verify` | lab_technician, hospital_admin | 403 when a second person is required and the caller entered the results. |
+| GET, PUT | `/api/v1/lab/verification-settings` | lab_technician (read), hospital_admin | `{second_person, alone_from, alone_to}`; default off. Between the two times (HH:MM, hospital time, may pass midnight) one person may do both. Audited. |
+
+`result.report_url` is the path of the report file, or null. `GET /api/v1/lab` adds `samples` (`label` such as `S-000123`,
+`attempt`, `replaces_sample_id`, `collected_at`, `rejected_at`, `rejection_reason`) and `patient_arrival` (`status`,
+`presented_at`; null while the patient has not been sent to the lab).
 
 ## Follow-up recall (A-53)
 
@@ -1244,3 +1271,64 @@ low 70, high 300 mg/dL.
   The vitals `vitals_recorded` broadcast also carries `vital_flags`.
 - Impossible values are rejected with 422: the existing per-field limits, plus a diastolic BP at or above the
   systolic.
+
+## Staff sign-in details (HMS-R023)
+
+`POST /api/v1/users`, `POST /api/v1/users/{id}/reset-password`, `POST /api/v1/doctors/onboard` and
+`POST /api/v1/doctors/{id}/reset-password` (hospital_admin) take `send_via`: `sms`, `whatsapp` or `none`, and answer with
+the one-time password (`temp_password` for a new account, `temporary_password` for a reset) and `delivery_status`:
+
+| `delivery_status` | Meaning |
+| --- | --- |
+| `sent` | The provider accepted the message. This does not prove that it arrived. |
+| `failed` | The provider refused it or could not be reached. |
+| `not_configured` | No Twilio account is set for staff messages (`TWILIO_*` in `.env`), so nothing was sent. |
+| `no_phone` | The person has no phone number in HMS, so nothing was sent. |
+| `not_requested` | `send_via` was `none`. |
+
+The password is returned once, is never logged or audited, and must be changed at the first sign-in. A reset no longer
+needs a phone number; its body is optional and `send_via` defaults to `sms`.
+
+## Medicine list for store managers (HMS-R022)
+
+`GET /api/v1/master-data/medicine-products` and `GET /api/v1/master-data/medicine-products/{id}` are also open to
+`store_manager` (migration `0136_store_manager_medicine_view` grants `PHARMACY_MASTER_VIEW`; the other master lists still
+check the role). Approving a purchase order stays with `hospital_admin`.
+
+## Unsaved medicines (HMS-R024)
+
+| Method | Path | Roles | Notes |
+| --- | --- | --- | --- |
+| GET | `/api/v1/prescriptions/{visit_id}/draft` | the visit's doctor, hospital_admin | `{form, saved_at, saved_by_name}`, or `null`. |
+| PUT | `/api/v1/prescriptions/{visit_id}/draft` | the visit's doctor, hospital_admin | `{medicines, lab_tests, instructions}` as typed, incomplete rows included. 409 once the consultation is completed or the visit is cancelled; 422 above 100 rows or 200 KB. |
+| DELETE | `/api/v1/prescriptions/{visit_id}/draft` | the visit's doctor, hospital_admin | Also when there is none. |
+
+A draft is a separate record (`prescription_drafts`), not a prescription status: no pharmacy, lab, billing or patient view
+reads it. `POST /api/v1/prescriptions` removes it in the same transaction. Completing the consultation returns 409 while
+one exists, so typed medicines are either saved or discarded.
+
+## Request ids and faults (HMS-R027)
+
+Every answer carries `X-Request-ID`; a client may send its own (8 to 64 letters, digits or hyphens). The audit log uses the
+same id. An unexpected fault answers 500 with `{"detail": "...", "request_id": "..."}`; the first 8 characters are the code
+that the user sees and that finds the error in the server's log.
+
+## Today is the hospital's day (HMS-R028)
+
+"Today" begins at midnight in the hospital's time zone, everywhere: lists, counts, reports, expiry of stock and dates that
+must not be in the future. A purchase order or goods receipt without a date gets that day.
+
+- `GET /api/v1/queue/summary` counts the patients who came today, like the token list.
+- `GET /api/v1/admin/stats`: visits are counted as in the OPD census (by registration, without cancelled visits);
+  appointments are today's only, without unconfirmed holds. `revenue_today` and `revenue_total` are the money taken less
+  refunds, as in the collections report, pharmacy counter included; `invoices_paid_today` are bills fully paid today.
+  `lab_resulted` counts `result_ready`, `verified` and `completed`; cancelled lab and pharmacy orders are left out.
+
+## Setup checklist (HMS-R029, hospital_admin only)
+
+- `GET /api/v1/setup-checklist` returns `{ready, items: [{key, state, detail}]}`. `state` is `ready`, `missing` or `not_used`
+  (the feature is switched off for the hospital). Keys: `doctors`, `schedules`, `tariffs`, `icd10`, `formulary`, `stock`,
+  `lab_tests`, `privacy_notice`, `messages`, `payments`. `ready` is true when nothing is missing. It blocks nothing.
+- `POST /api/v1/setup-checklist/icd10` adds the standard diagnosis list and returns `{added}`. Codes the hospital already has
+  keep their wording and stay switched off if they were. A new hospital gets the list when it is created.
+- `GET /api/v1/master-data/icd10?q=` now puts codes and descriptions that start with `q` first, then the shortest wording.

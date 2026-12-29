@@ -15,7 +15,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.core import login_lockout
 from app.core.dependencies import require_role
 from app.core.security import hash_password, generate_temp_password
-from app.core.sms import send_doctor_credentials, send_staff_credentials
+from app.core.sms import send_staff_credentials
 from app.core.username import generate_username
 from app.db.engine import get_session
 from app.models.public.user import Tenant, User
@@ -43,7 +43,7 @@ class UserCreate(BaseModel):
     full_name: str = Field(..., min_length=1, max_length=255)
     role: str
     gender: Optional[str] = Field(None, pattern=r"^(male|female)$")
-    send_via: str = Field("whatsapp", pattern=r"^(sms|whatsapp)$")
+    send_via: str = Field("whatsapp", pattern=r"^(sms|whatsapp|none)$")   # none: shown once to the admin only
 
     @field_validator("role")
     @classmethod
@@ -71,6 +71,17 @@ class UserUpdate(BaseModel):
     full_name: Optional[str] = Field(None, min_length=1, max_length=255)
     is_active: Optional[bool] = None
     role: Optional[str] = None
+
+
+class PasswordResetRequest(BaseModel):
+    send_via: str = Field("sms", pattern=r"^(sms|whatsapp|none)$")
+
+
+async def _hand_over(*, send_via: str, **message) -> str:
+    """Send sign-in details and say what happened (HMS-R023). ``message`` holds a password: never log it."""
+    if send_via == "none":
+        return "not_requested"
+    return await asyncio.to_thread(send_staff_credentials, send_via=send_via, **message)
 
 
 def _row_to_dict(r: User) -> dict:
@@ -167,8 +178,7 @@ async def create_user(
     )
     await session.commit()
 
-    await asyncio.to_thread(
-        send_staff_credentials,
+    delivery = await _hand_over(
         to_phone=payload.phone,
         full_name=payload.full_name,
         username=username,
@@ -180,8 +190,8 @@ async def create_user(
         send_via=payload.send_via,
     )
 
-    result = _row_to_dict(new_user)
-    return result
+    # Shown once to the admin who created the account; it must be changed at the first sign-in.
+    return {**_row_to_dict(new_user), "temp_password": temp_password, "delivery_status": delivery}
 
 
 @router.patch("/{user_id}", response_model=dict)
@@ -274,10 +284,13 @@ async def unlock_user(
 @router.post("/{user_id}/reset-password", response_model=dict)
 async def reset_user_password(
     user_id: _uuid.UUID,
+    payload: PasswordResetRequest = PasswordResetRequest(),
     session: AsyncSession = Depends(get_session),
     current_user: dict = Depends(require_role("hospital_admin")),
 ):
-    """Generate a new random password for a staff user and send it via SMS."""
+    """Give a staff user a new random password. It is sent as asked and returned once, so an admin can hand it over in
+    person when the message was not sent (HMS-R023). ``delivery_status``: sent (accepted by the provider), failed,
+    not_configured, no_phone or not_requested."""
     tenant_schema: str = current_user.get("tenant_schema", "")
     tenant = (await session.execute(
         select(Tenant).where(Tenant.schema_name == tenant_schema)
@@ -292,9 +305,6 @@ async def reset_user_password(
         raise HTTPException(status_code=404, detail="User not found")
     if user.role == "doctor":
         raise HTTPException(status_code=400, detail="Use /doctors endpoints to manage doctors")
-    if not user.phone:
-        raise HTTPException(status_code=400, detail="User has no phone number — cannot send SMS")
-
     new_password = generate_temp_password()
     user.hashed_password = hash_password(new_password)
     user.must_change_password = True
@@ -307,12 +317,12 @@ async def reset_user_password(
         action="RESET_PASSWORD",
         resource_type="user",
         resource_id=user.id,
-        new_value={"must_change_password": True},
+        new_value={"must_change_password": True, "send_via": payload.send_via},
     )
     await session.commit()
 
-    await asyncio.to_thread(
-        send_staff_credentials,
+    delivery = await _hand_over(
+        send_via=payload.send_via,
         to_phone=user.phone,
         full_name=user.full_name,
         username=user.username,
@@ -322,7 +332,8 @@ async def reset_user_password(
         is_new=False,
     )
 
-    return {"detail": "Password reset. New credentials sent via SMS.", "phone": user.phone}
+    return {"detail": "Password reset.", "phone": user.phone, "username": user.username,
+            "temporary_password": new_password, "delivery_status": delivery}
 
 
 @router.post("/{user_id}/field-device/release", response_model=dict)

@@ -27,6 +27,7 @@ from app.models.tenant.hospital_formulary import HospitalFormulary
 from app.models.tenant.manufacturer import Manufacturer
 from app.models.tenant.medicine_product import MedicineProduct
 from app.models.tenant.route import Route
+from app.services.icd10_standard import load_standard_icd10
 from app.services.tenant_provisioning import migrate_tenant_schema
 
 
@@ -251,6 +252,7 @@ async def seed():
         await _get_or_create_user(session, SUPER_ADMIN_USER, None, created)
         await session.flush()
         await seed_pharmacy_data(session)
+        await load_standard_icd10(session, SHANKAR_SCHEMA)
         await session.commit()
 
     # 4. Report — passwords only for users this run created, now that they are committed.

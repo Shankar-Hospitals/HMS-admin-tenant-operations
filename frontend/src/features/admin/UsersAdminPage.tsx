@@ -2,13 +2,16 @@
  * Admin — Manage Staff Users
  * hospital_admin can create / edit / deactivate non-doctor staff.
  */
-import { useState } from 'react'
+import { useState, type ComponentProps } from 'react'
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
 import { useForm } from 'react-hook-form'
 import { zodFormResolver } from '@/lib/zodFormResolver'
 import { z } from 'zod'
 import type { StaffUser } from '@/types/common'
 import { userService, departmentService } from '@/services/clinicalService'
+import { serverMessage } from '@/lib/serverMessage'
+import SignInDetails from '@/components/shared/SignInDetails'
+import { SEND_VIA, type SendVia } from '@/lib/signInMessage'
 import { nurseDeptService } from '@/services/nurseDeptService'
 
 // ── Zod schemas ───────────────────────────────────────────────────────────────
@@ -51,7 +54,7 @@ const createSchema = z.object({
     .regex(/^[a-z0-9_]+$/, 'Lowercase letters, digits, underscores only')
     .optional()
     .or(z.literal('')),
-  send_via: z.enum(['sms', 'whatsapp']).default('sms'),
+  send_via: z.enum(['sms', 'whatsapp', 'none']).default('sms'),
 })
 type CreateForm = z.infer<typeof createSchema>
 
@@ -113,41 +116,41 @@ const FormField = ({
 const inputCls =
   'w-full px-3 py-2 border border-gray-300 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-primary/30 focus:border-primary'
 
-// ── Credentials modal (shown after creation) ──────────────────────────────────
+const DoneButton = ({ onClick }: { onClick: () => void }) => (
+  <div className="flex justify-end pt-4">
+    <button type="button" onClick={onClick} className="px-4 py-2 bg-primary text-white rounded-lg text-sm font-medium hover:bg-primary/90">Done</button>
+  </div>
+)
 
-interface CreatedCreds {
-  full_name: string
-  username: string
-  password: string
-  phone: string
-}
-
-function CredentialsModal({ creds, onClose }: { creds: CreatedCreds; onClose: () => void }) {
+/** Asks how to hand over the new password, then says what happened and shows it once (HMS-R023). */
+function ResetPasswordModal({ user, onClose }: { user: StaffUser; onClose: () => void }) {
+  const [sendVia, setSendVia] = useState<SendVia>(user.phone ? 'sms' : 'none')
+  const reset = useMutation({ mutationFn: () => userService.resetPassword(user.id, sendVia) })
+  if (reset.data) {
+    return (
+      <Modal title="Password reset" onClose={onClose}>
+        <SignInDetails name={user.full_name} username={reset.data.username} password={reset.data.temporary_password}
+          phone={reset.data.phone} delivery={reset.data.delivery_status} />
+        <DoneButton onClick={onClose} />
+      </Modal>
+    )
+  }
   return (
-    <Modal title="User Created — Credentials Sent" onClose={onClose}>
+    <Modal title="Reset Password" onClose={onClose}>
       <p className="text-sm text-gray-600 mb-4">
-        An SMS with login credentials has been sent to <strong>{creds.phone}</strong>.
+        <strong>{user.full_name}</strong> gets a new password and is signed out everywhere.
       </p>
-      <div className="bg-gray-50 border border-gray-200 rounded-lg p-4 space-y-2 text-sm">
-        <div className="flex justify-between">
-          <span className="text-gray-500">Full Name</span>
-          <span className="font-medium text-gray-900">{creds.full_name}</span>
-        </div>
-        <div className="flex justify-between">
-          <span className="text-gray-500">Username</span>
-          <span className="font-mono font-medium text-gray-900">{creds.username}</span>
-        </div>
-        <div className="flex justify-between">
-          <span className="text-gray-500">Password</span>
-          <span className="font-mono font-medium text-gray-900">{creds.password}</span>
-        </div>
-      </div>
-      <div className="flex justify-end pt-4">
-        <button
-          onClick={onClose}
-          className="px-4 py-2 bg-primary text-white rounded-lg text-sm font-medium hover:bg-primary/90"
-        >
-          Done
+      <label className="block text-sm font-medium text-gray-700 mb-5">Send it by
+        <select value={sendVia} onChange={e => setSendVia(e.target.value as SendVia)} className={`mt-1 ${inputCls}`}>
+          {SEND_VIA.map(([value, label]) => <option key={value} value={value} disabled={!user.phone && value !== 'none'}>{label}</option>)}
+        </select>
+      </label>
+      {reset.isError && <p role="alert" className="text-xs text-red-600 mb-3">{serverMessage(reset.error, 'The password was not reset. Please try again.')}</p>}
+      <div className="flex justify-end gap-3">
+        <button type="button" onClick={onClose} className="px-4 py-2 text-sm text-gray-600 hover:text-gray-900">Cancel</button>
+        <button type="button" disabled={reset.isPending} onClick={() => reset.mutate()}
+          className="px-4 py-2 bg-amber-500 text-white rounded-lg text-sm font-medium hover:bg-amber-600 disabled:opacity-50">
+          {reset.isPending ? 'Resetting…' : 'Reset password'}
         </button>
       </div>
     </Modal>
@@ -161,9 +164,8 @@ export default function UsersAdminPage() {
   const [showCreate, setShowCreate] = useState(false)
   const [editing, setEditing] = useState<StaffUser | null>(null)
   const [showInactive, setShowInactive] = useState(false)
-  const [createdCreds, setCreatedCreds] = useState<CreatedCreds | null>(null)
+  const [createdCreds, setCreatedCreds] = useState<ComponentProps<typeof SignInDetails> | null>(null)
   const [resetTarget, setResetTarget] = useState<StaffUser | null>(null)
-  const [resetDone, setResetDone] = useState<{ phone: string; name: string } | null>(null)
 
   const { data: users = [], isLoading } = useQuery({
     queryKey: ['staff-users', showInactive],
@@ -202,10 +204,11 @@ export default function UsersAdminPage() {
       qc.invalidateQueries({ queryKey: ['staff-users'] })
       setShowCreate(false)
       setCreatedCreds({
-        full_name: created.full_name,
+        name: created.full_name,
         username: created.username,
         password: created.temp_password,
-        phone: created.phone ?? '',
+        phone: created.phone,
+        delivery: created.delivery_status,
       })
     },
   })
@@ -216,15 +219,6 @@ export default function UsersAdminPage() {
     onSuccess: () => {
       qc.invalidateQueries({ queryKey: ['staff-users'] })
       setEditing(null)
-    },
-  })
-
-  const resetPasswordMut = useMutation({
-    mutationFn: (id: string) => userService.resetPassword(id),
-    onSuccess: (data, id) => {
-      const user = users.find(u => u.id === id)
-      setResetTarget(null)
-      setResetDone({ phone: data.phone, name: user?.full_name ?? '' })
     },
   })
 
@@ -507,7 +501,7 @@ export default function UsersAdminPage() {
             <div>
               <p className="block text-sm font-medium text-gray-700 mb-1">Send credentials via</p>
               <div className="flex gap-4">
-                {(['sms', 'whatsapp'] as const).map(option => (
+                {SEND_VIA.map(([option, label]) => (
                   <label key={option} className="flex items-center gap-2 cursor-pointer">
                     <input
                       type="radio"
@@ -515,7 +509,7 @@ export default function UsersAdminPage() {
                       {...createForm.register('send_via')}
                       className="accent-primary"
                     />
-                    <span className="text-sm text-gray-700">{option === 'sms' ? 'SMS' : 'WhatsApp'}</span>
+                    <span className="text-sm text-gray-700">{label}</span>
                   </label>
                 ))}
               </div>
@@ -591,60 +585,14 @@ export default function UsersAdminPage() {
         </Modal>
       )}
 
-      {/* Credentials modal */}
       {createdCreds && (
-        <CredentialsModal creds={createdCreds} onClose={() => setCreatedCreds(null)} />
-      )}
-
-      {/* Reset Password — confirm modal */}
-      {resetTarget && (
-        <Modal title="Reset Password" onClose={() => setResetTarget(null)}>
-          <p className="text-sm text-gray-600 mb-5">
-            A new password will be generated and sent via SMS to{' '}
-            <strong>{resetTarget.phone ?? 'the user\'s registered number'}</strong> for{' '}
-            <strong>{resetTarget.full_name}</strong>.
-          </p>
-          {resetPasswordMut.isError && (
-            <p className="text-xs text-red-500 mb-3">
-              {(resetPasswordMut.error as { response?: { data?: { detail?: string } } })?.response
-                ?.data?.detail ?? 'Failed to reset password. Please try again.'}
-            </p>
-          )}
-          <div className="flex justify-end gap-3">
-            <button
-              onClick={() => setResetTarget(null)}
-              className="px-4 py-2 text-sm text-gray-600 hover:text-gray-900"
-            >
-              Cancel
-            </button>
-            <button
-              disabled={resetPasswordMut.isPending}
-              onClick={() => resetPasswordMut.mutate(resetTarget.id)}
-              className="px-4 py-2 bg-amber-500 text-white rounded-lg text-sm font-medium hover:bg-amber-600 disabled:opacity-50"
-            >
-              {resetPasswordMut.isPending ? 'Resetting…' : 'Yes, Reset & Send SMS'}
-            </button>
-          </div>
+        <Modal title="User created" onClose={() => setCreatedCreds(null)}>
+          <SignInDetails {...createdCreds} />
+          <DoneButton onClick={() => setCreatedCreds(null)} />
         </Modal>
       )}
 
-      {/* Reset Password — success modal */}
-      {resetDone && (
-        <Modal title="Password Reset" onClose={() => setResetDone(null)}>
-          <p className="text-sm text-gray-600 mb-5">
-            A new password has been sent via SMS to <strong>{resetDone.phone}</strong> for{' '}
-            <strong>{resetDone.name}</strong>.
-          </p>
-          <div className="flex justify-end">
-            <button
-              onClick={() => setResetDone(null)}
-              className="px-4 py-2 bg-primary text-white rounded-lg text-sm font-medium hover:bg-primary/90"
-            >
-              Done
-            </button>
-          </div>
-        </Modal>
-      )}
+      {resetTarget && <ResetPasswordModal user={resetTarget} onClose={() => setResetTarget(null)} />}
     </div>
   )
 }

@@ -1,5 +1,6 @@
 /** A-64: specialist opinions. The visit's doctor asks and keeps the patient; the specialist signs an opinion. */
 import apiClient from './apiClient'
+import { openFile } from '@/lib/openFile'
 
 export type OpinionStatus = 'REQUESTED' | 'ANSWERED' | 'DECLINED' | 'CANCELLED'
 
@@ -127,21 +128,8 @@ export const opinionService = {
   sign: (id: string, text: OpinionText) => act(id, 'sign', text),
   decline: (id: string, reason: string) => act(id, 'decline', { reason }),
 
-  /** Opens in a new tab. The file needs the staff login, so it is fetched first. */
-  openFile: async (id: string, fileId: string) => {
-    const tab = window.open('', '_blank')
-    try {
-      const { data } = await apiClient.get<Blob>(`/opinions/${id}/files/${fileId}`, { responseType: 'blob' })
-      const url = URL.createObjectURL(data)
-      if (tab) tab.location.href = url
-      setTimeout(() => URL.revokeObjectURL(url), 60_000)
-    } catch (error) {
-      tab?.close()
-      throw error
-    }
-  },
-  labReportUrl: (id: string, orderId: string) =>
-    apiClient.get<{ url: string }>(`/opinions/${id}/lab-reports/${orderId}`).then(r => r.data.url),
+  openFile: (id: string, fileId: string) => openFile(`/opinions/${id}/files/${fileId}`),
+  openLabReport: (id: string, orderId: string) => openFile(`/opinions/${id}/lab-reports/${orderId}`),
 
   // reception
   reception: () => apiClient.get<OpinionDeskItem[]>('/opinions/reception').then(r => r.data),

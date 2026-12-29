@@ -14,6 +14,7 @@ from app.models.tenant.document_request import PrescriptionDocumentRequest
 from app.models.tenant.patient import Patient
 from app.models.tenant.patient_route import PatientRoute
 from app.models.tenant.prescription import Prescription
+from app.models.tenant.prescription_draft import PrescriptionDraft
 from app.models.tenant.queue_token import QueueToken
 from app.models.tenant.visit import Visit, VisitStatus
 from app.core.prescription_pdf_service import canonical_prescription_snapshot
@@ -82,6 +83,11 @@ async def complete_consultation(session: AsyncSession, visit_id: uuid.UUID, curr
         doctor = (await session.execute(select(Doctor).where(Doctor.user_id == uuid.UUID(str(current_user["sub"]))))).scalar_one_or_none()
         if not doctor or visit.doctor_id != doctor.id:
             raise HTTPException(status_code=403, detail="This visit is not assigned to your doctor")
+    # HMS-R024: nobody may believe that a medicine was prescribed when it was only typed.
+    if await session.scalar(select(PrescriptionDraft.visit_id).where(PrescriptionDraft.visit_id == visit.id)):
+        raise HTTPException(status_code=409, detail=(
+            "The prescription page has medicines, tests or advice that were typed but not saved. "
+            "Open the prescription and save or discard them, then complete the consultation."))
 
     consultation = (await session.execute(select(Consultation).where(Consultation.visit_id == visit.id).with_for_update())).scalar_one_or_none()
     if not consultation:

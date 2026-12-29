@@ -46,7 +46,7 @@ describe('Operations Manager views', () => {
     }) as never)
     renderWithClient(<AdminDashboard />)
     expect(await screen.findByText('Appointments Today')).toBeInTheDocument()
-    expect(screen.queryByText(/Revenue/)).not.toBeInTheDocument()
+    expect(screen.queryByText(/Revenue|Collected/)).not.toBeInTheDocument()
     expect(screen.queryByText('Pending Invoices (draft)')).not.toBeInTheDocument()
     expect(screen.queryByText('Waiting-Room Display Board')).not.toBeInTheDocument()
     expect(screen.getByText(/Operations Manager \(1\)/)).toBeInTheDocument()
@@ -61,7 +61,7 @@ describe('Operations Manager views', () => {
         : { period: 'month', since: '2026-11-01', total_indents: 0, total_expenditure: 0, fulfilled_count: 0, fulfilled_amount: 0, pending_count: 0, approved_count: 0, by_date: [] },
     }) as never)
     renderWithClient(<AdminDashboard />)
-    expect((await screen.findAllByText('Revenue Today')).length).toBeGreaterThan(0)
+    expect((await screen.findAllByText('Collected Today')).length).toBeGreaterThan(0)
   })
 
   it('patients screen is view only: no register or deactivate buttons', async () => {

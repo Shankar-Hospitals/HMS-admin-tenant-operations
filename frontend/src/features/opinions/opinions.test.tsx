@@ -16,7 +16,7 @@ vi.mock('@/hooks/useWebSocket', () => ({ useWebSocket: vi.fn() }))
 vi.mock('@/services/clinicalService', () => ({ doctorService: { list: vi.fn() }, departmentService: { list: vi.fn() } }))
 vi.mock('@/services/opinionService', () => ({
   opinionService: Object.fromEntries(['request', 'attach', 'forVisit', 'mine', 'cancel', 'markRead', 'incoming', 'case',
-    'saveDraft', 'sign', 'decline', 'openFile', 'labReportUrl', 'reception', 'bill', 'patientDeclines', 'fees', 'setFees']
+    'saveDraft', 'sign', 'decline', 'openFile', 'openLabReport', 'reception', 'bill', 'patientDeclines', 'fees', 'setFees']
     .map(name => [name, vi.fn()])),
 }))
 const svc = vi.mocked(opinionService)

@@ -21,6 +21,7 @@ from app.models.tenant.icd10_code import ICD10Code
 from app.models.tenant.medicine_master import MedicineMaster
 from app.models.tenant.patient import Patient
 from app.models.tenant.prescription import Prescription, PrescriptionItem
+from app.models.tenant.prescription_draft import PrescriptionDraft
 from app.models.tenant.visit import Visit, VisitStatus
 from app.schemas.master_data import MedicineImportItem
 from app.schemas.prescription import MedicineItem, PrescriptionCreate
@@ -36,7 +37,7 @@ ADMIN = {"sub": str(uuid.uuid4()), "role": "hospital_admin", "tenant_schema": "t
 
 _TABLES = [
     Patient.__table__, Visit.__table__, Consultation.__table__, ConsultationVersion.__table__,
-    Prescription.__table__, PrescriptionItem.__table__,
+    Prescription.__table__, PrescriptionDraft.__table__, PrescriptionItem.__table__,
     PatientAllergy.__table__, AuditLog.__table__,  # A-26: allergy checks read the first
     ICD10Code.__table__, MedicineMaster.__table__,
 ]

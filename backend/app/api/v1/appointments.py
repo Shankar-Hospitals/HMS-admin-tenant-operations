@@ -596,8 +596,7 @@ async def checkin_appointment(
         raise HTTPException(status_code=409, detail=str(exc)) from exc
     priority = "normal"
     if patient and patient.dob:
-        from datetime import date as _date
-        age = (_date.today() - patient.dob).days // 365
+        age = (await tariff.tenant_today(session) - patient.dob).days // 365
         if age >= 60:
             priority = "senior_citizen"
 

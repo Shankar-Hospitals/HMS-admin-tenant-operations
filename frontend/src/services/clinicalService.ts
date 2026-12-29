@@ -1,3 +1,4 @@
+import type { DeliveryStatus, SendVia } from '@/lib/signInMessage'
 import apiClient from './apiClient'
 import type { PatientPrescriptionView } from '@/features/patient-screen/channel'
 import type { Prescription, Invoice, Doctor, Department, Appointment, AppointmentSlot, CheckInResult } from '@/types/common'
@@ -62,6 +63,8 @@ export interface SafetyWarning {
 
 export const SAFETY_OVERRIDE_REQUIRED = 'SAFETY_OVERRIDE_REQUIRED'
 
+export interface PrescriptionDraft { form: Record<string, unknown>; saved_at: string; saved_by_name: string | null }
+
 export const prescriptionService = {
   safetyCheck: (data: { visit_id: string; items: MedicineItemCreate[] }) =>
     apiClient.post<{ warnings: SafetyWarning[]; blocking: boolean }>('/prescriptions/safety-check', data).then(r => r.data),
@@ -78,6 +81,14 @@ export const prescriptionService = {
 
   get: (visitId: string) =>
     apiClient.get<Prescription>(`/prescriptions/${visitId}`).then(r => r.data),
+
+  /** HMS-R024: the page as typed and not saved, or null. The pharmacy never sees it. */
+  getDraft: (visitId: string) =>
+    apiClient.get<PrescriptionDraft | null>(`/prescriptions/${visitId}/draft`).then(r => r.data),
+  keepDraft: (visitId: string, form: object) =>
+    apiClient.put(`/prescriptions/${visitId}/draft`, form).then(() => undefined),
+  discardDraft: (visitId: string) =>
+    apiClient.delete(`/prescriptions/${visitId}/draft`).then(() => undefined),
 
   /** A-58: the saved prescription with only the fields a patient may see. */
   patientView: (visitId: string) =>
@@ -230,7 +241,7 @@ export const doctorService = {
       is_active?: boolean
       notes?: string | null
     }>
-  }) => apiClient.post<Doctor & { temp_password: string }>('/doctors/onboard', data).then(r => r.data),
+  }) => apiClient.post<Doctor & { temp_password: string; delivery_status: DeliveryStatus }>('/doctors/onboard', data).then(r => r.data),
 
   update: (id: string, data: Partial<{
     full_name: string
@@ -255,7 +266,7 @@ export const doctorService = {
       phone: string | null
       temporary_password: string
       must_change_password: boolean
-      delivery_status: 'sent' | 'failed' | 'not_requested'
+      delivery_status: DeliveryStatus
     }>(`/doctors/${doctorId}/reset-password`, { reason, send_via: sendVia }).then(r => r.data),
 }
 
@@ -272,13 +283,15 @@ export const userService = {
     role: string
     gender: string
     send_via: string
-  }) => apiClient.post<import('@/types/common').StaffUser & { temp_password: string }>('/users', data).then(r => r.data),
+  }) => apiClient.post<import('@/types/common').StaffUser & { temp_password: string; delivery_status: DeliveryStatus }>('/users', data).then(r => r.data),
 
   update: (id: string, data: { full_name?: string; is_active?: boolean }) =>
     apiClient.patch<import('@/types/common').StaffUser>(`/users/${id}`, data).then(r => r.data),
 
-  resetPassword: (id: string) =>
-    apiClient.post<{ detail: string; phone: string }>(`/users/${id}/reset-password`).then(r => r.data),
+  /** The new password comes back once, for the admin to hand over when the message was not sent (HMS-R023). */
+  resetPassword: (id: string, send_via: SendVia) =>
+    apiClient.post<{ phone: string | null; username: string; temporary_password: string; delivery_status: DeliveryStatus }>(
+      `/users/${id}/reset-password`, { send_via }).then(r => r.data),
 }
 
 export const departmentService = {

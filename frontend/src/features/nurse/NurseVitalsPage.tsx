@@ -26,19 +26,8 @@ import { printPrescription } from '@/utils/printPrescription'
 import type { Visit } from '@/types/common'
 import ClinicalAlertBanner from '@/components/shared/ClinicalAlertBanner'
 import { ProcedureNurseQueue } from '@/features/procedures/ProcedurePanels'
-import { urgentRank } from '@/features/queue/newVisit'
+import PriorityBadge from '@/components/shared/PriorityBadge'
 import ListState from '@/components/shared/ListState'
-
-function PriorityBadge({ priority }: { priority?: string }) {
-  if (!priority || priority === 'normal') return null
-  if (priority === 'emergency')
-    return <span className="text-xs bg-red-100 text-red-700 px-2 py-0.5 rounded-full font-semibold border border-red-200">🚨 Emergency</span>
-  if (priority === 'urgent')
-    return <span className="text-xs bg-orange-100 text-orange-800 px-2 py-0.5 rounded-full font-semibold border border-orange-200">Urgent</span>
-  if (priority === 'senior_citizen')
-    return <span className="text-xs bg-amber-100 text-amber-700 px-2 py-0.5 rounded-full font-semibold border border-amber-200">👴 Senior</span>
-  return null
-}
 
 // The empty option comes first: Number('') is 0, so the number option would turn a blank pain score into 0.
 const vital = (min: number, max: number, whole = false) =>
@@ -148,9 +137,8 @@ export default function NurseVitalsPage() {
     queryFn: () => visitService.list({ status: 'WAITING_FOR_NURSE,IN_PRE_VITAL', department_id: deptId }),
     refetchInterval: 30_000,
   })
-  const { data: nurseVisits = [], refetch: refetchRegistered } = nurseList
-  const registeredVisits = [...nurseVisits]
-    .sort((a, b) => urgentRank(a.priority) - urgentRank(b.priority) || new Date(a.created_at).getTime() - new Date(b.created_at).getTime())
+  // In the order the server sends: today first, by priority, then by token number (HMS-R020).
+  const { data: registeredVisits = [], refetch: refetchRegistered } = nurseList
 
   // ── Dispatch tab queries ─────────────────────────────────────────────────────
   // The old statuses (prescription_done, dispatched_*, billing_pending) are all this one on the server.

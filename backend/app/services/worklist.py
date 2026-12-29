@@ -16,6 +16,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.db.engine import tenant_schema_var
 from app.services.doctor_availability_service import tenant_timezone
+from app.services.hospital_day import today_window
 
 DEFAULT_PAGE_SIZE = 100
 MAX_PAGE_SIZE = 200
@@ -33,8 +34,7 @@ def as_utc(value: datetime) -> datetime:
 
 async def today_start(session: AsyncSession) -> datetime:
     """Start of the hospital's current day, in UTC."""
-    _, tz = await tenant_timezone(session, tenant_schema_var.get())
-    return datetime.combine(datetime.now(tz).date(), time.min, tz).astimezone(timezone.utc)
+    return (await today_window(session))[0]
 
 
 async def scope(session: AsyncSession, column, *, start: datetime, still_open, also_today=None,

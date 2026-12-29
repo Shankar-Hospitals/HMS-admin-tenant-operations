@@ -19,7 +19,8 @@ import uuid
 from datetime import datetime, timedelta, timezone
 from typing import Any, Literal, Optional
 
-from jose import JWTError, jwt
+import jwt
+from jwt import PyJWTError
 
 from app.core.config import settings
 from app.core.security import decode_token
@@ -52,7 +53,7 @@ def encode_client_token(audience: Audience, subject: str, token_type: str, ttl: 
 def decode_client_token(audience: Audience, token: str, token_type: str) -> dict[str, Any]:
     try:
         payload = jwt.decode(token, _key(audience), algorithms=[settings.ALGORITHM])
-    except JWTError:
+    except PyJWTError:
         raise ClientTokenError("invalid token") from None
     if payload.get("aud_kind") != audience or payload.get("typ") != token_type:
         raise ClientTokenError("wrong token type")
@@ -63,12 +64,12 @@ def classify_token(token: str) -> Optional[tuple[str, dict[str, Any]]]:
     """``(kind, payload)`` for a valid staff, patient or field token; None if none of them verifies."""
     try:
         return STAFF, decode_token(token)
-    except JWTError:
+    except PyJWTError:
         pass
     for audience in (PATIENT, FIELD):
         try:
             payload = jwt.decode(token, _key(audience), algorithms=[settings.ALGORITHM])
-        except JWTError:
+        except PyJWTError:
             continue
         if payload.get("aud_kind") == audience:
             return audience, payload

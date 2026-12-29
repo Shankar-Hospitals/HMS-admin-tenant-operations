@@ -7,6 +7,7 @@ import logging
 import signal
 import sys
 
+from app.core.error_log import start_error_log, stop_error_log
 from app.core.secret_store import initialize_secret_store
 from app.worker.runner import Worker
 
@@ -29,9 +30,12 @@ def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(prog="python -m app.worker", description="HMS background worker")
     parser.add_argument("--once", action="store_true", help="run one cycle (jobs due + one outbox batch) and exit")
     args = parser.parse_args(argv)
-    logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s")
-    initialize_secret_store()
-    return asyncio.run(_serve(args.once))
+    start_error_log("worker", level=logging.INFO)
+    try:
+        initialize_secret_store()
+        return asyncio.run(_serve(args.once))
+    finally:
+        stop_error_log()
 
 
 if __name__ == "__main__":

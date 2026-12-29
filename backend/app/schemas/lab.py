@@ -2,7 +2,8 @@ import uuid
 from datetime import datetime
 from typing import Any, Dict, List, Optional
 
-from pydantic import BaseModel
+from pydantic import BaseModel, StringConstraints, model_validator
+from typing_extensions import Annotated
 
 from app.schemas.lab_critical import CriticalAlertSummary
 
@@ -32,8 +33,51 @@ class LabOrderRead(BaseModel):
     doctor_name: Optional[str] = None
     result: Optional["LabResultRead"] = None
     critical_alert: Optional[CriticalAlertSummary] = None   # HMS-R017
+    samples: List["LabSampleRead"] = []                      # HMS-R018: first to last
+    # HMS-R018: null while the patient has not been sent to the lab yet
+    patient_arrival: Optional["LabPatientArrival"] = None
 
     model_config = {"from_attributes": True}
+
+
+class LabSampleRead(BaseModel):
+    id: uuid.UUID
+    label: str
+    attempt: int
+    replaces_sample_id: Optional[uuid.UUID] = None
+    collected_at: Optional[datetime] = None
+    collected_by_user_id: Optional[uuid.UUID] = None
+    rejected_at: Optional[datetime] = None
+    rejection_reason: Optional[str] = None
+
+    model_config = {"from_attributes": True}
+
+
+class LabPatientArrival(BaseModel):
+    status: str
+    presented_at: Optional[datetime] = None
+
+    model_config = {"from_attributes": True}
+
+
+class LabReject(BaseModel):
+    reason: Annotated[str, StringConstraints(strip_whitespace=True, min_length=3, max_length=500)]
+
+
+class LabVerificationSettings(BaseModel):
+    """``second_person``: whoever typed the results cannot verify them, except from ``alone_from`` to ``alone_to``
+    (HH:MM, hospital time), for a lab with one person on night duty."""
+    second_person: bool
+    alone_from: Optional[Annotated[str, StringConstraints(pattern=r"^([01]\d|2[0-3]):[0-5]\d$")]] = None
+    alone_to: Optional[Annotated[str, StringConstraints(pattern=r"^([01]\d|2[0-3]):[0-5]\d$")]] = None
+
+    model_config = {"extra": "forbid"}
+
+    @model_validator(mode="after")
+    def _both(self):
+        if (self.alone_from is None) != (self.alone_to is None) or (self.alone_from and self.alone_from == self.alone_to):
+            raise ValueError("Give two different times, or neither")
+        return self
 
 
 class NurseLabOrderRead(BaseModel):

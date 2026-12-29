@@ -8,7 +8,7 @@ vi.mock('@/hooks/useWebSocket', () => ({ useWebSocket: vi.fn() }))
 vi.mock('@/services/labService', () => ({
   labService: {
     listOrders: vi.fn(), updateStatus: vi.fn(), rejectOrder: vi.fn(), enterResults: vi.fn(),
-    verifyResults: vi.fn(), uploadReport: vi.fn(), getReportUrl: vi.fn(),
+    verifyResults: vi.fn(), uploadReport: vi.fn(), openReport: vi.fn(),
   },
 }))
 
@@ -109,5 +109,66 @@ describe('LabPage', () => {
     renderPage()
     expect(await screen.findByText('CBC 3.1: Critical low')).toBeInTheDocument()
     expect(screen.getByText('No doctor has acknowledged this yet')).toBeInTheDocument()
+  })
+
+  it('rejects a sample only with a reason, and shows why until a new one is taken (HMS-R018)', async () => {
+    mockedLabService.rejectOrder.mockResolvedValue({ ...processingOrder, status: 'rejected' })
+    renderPage()
+    fireEvent.click(await screen.findByRole('button', { name: 'Reject Sample' }))
+    const confirm = screen.getByRole('button', { name: 'Reject sample' })
+    expect(confirm).toBeDisabled()
+    fireEvent.click(screen.getByRole('radio', { name: 'Another reason' }))
+    expect(confirm).toBeDisabled()
+    fireEvent.click(screen.getByRole('radio', { name: 'Clotted' }))
+    mockedLabService.listOrders.mockResolvedValue([{
+      ...processingOrder, status: 'rejected', patient_arrival: { status: 'IN_SERVICE', presented_at: '2026-09-01T08:05:00Z' },
+      samples: [{ id: 's1', label: 'S-000007', attempt: 1, rejected_at: '2026-09-01T09:00:00Z', rejection_reason: 'Clotted' }],
+    }])
+    fireEvent.click(confirm)
+    await waitFor(() => expect(mockedLabService.rejectOrder).toHaveBeenCalledWith('order-1', 'Clotted'))
+    expect(await screen.findByText('Sample S-000007 rejected: Clotted')).toBeInTheDocument()
+    fireEvent.click(screen.getByRole('button', { name: 'Take new sample' }))
+    await waitFor(() => expect(mockedLabService.updateStatus).toHaveBeenCalledWith('order-1', 'sample_pending'))
+  })
+
+  it('shows whether the patient has come', async () => {
+    mockedLabService.listOrders.mockResolvedValue([
+      { ...processingOrder, id: 'a', status: 'ordered', patient_arrival: null },
+      { ...processingOrder, id: 'b', status: 'ordered', patient_arrival: { status: 'AWAITING_PATIENT' } },
+      { ...processingOrder, id: 'c', status: 'sample_pending', patient_arrival: { status: 'PRESENTED', presented_at: '2026-09-01T08:05:00Z' } },
+    ])
+    renderPage()
+    expect(await screen.findByText('The patient has not been sent to the lab yet')).toBeInTheDocument()
+    expect(screen.getByText('The patient has not come to the lab yet')).toBeInTheDocument()
+    expect(screen.getByText(/The patient came at/)).toBeInTheDocument()
+  })
+
+  it('says so when the results are saved but the report file is refused (HMS-R016)', async () => {
+    mockedLabService.uploadReport.mockRejectedValue({ response: { status: 413, data: { detail: 'The file is larger than 10 MB' } } })
+    const { container } = renderPage()
+    fireEvent.click(await screen.findByRole('button', { name: 'Enter Results' }))
+    fireEvent.change(await screen.findByPlaceholderText('Enter value…'), { target: { value: '15.2' } })
+    fireEvent.change(container.querySelector('input[type=file]')!, { target: { files: [new File(['x'], 'big.pdf')] } })
+    fireEvent.click(screen.getByRole('button', { name: 'Save Results' }))
+    expect(await screen.findByRole('alert')).toHaveTextContent('The results are saved, but the report file is not: The file is larger than 10 MB')
+    expect(screen.queryByRole('heading', { name: 'Enter Lab Results' })).not.toBeInTheDocument()
+  })
+
+  it('opens the report, and replaces it only before verification', async () => {
+    const result = { id: 'r', lab_order_id: 'order-1', results: {}, reported_at: '2026-09-01T09:00:00Z', report_url: '/api/v1/lab/order-1/results/report' }
+    mockedLabService.listOrders.mockResolvedValue([
+      { ...processingOrder, status: 'result_ready', result }, { ...processingOrder, id: 'order-2', status: 'verified', result },
+    ])
+    mockedLabService.openReport.mockRejectedValue(new Error('blocked'))
+    mockedLabService.uploadReport.mockResolvedValue(result)
+    renderPage()
+    const [view, second] = await screen.findAllByRole('button', { name: 'View Report', hidden: true })
+    expect(second).toBeTruthy()
+    fireEvent.click(view)
+    expect(await screen.findByText('The report could not be opened. Try again.')).toBeInTheDocument()
+    expect(screen.getAllByRole('button', { name: 'Replace report', hidden: true })).toHaveLength(1)
+    const file = new File(['%PDF-'], 'new.pdf')
+    fireEvent.change(screen.getByLabelText('Report file'), { target: { files: [file] } })
+    await waitFor(() => expect(mockedLabService.uploadReport).toHaveBeenCalledWith('order-1', file))
   })
 })

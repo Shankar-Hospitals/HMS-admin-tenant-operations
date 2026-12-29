@@ -23,7 +23,7 @@ import secrets
 
 from fastapi import APIRouter, HTTPException, Query, WebSocket, WebSocketDisconnect
 from fastapi.security import HTTPAuthorizationCredentials
-from jose import JWTError
+from jwt import PyJWTError
 from sqlalchemy import select
 
 from app.core.security import decode_token
@@ -63,7 +63,7 @@ async def _staff_token_allows(token: str, tenant_schema: str, channel: str) -> b
 def _looks_like_jwt(token: str) -> bool:
     try:
         decode_token(token)
-    except JWTError:
+    except PyJWTError:
         return False
     return True
 

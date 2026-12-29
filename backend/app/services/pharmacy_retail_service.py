@@ -3,7 +3,7 @@ from __future__ import annotations
 import hashlib
 import json
 import uuid
-from datetime import date, datetime, timezone
+from datetime import datetime, timezone
 from decimal import Decimal, ROUND_HALF_UP
 
 from sqlalchemy import exists, func, select
@@ -30,6 +30,7 @@ from app.models.tenant.pharmacy_retail_sale import (
 from app.models.tenant.stock_transaction import StockTransaction
 from app.schemas.pharmacy_retail import RetailReturnCreate, RetailSaleCreate, RetailSaleDispense
 from app.services.audit_service import record_audit
+from app.services.hospital_day import hospital_today
 
 
 def _money(value: Decimal) -> Decimal:
@@ -162,7 +163,7 @@ async def _eligible_batches(
         InventoryBatch.frozen_by_count_id.is_(None),
         InventoryBatch.available_quantity > 0,
         InventoryBatch.expiry_date.is_not(None),
-        InventoryBatch.expiry_date >= date.today(),
+        InventoryBatch.expiry_date >= await hospital_today(session),
         ~quarantined,
         ~recalled,
     ).order_by(InventoryBatch.expiry_date.asc(), InventoryBatch.id.asc())
@@ -252,9 +253,10 @@ async def create_retail_sale(
         configuration = await retail_configuration(session, tenant_id)
         validity_days = configuration.controlled_validity_days if controlled_sale else configuration.non_controlled_validity_days
         max_supply_days = configuration.controlled_max_supply_days if controlled_sale else configuration.non_controlled_max_supply_days
-        if payload.prescription_date > date.today():
+        today = await hospital_today(session)
+        if payload.prescription_date > today:
             raise ValueError("Prescription date cannot be in the future")
-        if (date.today() - payload.prescription_date).days > validity_days:
+        if (today - payload.prescription_date).days > validity_days:
             raise ValueError("External prescription has expired")
         for _, _, _, duration_days in product_rows:
             if duration_days is None or duration_days > max_supply_days:
@@ -392,9 +394,10 @@ async def dispense_retail_sale(
         configuration = await retail_configuration(session, tenant_id)
         validity_days = configuration.controlled_validity_days if sale.controlled_sale else configuration.non_controlled_validity_days
         max_supply_days = configuration.controlled_max_supply_days if sale.controlled_sale else configuration.non_controlled_max_supply_days
-        if sale.prescription_date > date.today():
+        today = await hospital_today(session)
+        if sale.prescription_date > today:
             raise ValueError("Prescription date cannot be in the future")
-        if (date.today() - sale.prescription_date).days > validity_days:
+        if (today - sale.prescription_date).days > validity_days:
             raise ValueError("External prescription has expired")
         if any(item.prescribed_quantity is None or item.quantity != item.prescribed_quantity for item in items):
             raise ValueError("Dispensed quantity must exactly match the prescribed quantity")

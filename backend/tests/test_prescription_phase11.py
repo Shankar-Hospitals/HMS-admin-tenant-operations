@@ -24,6 +24,7 @@ from app.models.tenant.consultation import Consultation, ConsultationVersion
 from app.models.tenant.doctor import Doctor
 from app.models.tenant.patient import Patient
 from app.models.tenant.prescription import Prescription, PrescriptionItem
+from app.models.tenant.prescription_draft import PrescriptionDraft
 from app.models.tenant.visit import Visit, VisitStatus
 from app.schemas.prescription import PrescriptionCreate
 
@@ -34,7 +35,7 @@ _TABLES = [
     Doctor.__table__,
     Visit.__table__,
     Consultation.__table__, ConsultationVersion.__table__,
-    Prescription.__table__,
+    Prescription.__table__, PrescriptionDraft.__table__,
     PrescriptionItem.__table__,
     PatientAllergy.__table__,  # A-26 allergy checks read this
     AuditLog.__table__,

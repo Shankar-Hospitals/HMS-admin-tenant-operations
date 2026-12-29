@@ -10,6 +10,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.config import settings
 from app.models.tenant.inventory_batch import InventoryBatch
+from app.services.hospital_day import hospital_today
 from app.services.stock_ledger_service import assert_inventory_batch_not_frozen
 from app.models.tenant.invoice import CLOSED_INVOICE_STATUSES, Invoice
 from app.services.audit_service import record_audit
@@ -363,7 +364,7 @@ async def propose_pharmacy_allocations(
     items = (await session.execute(select(PharmacyDispenseItem).where(
         PharmacyDispenseItem.dispense_id == dispense.id,
     ))).scalars().all()
-    reference_date = as_of_date or date.today()
+    reference_date = as_of_date or await hospital_today(session)
     for item in items:
         requested = Decimal(str((requested_quantities or {}).get(item.id, item.prescribed_quantity)))
         if requested < 0:
@@ -1060,13 +1061,14 @@ async def confirm_dispense_stock_consumption(
     for batch in batches:
         assert_inventory_batch_not_frozen(batch)
 
+    today = await hospital_today(session)
     for allocation in allocations:
         reservation = reservations_by_batch.get((allocation.dispense_item_id, allocation.inventory_batch_id))
         batch = batches_by_id.get(allocation.inventory_batch_id)
         quantity = allocation.confirmed_dispensed_quantity
         if reservation is None or batch is None or reservation.quantity < quantity:
             raise ValueError("Active reservation does not cover the confirmed allocation")
-        if batch.status != "ACTIVE" or (batch.expiry_date is not None and batch.expiry_date < datetime.now(timezone.utc).date()):
+        if batch.status != "ACTIVE" or (batch.expiry_date is not None and batch.expiry_date < today):
             raise ValueError("Inventory batch is expired or inactive")
         if batch.status != "ACTIVE":
             raise ValueError("Recalled or inactive inventory batch cannot be dispensed")

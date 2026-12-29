@@ -7,6 +7,9 @@
  * Row 4: Today's OPD summary + Appointments breakdown
  */
 import { useState } from 'react'
+import { useAuthStore } from '@/features/auth/authStore'
+import { PatientMessagesToday } from './PatientMessagesCard'
+import { SetupNotice } from './SetupChecklistPage'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import apiClient from '@/services/apiClient'
 import { tenantService } from '@/services/tenantService'
@@ -161,6 +164,7 @@ function DisplayBoardCard() {
 
 export default function AdminDashboard() {
   const viewOnly = useViewOnly()
+  const role = useAuthStore(state => state.user?.role)
   const [indentPeriod, setIndentPeriod] = useState<'week' | 'month' | 'year'>('month')
 
   const { data: s, isLoading, dataUpdatedAt } = useQuery<AdminStats>({
@@ -257,7 +261,7 @@ export default function AdminDashboard() {
         />
         {showMoney ? (
           <KPICard
-            label="Revenue Today"
+            label="Collected Today"
             value={fmtCurrency(s.revenue_today ?? 0)}
             sub={`All-time: ${fmtCurrency(s.revenue_total ?? 0)} · ${s.invoices_paid_today} paid today`}
             accent="bg-amber-50"
@@ -281,6 +285,10 @@ export default function AdminDashboard() {
           />
         )}
       </div>
+
+      {/* HMS-R023: only the hospital admin may read these */}
+      {role === 'hospital_admin' && <SetupNotice />}
+      {role === 'hospital_admin' && <PatientMessagesToday />}
 
       {/* Row 2: Service status panels (Billing only for roles that may see money) */}
       <div className={`grid grid-cols-1 gap-4 ${showMoney ? 'md:grid-cols-3' : 'md:grid-cols-2'}`}>
@@ -379,11 +387,11 @@ export default function AdminDashboard() {
             </div>
             <div className="space-y-0.5">
               <div className="flex justify-between items-center py-2 border-b border-gray-50">
-                <span className="text-xs text-gray-600">Revenue Today</span>
+                <span className="text-xs text-gray-600">Collected Today</span>
                 <span className="text-sm font-bold text-green-700">{fmtCurrency(s.revenue_today ?? 0)}</span>
               </div>
               <div className="flex justify-between items-center py-2 border-b border-gray-50">
-                <span className="text-xs text-gray-600">All-time Revenue</span>
+                <span className="text-xs text-gray-600">Collected in Total</span>
                 <span className="text-sm font-bold text-gray-800">{fmtCurrency(s.revenue_total ?? 0)}</span>
               </div>
               <div className="flex justify-between items-center py-2 border-b border-gray-50">

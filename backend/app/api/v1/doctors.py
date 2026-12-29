@@ -196,8 +196,8 @@ async def onboard_doctor(
     await session.refresh(doctor)
     enriched = await _enrich(doctor, session)
 
-    # Send credentials via SMS — non-blocking (errors are logged, never raised)
-    await asyncio.to_thread(
+    # Never raises; the answer says what happened (HMS-R023).
+    enriched.delivery_status = "not_requested" if payload.send_via == "none" else await asyncio.to_thread(
         send_doctor_credentials,
         to_phone=new_user.phone,
         full_name=new_user.full_name,
@@ -242,8 +242,7 @@ async def reset_doctor_password(
     await session.commit()
     delivery_status = "not_requested"
     if payload.send_via != "none":
-        await asyncio.to_thread(send_doctor_credentials, to_phone=user.phone or "", full_name=user.full_name, username=user.username, password=temporary_password, hospital_name=tenant.hospital_name, send_via=payload.send_via)
-        delivery_status = "sent"
+        delivery_status = await asyncio.to_thread(send_doctor_credentials, to_phone=user.phone or "", full_name=user.full_name, username=user.username, password=temporary_password, hospital_name=tenant.hospital_name, send_via=payload.send_via)
     return DoctorPasswordResetResponse(message="Doctor password reset successfully", doctor_id=doctor.id, user_id=user.id, username=user.username, phone=(f"******{user.phone[-4:]}" if user.phone else None), temporary_password=temporary_password, must_change_password=True, delivery_status=delivery_status)
 
 

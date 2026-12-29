@@ -10,6 +10,7 @@ from app.api.v1.clinical_reports import router as clinical_reports_router
 from app.api.v1.uhid_settings import router as uhid_settings_router
 from app.api.v1.patient_clinical import allergies_router, follow_ups_router, settings_router
 from app.api.v1.referrals import router as referrals_router
+from app.api.v1.setup_checklist import router as setup_checklist_router
 from app.api.v1.specialist_opinions import router as specialist_opinions_router
 from app.api.v1.feedback import router as feedback_router
 from app.api.v1.consultations import router as consultations_router
@@ -26,6 +27,7 @@ from app.api.v1.lab_critical import router as lab_critical_router
 from app.api.v1.nurse_departments import router as nurse_departments_router
 from app.api.v1.nurse_roster import router as nurse_roster_router
 from app.api.v1.notification_templates import router as notification_templates_router
+from app.api.v1.notifications import router as notifications_router
 from app.api.v1.patients import router as patients_router
 from app.api.v1.pharmacy import router as pharmacy_router
 from app.api.v1.pharmacy_retail import router as pharmacy_retail_router
@@ -86,6 +88,7 @@ api_router.include_router(clinical_alerts_router, prefix="/clinical-alerts", tag
 api_router.include_router(prescriptions_router, prefix="/prescriptions", tags=["prescriptions"], **_tenant_guard)
 api_router.include_router(clinical_templates_router, prefix="/clinical-templates", tags=["clinical-templates"], **_tenant_guard)  # A-28
 api_router.include_router(patient_pictures_router, prefix="/patient-pictures", tags=["patient-pictures"], **_tenant_guard)  # A-59
+api_router.include_router(notifications_router, prefix="/notifications", tags=["notifications"], **_tenant_guard)
 api_router.include_router(notification_templates_router, prefix="/notification-templates", tags=["notifications"], **_tenant_guard)
 api_router.include_router(facilities_router, prefix="/facilities", tags=["facilities"], **_tenant_guard)
 api_router.include_router(tariff_router, prefix="/tariff", tags=["tariff"], **_tenant_guard)
@@ -97,6 +100,7 @@ api_router.include_router(clinical_reports_router, prefix="/reports/clinical", t
 api_router.include_router(allergies_router, prefix="/patient-allergies", tags=["patient-allergies"], **_tenant_guard)  # A-17
 api_router.include_router(follow_ups_router, prefix="/follow-ups", tags=["follow-ups"], **_tenant_guard)  # A-17
 api_router.include_router(settings_router, prefix="/settings", tags=["settings"], **_tenant_guard)  # A-17
+api_router.include_router(setup_checklist_router, prefix="/setup-checklist", tags=["settings"], **_tenant_guard)  # HMS-R029
 api_router.include_router(uhid_settings_router, prefix="/settings", tags=["settings"], **_tenant_guard)  # A-21
 api_router.include_router(referrals_router, prefix="/referrals", tags=["referrals"], **_tenant_guard)  # A-18
 api_router.include_router(specialist_opinions_router, prefix="/opinions", tags=["opinions"], **_tenant_guard)  # A-64

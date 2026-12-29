@@ -1,12 +1,14 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
-import { MemoryRouter, Route, Routes } from 'react-router-dom'
-import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { createMemoryRouter, RouterProvider } from 'react-router-dom'
+import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import PrescriptionPage from './PrescriptionPage'
 import { visitService, consultationService } from '@/services/visitService'
 import { prescriptionService } from '@/services/clinicalService'
 import { templateService } from '@/services/templateService'
 import { patientClinicalService } from '@/services/patientClinicalService'
+import { useAuthStore } from '@/features/auth/authStore'
+import { mayLeave } from '@/lib/leaveGuard'
 import { usePatientScreen } from '@/features/patient-screen/patientScreenStore'
 
 const navigateMock = vi.fn()
@@ -20,7 +22,7 @@ vi.mock('@/services/visitService', () => ({
   consultationService: { update: vi.fn() },
 }))
 vi.mock('@/services/clinicalService', () => ({
-  prescriptionService: { create: vi.fn(), update: vi.fn(), versions: vi.fn(), get: vi.fn(), safetyCheck: vi.fn(), patientView: vi.fn() },
+  prescriptionService: { create: vi.fn(), update: vi.fn(), versions: vi.fn(), get: vi.fn(), safetyCheck: vi.fn(), patientView: vi.fn(), getDraft: vi.fn(), keepDraft: vi.fn(), discardDraft: vi.fn() },
   SAFETY_OVERRIDE_REQUIRED: 'SAFETY_OVERRIDE_REQUIRED',
 }))
 vi.mock('@/services/patientClinicalService', () => ({ patientClinicalService: { getPatientScreen: vi.fn().mockResolvedValue({ enabled: true }) } }))
@@ -39,15 +41,16 @@ const mockedPrescriptionService = vi.mocked(prescriptionService)
 const visit = { id: 'visit-1', patient_id: 'patient-1', doctor_id: 'doctor-1', status: 'IN_CONSULTATION', created_at: '2026-09-07T08:00:00Z', patient_name: 'Asha Patient' }
 
 function renderPage() {
-  return render(
+  const router = createMemoryRouter([
+    { path: '/doctor/prescription/:visitId', element: <PrescriptionPage /> },
+    { path: '*', element: <h1>Another page</h1> },
+  ], { initialEntries: ['/doctor/prescription/visit-1'] })
+  render(
     <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
-      <MemoryRouter initialEntries={['/doctor/prescription/visit-1']}>
-        <Routes>
-          <Route path="/doctor/prescription/:visitId" element={<PrescriptionPage />} />
-        </Routes>
-      </MemoryRouter>
+      <RouterProvider router={router} />
     </QueryClientProvider>,
   )
+  return router
 }
 
 beforeEach(() => {
@@ -57,6 +60,9 @@ beforeEach(() => {
   mockedVisitService.get.mockResolvedValue(visit as never)
   mockedPrescriptionService.get.mockResolvedValue(null as never)
   mockedPrescriptionService.versions.mockResolvedValue([])
+  mockedPrescriptionService.getDraft.mockResolvedValue(null)
+  mockedPrescriptionService.keepDraft.mockResolvedValue(undefined)
+  mockedPrescriptionService.discardDraft.mockResolvedValue(undefined)
   mockedPrescriptionService.safetyCheck.mockResolvedValue({ warnings: [], blocking: false })
   vi.mocked(templateService.list).mockResolvedValue([])
 })
@@ -233,10 +239,10 @@ describe('PrescriptionPage — A-58 Display to patient', () => {
 
   it('clears the screen when the doctor completes the consultation or leaves the page', async () => {
     mockedConsultationService.update.mockResolvedValue({ id: 'c1', visit_id: 'visit-1', status: 'completed' } as never)
-    const page = renderPage()
+    renderPage()
     await display()
     await waitFor(() => expect(showing()).toBe('visit-1'))
-    page.unmount()
+    cleanup()
     expect(showing()).toBeNull()
 
     renderPage()
@@ -452,5 +458,130 @@ describe('PrescriptionPage — HMS-R002 locked prescription', () => {
     expect(await screen.findByText(/the pharmacy has started this order/i)).toBeInTheDocument()
     fireEvent.click(screen.getByRole('button', { name: 'Cancel amendment' }))
     expect(await screen.findByDisplayValue('5 days')).toBeDisabled()
+  })
+})
+
+describe('PrescriptionPage — medicines typed and not saved (HMS-R024)', () => {
+  const saved = {
+    id: 'rx-1', visit_id: 'visit-1', instructions: '', lab_tests: [], medicines: [{}],
+    items: [{ medicine: 'Dolo', medicine_product_id: 'p1', dose: '1', frequency: 'BD', duration: '5 days', route: 'oral' }],
+  }
+  const row = { name: 'Amoxicillin', medicine_product_id: 'p2', dose: '', frequency: 'BD', duration: '7 days', route: 'oral', food_instruction: 'N/A' }
+  const draft = { form: { medicines: [row], lab_tests: [], instructions: 'Rest' }, saved_at: '2026-12-29T05:00:00Z', saved_by_name: 'Dr Asha' }
+  const duration = async (from = '5 days', to = '3 days') => fireEvent.change(await screen.findByDisplayValue(from), { target: { value: to } })
+  const goTo = (router: ReturnType<typeof renderPage>) => act(async () => { await router.navigate('/elsewhere') })
+
+  beforeEach(() => {
+    useAuthStore.setState({ accessToken: 'token' })
+    mockedPrescriptionService.get.mockResolvedValue(saved as never)
+  })
+  afterEach(() => { vi.useRealTimers(); useAuthStore.setState({ accessToken: null }) })
+
+  it('keeps half-filled medicines when the doctor leaves, and only then goes', async () => {
+    const router = renderPage()
+    await duration()
+    await goTo(router)
+    expect(await screen.findByText('Another page')).toBeInTheDocument()
+    expect(mockedPrescriptionService.keepDraft).toHaveBeenCalledTimes(1)
+    const [visitId, form] = mockedPrescriptionService.keepDraft.mock.calls[0]
+    expect(visitId).toBe('visit-1')
+    expect((form as { medicines: { duration: string }[] }).medicines[0].duration).toBe('3 days')
+    expect(mockedPrescriptionService.create).not.toHaveBeenCalled()
+  })
+
+  it('keeps nothing when nothing changed, also with an empty medicine row', async () => {
+    const router = renderPage()
+    await screen.findByDisplayValue('5 days')
+    fireEvent.click(screen.getByRole('button', { name: /add medicine/i }))
+    await goTo(router)
+    expect(await screen.findByText('Another page')).toBeInTheDocument()
+    expect(mockedPrescriptionService.keepDraft).not.toHaveBeenCalled()
+  })
+
+  it('keeps by itself after a pause in typing, and before signing out', async () => {
+    renderPage()
+    await duration()
+    await waitFor(() => expect(mockedPrescriptionService.keepDraft).toHaveBeenCalledTimes(1), { timeout: 3_500 })
+    expect(await screen.findByText(/not prescribed until you save/)).toBeInTheDocument()
+    await duration('3 days', '4 days')
+    await expect(mayLeave()).resolves.toBe(true)
+    expect(mockedPrescriptionService.keepDraft).toHaveBeenCalledTimes(2)
+  })
+
+  it('stays on the page and says so when it could not be kept; discarding lets the doctor go', async () => {
+    mockedPrescriptionService.keepDraft.mockRejectedValue({ response: { status: 500, data: {} } })
+    const router = renderPage()
+    await duration()
+    await goTo(router)
+    expect(await screen.findByText(/could not be kept/)).toBeInTheDocument()
+    fireEvent.click(screen.getByRole('button', { name: 'Discard it' }))
+    expect(await screen.findByDisplayValue('5 days')).toBeInTheDocument()
+    await goTo(router)
+    expect(await screen.findByText('Another page')).toBeInTheDocument()
+  })
+
+  it('brings them back with a clear warning that they are not prescribed', async () => {
+    mockedPrescriptionService.getDraft.mockResolvedValue(draft)
+    renderPage()
+    expect(await screen.findByDisplayValue('Amoxicillin')).toBeInTheDocument()
+    expect(screen.getByDisplayValue('7 days')).toBeInTheDocument()
+    expect(screen.getByRole('alert')).toHaveTextContent(/Not prescribed yet.*typed by Dr Asha/)
+    expect(screen.queryByDisplayValue('5 days')).toBeNull()
+    fireEvent.click(screen.getByRole('button', { name: 'Discard them' }))
+    expect(await screen.findByDisplayValue('5 days')).toBeInTheDocument()
+    await waitFor(() => expect(mockedPrescriptionService.discardDraft).toHaveBeenCalledWith('visit-1'))
+    expect(mockedPrescriptionService.keepDraft).not.toHaveBeenCalled()
+  })
+
+  it('never writes a draft after the prescription was saved, even when one was on its way', async () => {
+    let finishKeeping: () => void = () => {}
+    mockedPrescriptionService.keepDraft.mockImplementation(() => new Promise(resolve => { finishKeeping = () => resolve(undefined) }))
+    mockedPrescriptionService.create.mockResolvedValue(saved as never)
+    renderPage()
+    await duration()
+    let left: Promise<boolean> = Promise.resolve(false)
+    act(() => { left = mayLeave() })
+    fireEvent.click(screen.getByRole('button', { name: 'Save Prescription' }))
+    await waitFor(() => expect(mockedPrescriptionService.safetyCheck).toHaveBeenCalled())
+    await new Promise(resolve => setTimeout(resolve, 30))
+    expect(mockedPrescriptionService.create).not.toHaveBeenCalled()
+    await act(async () => { finishKeeping(); await left })
+    await waitFor(() => expect(navigateMock).toHaveBeenCalledWith('/doctor/consultation'))
+    await expect(mayLeave()).resolves.toBe(true)
+    expect(mockedPrescriptionService.keepDraft).toHaveBeenCalledTimes(1)
+  })
+
+  it('leaving while the prescription is being saved waits for it instead of keeping a draft', async () => {
+    let finishSaving: () => void = () => {}
+    mockedPrescriptionService.create.mockImplementation(() => new Promise(resolve => { finishSaving = () => resolve(saved as never) }))
+    renderPage()
+    await duration()
+    fireEvent.click(screen.getByRole('button', { name: 'Save Prescription' }))
+    await waitFor(() => expect(mockedPrescriptionService.create).toHaveBeenCalled())
+    const left = mayLeave()
+    await act(async () => { finishSaving(); await left })
+    await expect(left).resolves.toBe(true)
+    expect(mockedPrescriptionService.keepDraft).not.toHaveBeenCalled()
+  })
+
+  it('cannot be typed in until the earlier entries are known', async () => {
+    mockedPrescriptionService.getDraft.mockRejectedValue(new Error('down'))
+    renderPage()
+    expect(await screen.findByText(/could not check for medicines typed here earlier/)).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: /add medicine/i })).toBeDisabled()
+    mockedPrescriptionService.getDraft.mockResolvedValue(null)
+    fireEvent.click(screen.getByRole('button', { name: 'Try again' }))
+    await waitFor(() => expect(screen.getByRole('button', { name: /add medicine/i })).toBeEnabled())
+  })
+
+  it('asks to finish an amendment before leaving', async () => {
+    mockedVisitService.get.mockResolvedValue({ ...visit, status: 'CLOSED' } as never)
+    const router = renderPage()
+    fireEvent.click(await screen.findByRole('button', { name: 'Amend' }))
+    await duration()
+    await goTo(router)
+    expect(await screen.findByText(/Save or cancel the amendment first/)).toBeInTheDocument()
+    expect(mockedPrescriptionService.getDraft).not.toHaveBeenCalled()
+    expect(mockedPrescriptionService.keepDraft).not.toHaveBeenCalled()
   })
 })

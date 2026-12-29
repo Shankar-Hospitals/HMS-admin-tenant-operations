@@ -1,13 +1,9 @@
 import uuid
-from datetime import date, datetime, timezone
+from datetime import date, datetime
 from decimal import Decimal
 from typing import Optional
 
 from pydantic import BaseModel, Field
-
-
-def _utc_business_date() -> date:
-    return datetime.now(timezone.utc).date()
 
 
 class PurchaseOrderItemCreate(BaseModel):
@@ -23,7 +19,7 @@ class PurchaseOrderItemCreate(BaseModel):
 
 class PurchaseOrderCreate(BaseModel):
     supplier_id: uuid.UUID
-    po_date: date = Field(default_factory=_utc_business_date)
+    po_date: Optional[date] = Field(default=None, description="The hospital's current day when left out")
     required_by_date: Optional[date] = None
     notes: Optional[str] = None
     items: list[PurchaseOrderItemCreate] = Field(min_length=1)
