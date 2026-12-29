@@ -15,6 +15,8 @@ import { visitService, consultationService } from '@/services/visitService'
 import { prescriptionService, SAFETY_OVERRIDE_REQUIRED, type MedicineItemCreate, type SafetyWarning } from '@/services/clinicalService'
 import SafetyWarningsDialog from './SafetyWarningsDialog'
 import TemplateBar from './TemplateBar'
+import { usePrescriptionDraft } from './usePrescriptionDraft'
+import { useLeaveGuard } from '@/lib/leaveGuard'
 import PrescriptionVersionHistory from './PrescriptionVersionHistory'
 import { templateService, type ClinicalTemplate } from '@/services/templateService'
 import { masterDataService, type FormularyMedicineSearchResult, type LabTestMaster } from '@/services/masterDataService'
@@ -301,7 +303,51 @@ export default function PrescriptionPage() {
     return medicines.length > 0 || lab_tests.length > 0 || !!instructions?.trim()
   }
 
+  // HMS-R024: medicines typed and not saved are kept as a draft and come back; they are not prescribed until saved.
+  const formKey = (form: RxForm) => JSON.stringify({
+    medicines: medicinesPayload(form).filter(m => m.medicine?.trim() || m.dose),
+    lab_tests: form.lab_tests.map(t => [t.test_id, t.test_name ?? '', t.notes ?? '']).filter(t => t.some(Boolean)),
+    instructions: form.instructions?.trim() ?? '',
+  })
+  const savedKey = () => formKey(savedForm.current !== null ? JSON.parse(savedForm.current) as RxForm : { medicines: [], lab_tests: [] })
+  const { draft, error: draftError, keptAt, hasUnkept, keep, changed, pause, resume, loaded } = usePrescriptionDraft<RxForm>({
+    visitId: visitId!, enabled: !!visit && !locked, read: getValues, keyOf: formKey, savedKey })
+  // Nothing is typed before the saved prescription and the draft are on the screen, so neither can replace new text.
+  const ready = locked || (!!draft.isSuccess && (prescriptionLoaded || !!prescriptionLoadError))
+  const [restored, setRestored] = useState<{ at: string; by: string | null } | null>(null)
+  const draftApplied = useRef(false)
+  useEffect(() => {
+    if (!ready || draftApplied.current || !draft.data) return
+    draftApplied.current = true
+    const form = draft.data.form as Partial<RxForm>
+    reset({ medicines: form.medicines ?? [], lab_tests: form.lab_tests ?? [], instructions: form.instructions ?? '' })
+    loaded(formKey(getValues()))
+    setRestored({ at: draft.data.saved_at, by: draft.data.saved_by_name })
+  // Once, when both are loaded; the form's own functions are not a reason to run again.
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [ready, draft.data])
+  useEffect(() => {
+    const subscription = watch(() => changed())
+    return () => subscription.unsubscribe()
+  }, [watch, changed])
+
+  const [amendmentOpen, setAmendmentOpen] = useState(false)
+  useLeaveGuard({
+    hasUnsaved: () => (amending ? hasUnsavedChanges() : hasUnkept()),
+    save: async () => {
+      if (!amending) return keep()
+      setAmendmentOpen(true)
+      return false
+    },
+  })
+  const discardTyped = () => {
+    reset(savedForm.current !== null ? JSON.parse(savedForm.current) as RxForm : { medicines: [], lab_tests: [], instructions: '' })
+    setRestored(null)
+    void keep()
+  }
+
   const cancelAmendment = () => {
+    setAmendmentOpen(false)
     if (savedForm.current !== null) reset(JSON.parse(savedForm.current) as RxForm)
     resetSaveError()
     setAmending(false)
@@ -376,7 +422,7 @@ export default function PrescriptionPage() {
   const [preparing, setPreparing] = useState(false)
 
   const { mutate: savePrescription, isPending, error: saveError, reset: resetSaveError } = useMutation({
-    mutationFn: ({ data, reasons, after }: { data: RxForm; reasons?: Record<number, string>; after: AfterSave; snapshot: string }) => after === 'amend' ? prescriptionService.update(visitId!, {
+    mutationFn: async ({ data, reasons, after }: { data: RxForm; reasons?: Record<number, string>; after: AfterSave; snapshot: string }) => (await pause(), after === 'amend') ? prescriptionService.update(visitId!, {
       // Unchanged medicines are left out, so advice can still be corrected while the pharmacy works on the order.
       medicines: medicinesChanged(data) ? medicinesPayload(data, reasons) : undefined,
       instructions: data.instructions ?? '',
@@ -390,12 +436,15 @@ export default function PrescriptionPage() {
     onSuccess: (_saved, { after, snapshot }) => {
       setSafety(null)
       savedForm.current = snapshot
+      setRestored(null)
+      resume(true)
       qc.invalidateQueries({ queryKey: ['visits'] })
       if (after === 'complete') {
         completeConsultation()
         return
       }
       if (after === 'amend') {
+        setAmendmentOpen(false)
         setAmending(false)
         setAmendReason('')
         setAmended(true)
@@ -413,6 +462,7 @@ export default function PrescriptionPage() {
       navigate('/doctor/consultation')
     },
     onError: (error, variables) => {
+      resume(false)
       // The server re-checks on save; show its blocking warnings if anything changed since the pre-check.
       const detail = (error as { response?: { data?: { detail?: { code?: string; warnings?: SafetyWarning[] } } } })
         ?.response?.data?.detail
@@ -501,7 +551,8 @@ export default function PrescriptionPage() {
   // Path A: after medicines/Lab orders are finalized, the doctor explicitly completes
   // the consultation. This is the only action that closes the Visit and creates routing.
   const { mutate: completeConsultation, isPending: isCompleting, error: completeError, reset: resetCompleteError } = useMutation({
-    mutationFn: () => consultationService.update(visitId!, { status: 'completed' }),
+    // A draft that was typed and taken back is removed first: the server does not complete over one.
+    mutationFn: async () => { await keep(); return consultationService.update(visitId!, { status: 'completed' }) },
     onSuccess: () => {
       qc.invalidateQueries({ queryKey: ['visits'] })
       qc.invalidateQueries({ queryKey: ['visit', visitId] })
@@ -600,8 +651,34 @@ export default function PrescriptionPage() {
       )}
       {locked && <PrescriptionVersionHistory visitId={visitId!} />}
 
+      {restored && (
+        <div role="alert" className="flex items-start justify-between gap-3 rounded-xl border border-amber-300 bg-amber-50 p-4 text-sm text-amber-900">
+          <p>
+            <strong>Not prescribed yet.</strong> These entries were typed{restored.by ? ` by ${restored.by}` : ''} at {new Date(restored.at).toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit' })} and not saved. Check them, then save the prescription.
+          </p>
+          <button type="button" disabled={busy} onClick={discardTyped}
+            className="shrink-0 rounded-lg border border-amber-700 px-3 py-1 text-xs font-medium hover:bg-amber-100">Discard them</button>
+        </div>
+      )}
+      {!locked && draft.isError && (
+        <p role="alert" className="rounded-xl border border-red-200 bg-red-50 p-4 text-sm text-red-700">
+          HMS could not check for medicines typed here earlier. <button type="button" onClick={() => { void draft.refetch() }} className="font-medium underline">Try again</button>
+        </p>
+      )}
+      {draftError && (
+        <div role="alert" className="flex items-start justify-between gap-3 rounded-xl border border-red-200 bg-red-50 p-4 text-sm text-red-700">
+          <p>{draftError} It is only on this screen: save the prescription, or discard it before you leave.</p>
+          <button type="button" disabled={busy} onClick={discardTyped} className="shrink-0 rounded-lg border border-red-400 px-3 py-1 text-xs font-medium">Discard it</button>
+        </div>
+      )}
+      {amendmentOpen && amending && (
+        <p role="alert" className="rounded-xl border border-amber-300 bg-amber-50 p-4 text-sm text-amber-900">
+          The amendment is not saved. Save or cancel the amendment first.
+        </p>
+      )}
+
       <form onSubmit={handleSubmit(d => { if (!locked) return submitPrescription(d) })}>
-        <fieldset disabled={locked && !amending} className="space-y-5">
+        <fieldset disabled={locked ? !amending : !ready} className="space-y-5">
         <TemplateBar kinds={['rx_set', 'order_set']} label="Rx sets & order sets" onInsert={insertTemplate}
           saveKind="rx_set" saveLabel="Save medicines as Rx set" buildContent={currentRxSet} />
         <div className="bg-white rounded-xl border border-gray-200 overflow-hidden">
@@ -852,6 +929,9 @@ export default function PrescriptionPage() {
             Complete Consultation
           </button>
         </div>}
+        {!locked && keptAt && !draftError && <p className="text-xs text-gray-600">
+          What you typed was kept at {keptAt.toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit' })}. It is not prescribed until you save.
+        </p>}
         </fieldset>
       </form>
       <CompleteConsultationDialog

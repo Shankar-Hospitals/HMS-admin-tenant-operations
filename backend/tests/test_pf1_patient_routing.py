@@ -34,6 +34,7 @@ from app.models.tenant.patient import Patient
 from app.models.tenant.patient_route import PatientRoute, PatientRouteConfiguration, PatientRouteEvent, PatientRouteStep
 from app.models.tenant.pharmacy_queue import PharmacyQueue
 from app.models.tenant.prescription import Prescription, PrescriptionItem, PrescriptionVersion
+from app.models.tenant.prescription_draft import PrescriptionDraft
 from app.models.tenant.queue_token import QueueToken
 from app.models.tenant.specialist_opinion import SpecialistOpinion
 from app.models.tenant.visit import Visit, VisitStatus
@@ -46,7 +47,7 @@ _TABLES = [
     Vitals.__table__, PatientAllergy.__table__, ClinicalAlert.__table__,  # A-17: PDF snapshot reads them
     Referral.__table__,  # A-18: completion marks a referral seen
     Patient.__table__, Doctor.__table__, Visit.__table__, Consultation.__table__, ConsultationVersion.__table__,
-    Prescription.__table__, PrescriptionItem.__table__, PrescriptionVersion.__table__, LabOrder.__table__, Invoice.__table__, InvoiceLine.__table__,
+    Prescription.__table__, PrescriptionDraft.__table__, PrescriptionItem.__table__, PrescriptionVersion.__table__, LabOrder.__table__, Invoice.__table__, InvoiceLine.__table__,
     QueueToken.__table__, PharmacyQueue.__table__, AuditLog.__table__,
     PatientRouteConfiguration.__table__, PatientRoute.__table__, PatientRouteStep.__table__,
     PatientRouteEvent.__table__, PrescriptionDocumentRequest.__table__,

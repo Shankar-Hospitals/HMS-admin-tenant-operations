@@ -1294,3 +1294,15 @@ needs a phone number; its body is optional and `send_via` defaults to `sms`.
 `GET /api/v1/master-data/medicine-products` and `GET /api/v1/master-data/medicine-products/{id}` are also open to
 `store_manager` (migration `0136_store_manager_medicine_view` grants `PHARMACY_MASTER_VIEW`; the other master lists still
 check the role). Approving a purchase order stays with `hospital_admin`.
+
+## Unsaved medicines (HMS-R024)
+
+| Method | Path | Roles | Notes |
+| --- | --- | --- | --- |
+| GET | `/api/v1/prescriptions/{visit_id}/draft` | the visit's doctor, hospital_admin | `{form, saved_at, saved_by_name}`, or `null`. |
+| PUT | `/api/v1/prescriptions/{visit_id}/draft` | the visit's doctor, hospital_admin | `{medicines, lab_tests, instructions}` as typed, incomplete rows included. 409 once the consultation is completed or the visit is cancelled; 422 above 100 rows or 200 KB. |
+| DELETE | `/api/v1/prescriptions/{visit_id}/draft` | the visit's doctor, hospital_admin | Also when there is none. |
+
+A draft is a separate record (`prescription_drafts`), not a prescription status: no pharmacy, lab, billing or patient view
+reads it. `POST /api/v1/prescriptions` removes it in the same transaction. Completing the consultation returns 409 while
+one exists, so typed medicines are either saved or discarded.

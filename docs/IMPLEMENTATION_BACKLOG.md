@@ -955,6 +955,11 @@ Migration 0137 (index). New accounts and password resets say what happened to th
 to the admin. Failed patient messages are counted on the dashboard and listed with the reason. Staff messages need a
 Twilio account in `.env`; without one nothing is sent and the screen says so.
 
+### [x] HMS-R024 Unsaved medicines are kept
+Migration 0138 (new table `prescription_drafts`). What a doctor types on the prescription page is kept a moment later,
+on leaving and on signing out, and comes back marked "Not prescribed yet". The pharmacy never sees it, and a
+consultation cannot be completed while it is there. An unsaved amendment is not kept: the page asks to save or cancel it.
+
 ### [ ] HMS-R069 One login, several roles
 Approved 29 Dec, after the planned Release 1 tasks. See the review backlog.
 

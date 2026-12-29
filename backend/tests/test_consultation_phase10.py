@@ -30,6 +30,7 @@ from app.models.tenant.lab_order import LabOrder
 from app.models.tenant.patient import Patient
 from app.models.tenant.patient_route import PatientRoute, PatientRouteConfiguration, PatientRouteEvent, PatientRouteStep
 from app.models.tenant.prescription import Prescription, PrescriptionItem
+from app.models.tenant.prescription_draft import PrescriptionDraft
 from app.models.tenant.queue_token import QueueToken
 from app.models.tenant.specialist_opinion import SpecialistOpinion
 from app.models.tenant.visit import Visit, VisitStatus
@@ -47,7 +48,7 @@ _TABLES = [
     Consultation.__table__, ConsultationVersion.__table__,
     AuditLog.__table__,
     ICD10Code.__table__,
-    Prescription.__table__,
+    Prescription.__table__, PrescriptionDraft.__table__,
     PrescriptionItem.__table__,
     LabOrder.__table__,
     Invoice.__table__, InvoiceLine.__table__,

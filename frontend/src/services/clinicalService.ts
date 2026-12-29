@@ -63,6 +63,8 @@ export interface SafetyWarning {
 
 export const SAFETY_OVERRIDE_REQUIRED = 'SAFETY_OVERRIDE_REQUIRED'
 
+export interface PrescriptionDraft { form: Record<string, unknown>; saved_at: string; saved_by_name: string | null }
+
 export const prescriptionService = {
   safetyCheck: (data: { visit_id: string; items: MedicineItemCreate[] }) =>
     apiClient.post<{ warnings: SafetyWarning[]; blocking: boolean }>('/prescriptions/safety-check', data).then(r => r.data),
@@ -79,6 +81,14 @@ export const prescriptionService = {
 
   get: (visitId: string) =>
     apiClient.get<Prescription>(`/prescriptions/${visitId}`).then(r => r.data),
+
+  /** HMS-R024: the page as typed and not saved, or null. The pharmacy never sees it. */
+  getDraft: (visitId: string) =>
+    apiClient.get<PrescriptionDraft | null>(`/prescriptions/${visitId}/draft`).then(r => r.data),
+  keepDraft: (visitId: string, form: object) =>
+    apiClient.put(`/prescriptions/${visitId}/draft`, form).then(() => undefined),
+  discardDraft: (visitId: string) =>
+    apiClient.delete(`/prescriptions/${visitId}/draft`).then(() => undefined),
 
   /** A-58: the saved prescription with only the fields a patient may see. */
   patientView: (visitId: string) =>

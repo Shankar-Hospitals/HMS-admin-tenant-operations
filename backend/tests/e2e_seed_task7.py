@@ -472,6 +472,7 @@ async def reset_prescription_scenario():
         await conn.execute(text("DELETE FROM prescription_items WHERE prescription_id IN (SELECT id FROM prescriptions WHERE visit_id = :visit_id)"), {"visit_id": PRESCRIPTION_VISIT_ID})
         await conn.execute(text("DELETE FROM pharmacy_queue WHERE prescription_id IN (SELECT id FROM prescriptions WHERE visit_id = :visit_id)"), {"visit_id": PRESCRIPTION_VISIT_ID})
         await conn.execute(text("DELETE FROM prescriptions WHERE visit_id = :visit_id"), {"visit_id": PRESCRIPTION_VISIT_ID})
+        await conn.execute(text("DELETE FROM prescription_drafts WHERE visit_id = :visit_id"), {"visit_id": PRESCRIPTION_VISIT_ID})
     await engine.dispose()
     print("Prescription scenario reset complete")
 

@@ -2,7 +2,7 @@ import uuid
 from datetime import datetime
 from typing import Any, Dict, List, Optional
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, model_validator
 
 
 class MedicineItem(BaseModel):
@@ -23,6 +23,25 @@ class MedicineItem(BaseModel):
     instructions: Optional[str] = None
     # A-26: reason for prescribing despite a drug allergy warning
     safety_override_reason: Optional[str] = Field(None, max_length=1000)
+
+
+class PrescriptionDraftForm(BaseModel):
+    """HMS-R024: the prescription page as typed, also half filled in. Checked only when it is saved as a prescription."""
+    medicines: List[Dict[str, Any]] = Field(default_factory=list, max_length=100)
+    lab_tests: List[Dict[str, Any]] = Field(default_factory=list, max_length=100)
+    instructions: Optional[str] = Field(None, max_length=10_000)
+
+    @model_validator(mode="after")
+    def _limit_size(self) -> "PrescriptionDraftForm":
+        if len(self.model_dump_json()) > 200_000:
+            raise ValueError("The unsaved prescription is too large")
+        return self
+
+
+class PrescriptionDraftRead(BaseModel):
+    form: PrescriptionDraftForm
+    saved_at: datetime
+    saved_by_name: Optional[str] = None
 
 
 class LabTestItem(BaseModel):

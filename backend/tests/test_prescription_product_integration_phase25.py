@@ -21,6 +21,7 @@ from app.models.tenant.medicine_master import MedicineMaster
 from app.models.tenant.medicine_product import MedicineProduct
 from app.models.tenant.patient import Patient
 from app.models.tenant.prescription import Prescription, PrescriptionItem
+from app.models.tenant.prescription_draft import PrescriptionDraft
 from app.models.tenant.route import Route
 from app.models.tenant.visit import Visit, VisitStatus
 from app.schemas.prescription import MedicineItem, PrescriptionCreate
@@ -49,7 +50,7 @@ async def session():
                 Patient.__table__,
                 Visit.__table__,
                 Consultation.__table__, ConsultationVersion.__table__,
-                Prescription.__table__,
+                Prescription.__table__, PrescriptionDraft.__table__,
                 PrescriptionItem.__table__,
     PatientAllergy.__table__,  # A-26 allergy checks read this
                 AuditLog.__table__,
