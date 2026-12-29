@@ -956,7 +956,7 @@ export default function AppointmentsPage() {
       <div className="flex flex-wrap gap-2 sm:gap-3 mb-5">
         {[
           { label: 'Total', value: counts.total, color: 'bg-gray-100 text-gray-700' },
-          { label: 'Checked In', value: counts.checkedIn, color: 'bg-yellow-100 text-yellow-700' },
+          { label: 'Arrived', value: counts.checkedIn, color: 'bg-yellow-100 text-yellow-700' },
           { label: 'Completed', value: counts.completed, color: 'bg-green-100 text-green-700' },
           { label: 'Cancelled', value: counts.cancelled, color: 'bg-red-100 text-red-600' },
         ].map(s => (
