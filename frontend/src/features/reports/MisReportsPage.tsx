@@ -3,15 +3,17 @@
  * The operations manager sees census and no-shows only; billing figures need billing_officer or admin
  * (the server enforces the same split).
  */
+import { useHasRole } from '@/lib/roles'
 import { useState } from 'react'
 import { useQuery } from '@tanstack/react-query'
-import { useAuthStore } from '@/features/auth/authStore'
 import {
   misReportService,
   type CensusGroup,
   type NoShowGroup,
   type RevenueGroup,
 } from '@/services/misReportService'
+import ListTable from '@/components/shared/ListTable'
+import PageHeader from '@/components/shared/PageHeader'
 
 type Tab = 'census' | 'revenue' | 'collections' | 'no-shows'
 const FINANCE_ROLES = ['billing_officer', 'hospital_admin']
@@ -36,7 +38,7 @@ function Table({ title, head, rows }: { title: string; head: string[]; rows: (st
     <section className="rounded-lg border border-gray-200 bg-white">
       <h2 className="border-b px-4 py-2 text-sm font-semibold text-gray-800">{title}</h2>
       {rows.length === 0 ? <p className="px-4 py-6 text-sm text-gray-500">No records in this period.</p> : (
-        <table className="w-full text-sm">
+        <ListTable cards={false} className="w-full text-sm">
           <thead className="bg-gray-50 text-left text-gray-600">
             <tr>{head.map((h, i) => <th key={h} className={`px-4 py-2 font-medium ${i ? 'text-right' : ''}`}>{h}</th>)}</tr>
           </thead>
@@ -45,7 +47,7 @@ function Table({ title, head, rows }: { title: string; head: string[]; rows: (st
               <tr key={n} className="border-t">{r.map((c, i) => <td key={i} className={`px-4 py-2 ${i ? 'text-right tabular-nums' : ''}`}>{c}</td>)}</tr>
             ))}
           </tbody>
-        </table>
+        </ListTable>
       )}
     </section>
   )
@@ -65,8 +67,7 @@ const revenueRows = (g: RevenueGroup[]) => g.map(r => [r.name, inr(r.billed), in
 const noShowRows = (g: NoShowGroup[]) => g.map(r => [r.name, r.booked, r.attended, r.no_show, r.pending, pct(r.no_show_rate)])
 
 export default function MisReportsPage() {
-  const role = useAuthStore(s => s.user?.role) ?? ''
-  const finance = FINANCE_ROLES.includes(role)
+  const finance = useHasRole(...FINANCE_ROLES)
   const tabs = TABS.filter(t => finance || !t.finance)
   const [tab, setTab] = useState<Tab>('census')
   const [start, setStart] = useState(today())
@@ -81,7 +82,7 @@ export default function MisReportsPage() {
 
   return (
     <div className="max-w-5xl space-y-5 p-6">
-      <h1 className="text-2xl font-semibold text-gray-900">MIS reports</h1>
+      <PageHeader title="MIS reports" />
       <div className="flex flex-wrap items-end gap-3">
         <label className="text-sm text-gray-700">From
           <input aria-label="From date" type="date" value={start} max={end} onChange={e => setStart(e.target.value)} className="mt-1 block rounded-md border px-3 py-2" />

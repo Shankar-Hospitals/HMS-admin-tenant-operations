@@ -828,7 +828,7 @@ Priority: P0 must be fixed before the stage it blocks, P1 next, P2 useful, P3 la
 | Risks | Old rows; keep aliases |
 | Rollback | Revert the PR |
 | Business approval required | No |
-| Status | Proposed, not started |
+| Status | Done, waiting for review |
 
 ### HMS-R032
 
@@ -852,7 +852,7 @@ Priority: P0 must be fixed before the stage it blocks, P1 next, P2 useful, P3 la
 | Risks | None |
 | Rollback | Revert the PR |
 | Business approval required | No |
-| Status | Proposed, not started |
+| Status | Done, waiting for review |
 
 ### HMS-R033
 
@@ -876,7 +876,7 @@ Priority: P0 must be fixed before the stage it blocks, P1 next, P2 useful, P3 la
 | Risks | Slight visual change |
 | Rollback | Revert the PR |
 | Business approval required | No |
-| Status | Proposed, not started |
+| Status | Done, waiting for review |
 
 ### HMS-R034
 
@@ -900,7 +900,7 @@ Priority: P0 must be fixed before the stage it blocks, P1 next, P2 useful, P3 la
 | Risks | More data on screen; not on public displays |
 | Rollback | Revert the PR |
 | Business approval required | No |
-| Status | Proposed, not started |
+| Status | Done, waiting for review |
 
 ### HMS-R035
 
@@ -924,7 +924,7 @@ Priority: P0 must be fixed before the stage it blocks, P1 next, P2 useful, P3 la
 | Risks | Doctors must test the layout first |
 | Rollback | Layout setting during trial |
 | Business approval required | Yes, BD-13 |
-| Status | Proposed, not started |
+| Status | Done, waiting for review |
 
 ### HMS-R036
 
@@ -948,7 +948,7 @@ Priority: P0 must be fixed before the stage it blocks, P1 next, P2 useful, P3 la
 | Risks | Estimated birth date affects age ranges; label it |
 | Rollback | Revert the PR |
 | Business approval required | Yes, BD-14 |
-| Status | Proposed, not started |
+| Status | Done, waiting for review |
 
 ### HMS-R037
 
@@ -972,7 +972,7 @@ Priority: P0 must be fixed before the stage it blocks, P1 next, P2 useful, P3 la
 | Risks | Clinical head must approve the sets |
 | Rollback | Fall back to the full set |
 | Business approval required | Yes, BD-15 |
-| Status | Proposed, not started |
+| Status | Done, waiting for review |
 
 ### HMS-R038
 
@@ -996,7 +996,7 @@ Priority: P0 must be fixed before the stage it blocks, P1 next, P2 useful, P3 la
 | Risks | None |
 | Rollback | Revert the PR |
 | Business approval required | No |
-| Status | Proposed, not started |
+| Status | Done, waiting for review |
 
 ### HMS-R039
 
@@ -1020,7 +1020,7 @@ Priority: P0 must be fixed before the stage it blocks, P1 next, P2 useful, P3 la
 | Risks | Scope growth; limit to the ten parts |
 | Rollback | Page by page |
 | Business approval required | No |
-| Status | Proposed, not started |
+| Status | Done, waiting for review |
 
 ### HMS-R040
 
@@ -1044,7 +1044,7 @@ Priority: P0 must be fixed before the stage it blocks, P1 next, P2 useful, P3 la
 | Risks | None |
 | Rollback | Revert the PR |
 | Business approval required | No |
-| Status | Proposed, not started |
+| Status | Done, waiting for review |
 
 ### HMS-R041
 
@@ -1068,7 +1068,7 @@ Priority: P0 must be fixed before the stage it blocks, P1 next, P2 useful, P3 la
 | Risks | A stale tab after deployment; add a reload prompt |
 | Rollback | Revert the PR |
 | Business approval required | No |
-| Status | Proposed, not started |
+| Status | Done, waiting for review |
 
 ### HMS-R069
 
@@ -1092,7 +1092,7 @@ Priority: P0 must be fixed before the stage it blocks, P1 next, P2 useful, P3 la
 | Risks | High: sign-in and every permission check. One person holding both sides of a two-person rule (discount approval, stock witness, lab verification) must still be stopped, by comparing people and not roles. Combinations with super admin are not allowed. |
 | Rollback | Give each user only the main role |
 | Business approval required | No; approved 29 Dec 2026. The hospital decides which roles may be combined |
-| Status | Approved, not started |
+| Status | Done, waiting for review. A doctor's login keeps one role |
 
 ## Release 3: Patient journey and operational completeness
 

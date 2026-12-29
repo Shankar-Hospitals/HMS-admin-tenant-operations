@@ -24,6 +24,27 @@
     --destructive-foreground: 210 40% 98%;
     --ring: 221.2 83.2% 53.3%;
     --radius: 0.5rem;
+
+    /* HMS-R033: text shades (tailwind.config.ts, textColor). Each passes 4.5:1 on white, tint and pale badges. */
+    --text-faint: 95 102 116;
+    --text-quiet: 86 93 107;
+    --text-red: 197 29 29;
+    --text-amber: 163 74 8;
+    --text-yellow: 143 91 6;
+    --text-orange: 181 58 12;
+    --text-green: 21 115 57;
+    --text-blue: 31 91 216;
+  }
+  /* Wall display and payment screen: the same class names on a black page. */
+  .on-dark {
+    --text-faint: 156 163 175;
+    --text-quiet: 156 163 175;
+    --text-red: 248 113 113;
+    --text-amber: 251 191 36;
+    --text-yellow: 250 204 21;
+    --text-orange: 251 146 60;
+    --text-green: 74 222 128;
+    --text-blue: 96 165 250;
   }
 }
 
@@ -35,4 +56,46 @@
     @apply bg-background text-foreground;
     font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif;
   }
+}
+
+/* HMS-R032: components/shared/ListTable. Outside the layers, so it wins over cell utilities. */
+@media screen and (min-width: 1024px) {
+  .list-table-actions > thead > tr > th:last-child,
+  .list-table-actions > tbody > tr > td:last-child:not([colspan]) {
+    position: sticky;
+    right: 0;
+    background: #fff;
+    box-shadow: -1px 0 0 hsl(var(--border));
+  }
+  .list-table-actions > thead > tr > th:last-child,
+  .list-table-actions > tbody > tr:hover > td:last-child:not([colspan]) {
+    background: #f9fafb;
+  }
+}
+@media screen and (max-width: 1023.98px) {
+  .list-table-cards,
+  .list-table-cards > tbody { display: block; min-width: 0; }
+  /* Off screen, not removed: a screen reader still announces the headings. */
+  .list-table-cards > thead {
+    position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap;
+  }
+  .list-table-cards > tbody > tr { display: block; padding: 0.75rem 1rem; }
+  .list-table-cards > tbody > tr > td {
+    display: flow-root; width: auto; max-width: none; padding: 0.25rem 0;
+    text-align: right; white-space: normal; overflow-wrap: anywhere;
+  }
+  .list-table-cards > tbody > tr > td::before {
+    content: attr(data-label); float: left; margin-right: 1rem;
+    font-size: 0.75rem; line-height: 1.25rem; font-weight: 500; color: #4b5563;
+  }
+  .list-table-cards > tbody > tr > td[data-label='']::before { content: none; }
+  .list-table-cards > tbody > tr > td[data-label=''] > div { justify-content: flex-end; }
+  .list-table-cards > tbody > tr > td[colspan] { text-align: center; }
+  .list-table-cards > tbody > tr > td:empty { display: none; }
+}
+/* A tablet has room for two facts side by side. */
+@media screen and (min-width: 640px) and (max-width: 1023.98px) {
+  .list-table-cards > tbody > tr { display: grid; grid-template-columns: 1fr 1fr; column-gap: 2.5rem; }
+  .list-table-cards > tbody > tr > td[data-label=''],
+  .list-table-cards > tbody > tr > td[colspan] { grid-column: 1 / -1; }
 }

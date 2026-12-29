@@ -52,11 +52,11 @@ test.describe('P26.14 procurement workflows', () => {
     await page.goto('/admin/pharmacy/purchase-orders')
     await expect(page.getByRole('heading', { name: 'Purchase Orders' })).toBeVisible()
     await expect(page.getByText(/E2E-PO-0001/)).toBeVisible()
-    await expect(page.getByText(/E2E-PO-0001[\s\S]*SENT/)).toBeVisible()
+    await expect(page.getByText(/E2E-PO-0001[\s\S]*Sent to supplier/)).toBeVisible()
 
     await page.goto('/admin/pharmacy/goods-receipts')
     await expect(page.getByRole('heading', { name: 'Goods Receipts' })).toBeVisible()
-    await page.getByLabel(/sent purchase order/i).selectOption({ label: 'E2E-PO-0001 · SENT' })
+    await page.getByLabel(/sent purchase order/i).selectOption({ label: 'E2E-PO-0001 · Sent to supplier' })
     await selectBasePharmacyLocation(page)
     await expect(page.getByRole('button', { name: /create draft grn/i })).toBeEnabled()
     await page.getByRole('button', { name: /create draft grn/i }).click()
@@ -82,7 +82,7 @@ test.describe('P26.14 procurement workflows', () => {
   test('expired batches are rejected by the receiving API', async ({ page }) => {
     await login(page)
     await page.goto('/admin/pharmacy/goods-receipts')
-    await page.getByLabel(/sent purchase order/i).selectOption({ label: 'E2E-PO-0001 · SENT' })
+    await page.getByLabel(/sent purchase order/i).selectOption({ label: 'E2E-PO-0001 · Sent to supplier' })
     await selectBasePharmacyLocation(page)
     await expect(page.getByRole('button', { name: /create draft grn/i })).toBeEnabled()
     await page.getByRole('button', { name: /create draft grn/i }).click()
@@ -98,7 +98,8 @@ test.describe('P26.14 procurement workflows', () => {
 
   test('a store manager raises and submits an order but cannot approve it (HMS-R022)', async ({ page }) => {
     resetFixture('seed_p33_scenario')
-    await login(page, storeManager, /indent/)
+    await login(page, storeManager, /pharmacy\/dashboard\?view=alerts/)
+    await expect(page.getByRole('heading', { name: 'Operational alerts' })).toBeVisible()
     await page.goto('/admin/pharmacy/purchase-orders')
     await page.getByLabel('Find a medicine').fill('dolo')
     const product = page.getByLabel('Product')
@@ -119,7 +120,7 @@ test.describe('P26.14 procurement workflows', () => {
     const submitResponse = page.waitForResponse(r => r.url().endsWith(`/${order.id}/submit`))
     await page.getByRole('button', { name: 'Submit', exact: true }).first().click()
     expect((await submitResponse).ok()).toBeTruthy()
-    await expect(page.locator('span', { hasText: /^SUBMITTED$/ }).first()).toBeVisible()
+    await expect(page.locator('span', { hasText: /^Waiting for approval$/ }).first()).toBeVisible()
     await expect(page.getByRole('button', { name: 'Approve' })).toHaveCount(0)
     const token = await (await submitResponse).request().headerValue('authorization')
     const refused = await page.request.post(created.url() + `/${order.id}/approve`, { headers: { authorization: token ?? '' } })

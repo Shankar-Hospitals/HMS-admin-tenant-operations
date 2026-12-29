@@ -23,6 +23,7 @@ from typing import Any
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.core import roles as user_roles
 from app.db.engine import tenant_schema_var
 from app.models.tenant.cashier_shift import CashierShift
 from app.models.tenant.invoice import Invoice, Payment, Refund
@@ -121,7 +122,7 @@ async def close_shift(session: AsyncSession, shift_id: uuid.UUID, current_user: 
         raise ShiftError("Shift not found")
     if shift.status != "OPEN":
         raise ShiftError("Shift is already closed")
-    if shift.user_id != _uid(current_user) and current_user.get("role") not in REOPEN_ROLES:
+    if shift.user_id != _uid(current_user) and not user_roles.acts_as(current_user, *REOPEN_ROLES):
         raise ShiftForbidden("Only the cashier or a hospital admin can close this shift")
     collected = await system_totals(session, shift.id)
     refunded = await refund_totals(session, shift.id)
@@ -148,7 +149,7 @@ async def close_shift(session: AsyncSession, shift_id: uuid.UUID, current_user: 
 
 
 async def reopen_shift(session: AsyncSession, shift_id: uuid.UUID, current_user: dict, reason: str) -> CashierShift:
-    if current_user.get("role") not in REOPEN_ROLES:
+    if not user_roles.acts_as(current_user, *REOPEN_ROLES):
         raise ShiftForbidden("Only a hospital admin can reopen a shift")
     if not (reason or "").strip():
         raise ShiftError("A reason is required")

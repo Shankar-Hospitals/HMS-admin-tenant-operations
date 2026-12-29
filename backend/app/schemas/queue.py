@@ -5,6 +5,8 @@ from typing import Any, Dict, List, Literal, Optional
 
 from pydantic import BaseModel, Field
 
+from app.schemas.patient_identity import PatientIdentity
+
 
 class QueueTokenCreate(BaseModel):
     patient_id: uuid.UUID
@@ -24,7 +26,7 @@ class QueueTokenCreate(BaseModel):
     walkin_override_reason: Optional[str] = Field(None, max_length=500)
 
 
-class QueueTokenRead(BaseModel):
+class QueueTokenRead(PatientIdentity):
     id: uuid.UUID
     patient_id: uuid.UUID
     appointment_id: Optional[uuid.UUID] = None

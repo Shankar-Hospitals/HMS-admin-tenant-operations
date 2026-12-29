@@ -3,18 +3,16 @@ import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/re
 import { MemoryRouter } from 'react-router-dom'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { visitService, vitalsService } from '@/services/visitService'
+import { ALL_REQUIRED } from '@/lib/vitalRequirements'
 import NurseVitalsPage from './NurseVitalsPage'
 
 vi.mock('@/hooks/useWebSocket', () => ({ useWebSocket: vi.fn() }))
 vi.mock('@/components/shared/ClinicalAlertBanner', () => ({ default: () => null }))
 vi.mock('@/features/procedures/ProcedurePanels', () => ({ ProcedureNurseQueue: () => null }))
 vi.mock('@/services/nurseDeptService', () => ({ nurseDeptService: { myDepartments: vi.fn().mockResolvedValue([]) } }))
-vi.mock('@/services/pharmacyService', () => ({ pharmacyService: { list: vi.fn().mockResolvedValue([]) } }))
-vi.mock('@/services/clinicalService', () => ({ prescriptionService: { get: vi.fn() } }))
 vi.mock('@/services/visitService', () => ({
-  visitService: { list: vi.fn(), dispatch: vi.fn() },
-  vitalsService: { get: vi.fn(), record: vi.fn() },
-  consultationService: { get: vi.fn() },
+  visitService: { list: vi.fn() },
+  vitalsService: { get: vi.fn(), record: vi.fn(), requirementsFor: vi.fn() },
 }))
 
 const visit = {
@@ -30,6 +28,7 @@ beforeEach(async () => {
     (params?.status?.includes('WAITING_FOR_NURSE') ? [visit] : []) as never)
   vi.mocked(vitalsService.get).mockRejectedValue(new Error('none'))
   vi.mocked(vitalsService.record).mockResolvedValue({} as never)
+  vi.mocked(vitalsService.requirementsFor).mockResolvedValue(ALL_REQUIRED)
   render(
     <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
       <MemoryRouter><NurseVitalsPage /></MemoryRouter>
@@ -94,9 +93,25 @@ describe('Nurse vitals form', () => {
 describe('Nurse vitals form when moving between patients', () => {
   const value = (name: string) => document.querySelector<HTMLInputElement>(`[name="${name}"]`)?.value
 
-  it('asks for the visits in three requests (HMS-R005)', async () => {
+  it('asks for the visits in two requests, by their current names (HMS-R005, HMS-R031)', async () => {
     const asked = vi.mocked(visitService.list).mock.calls.map(([params]) => params?.status)
-    expect(asked.sort()).toEqual(['CONSULTATION_COMPLETED', 'WAITING_FOR_NURSE,IN_PRE_VITAL', 'closed'])
+    expect(asked.sort()).toEqual(['CONSULTATION_COMPLETED,CLOSED', 'WAITING_FOR_NURSE,IN_PRE_VITAL'])
+  })
+
+  it('has no dispatch list, and shows who was completed today (HMS-R031)', async () => {
+    cleanup()
+    const done = { ...visit, id: 'visit-9', patient_name: 'Seen Patient', status: 'CLOSED', created_at: new Date().toISOString() }
+    vi.mocked(visitService.list).mockImplementation(async params => (params?.status?.includes('CLOSED') ? [done] : []) as never)
+    render(
+      <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
+        <MemoryRouter><NurseVitalsPage /></MemoryRouter>
+      </QueryClientProvider>,
+    )
+    fireEvent.click(await screen.findByRole('button', { name: /Completed Today\s*1/ }))
+    expect(screen.getByText('Seen Patient')).toBeInTheDocument()
+    expect(screen.getByText('Completed')).toBeInTheDocument()
+    expect(screen.queryByText(/dispatch/i)).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: /close visit/i })).not.toBeInTheDocument()
   })
 
   it('starts the next patient empty and reloads the first patient\'s own draft', async () => {
@@ -130,5 +145,52 @@ describe('Nurse vitals form when moving between patients', () => {
     fireEvent.click(screen.getByText('Test Patient'))
     await waitFor(() => expect(value('pulse')).toBe('111'))
     expect(value('allergies')).toBe('Penicillin')
+  })
+})
+
+describe('Nurse vitals form by department (HMS-R037)', () => {
+  const send = () => fireEvent.click(screen.getByRole('button', { name: 'Complete & Send to Doctor' }))
+  const reopen = async (levels: Partial<typeof ALL_REQUIRED>) => {
+    vi.mocked(vitalsService.requirementsFor).mockResolvedValue({ ...ALL_REQUIRED, ...levels })
+    cleanup()
+    render(
+      <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
+        <MemoryRouter><NurseVitalsPage /></MemoryRouter>
+      </QueryClientProvider>,
+    )
+    fireEvent.click(await screen.findByText('Test Patient'))
+  }
+
+  it('shows and requires only what the department asks for', async () => {
+    const hidden = Object.fromEntries(Object.keys(ALL_REQUIRED).map(vital => [vital, 'hidden'])) as typeof ALL_REQUIRED
+    await reopen({ ...hidden, pulse: 'required', weight: 'optional' })
+    await waitFor(() => expect(screen.queryByLabelText(/Systolic/)).not.toBeInTheDocument())
+    expect(screen.queryByText(/BMI/)).not.toBeInTheDocument()
+    expect(screen.getByLabelText('Weight (kg)')).toBeInTheDocument()
+    fireEvent.click(screen.getByRole('checkbox', { name: /known no allergies/i }))
+    send()
+    expect(await screen.findByText(/^Cannot send to doctor\. Complete: Pulse\. If one could not/)).toBeInTheDocument()
+    fill('pulse', '80')
+    send()
+    await waitFor(() => expect(vitalsService.record).toHaveBeenCalledTimes(1))
+    expect(vi.mocked(vitalsService.record).mock.calls[0][0]).toMatchObject({ pulse: 80, status: 'completed', known_no_allergies: true })
+  })
+
+  it('takes a reason instead of a measurement, and forgets it for the next patient', async () => {
+    const optional = Object.fromEntries(Object.keys(ALL_REQUIRED).map(vital => [vital, 'optional'])) as typeof ALL_REQUIRED
+    await reopen({ ...optional, weight: 'required', pulse: 'required' })
+    const why = await screen.findByLabelText('Weight not taken, reason')
+    await waitFor(() => expect(screen.queryByLabelText('Height not taken, reason')).not.toBeInTheDocument())
+    fireEvent.change(why, { target: { value: 'Patient refused' } })
+    fireEvent.change(screen.getByLabelText('Pulse not taken, reason'), { target: { value: 'other' } })
+    fireEvent.click(screen.getByRole('checkbox', { name: /known no allergies/i }))
+    send()
+    expect(await screen.findByText(/Complete: Pulse\./)).toBeInTheDocument()
+    fireEvent.change(screen.getByLabelText('Pulse not taken, other reason'), { target: { value: 'Plaster on arm' } })
+    send()
+    await waitFor(() => expect(vitalsService.record).toHaveBeenCalledTimes(1))
+    expect(vi.mocked(vitalsService.record).mock.calls[0][0].not_taken).toEqual({ weight: 'Patient refused', pulse: 'Plaster on arm' })
+    fireEvent.click(await screen.findByText('Test Patient'))
+    expect(await screen.findByLabelText('Weight not taken, reason')).toHaveValue('')
   })
 })

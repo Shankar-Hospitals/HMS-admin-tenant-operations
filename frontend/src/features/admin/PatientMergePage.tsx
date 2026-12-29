@@ -4,6 +4,8 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { patientService } from '@/services/patientService'
 import { patientMergeService, type PatientMerge } from '@/services/patientMergeService'
 import type { Patient } from '@/types/common'
+import { fullName } from '@/lib/patientLabel'
+import PageHeader from '@/components/shared/PageHeader'
 
 const inputCls = 'rounded border border-gray-300 px-2 py-1 text-sm'
 
@@ -38,7 +40,7 @@ function PatientPicker({ title, hint, value, onPick }: {
       {error && <p role="alert" className="text-xs text-red-700">{error}</p>}
       {value && (
         <p className="text-sm">
-          <strong>{value.first_name} {value.last_name}</strong> · {value.uhid}{value.phone ? ` · ${value.phone}` : ''}
+          <strong>{fullName(value)}</strong> · {value.uhid}{value.phone ? ` · ${value.phone}` : ''}
           {!value.is_active && <span className="ml-2 text-xs text-red-700">inactive</span>}
         </p>
       )}
@@ -81,13 +83,7 @@ export default function PatientMergePage() {
   })
   return (
     <div className="max-w-4xl space-y-6 p-6">
-      <div>
-        <h1 className="text-2xl font-semibold text-gray-900">Merge duplicate patients</h1>
-        <p className="text-sm text-gray-500">
-          Everything on the duplicate (visits, bills, prescriptions, allergies, documents) moves to the record kept.
-          The duplicate&apos;s UHID keeps finding the kept record. An admin can undo a merge.
-        </p>
-      </div>
+      <PageHeader title="Merge duplicate patients" note="Everything on the duplicate (visits, bills, prescriptions, allergies, documents) moves to the record kept. The duplicate&apos;s UHID keeps finding the kept record. An admin can undo a merge." />
       <div className="grid gap-4 md:grid-cols-2">
         <PatientPicker title="Duplicate" hint="This record becomes inactive." value={source} onPick={p => { setSource(p); setConfirmed(false) }} />
         <PatientPicker title="Keep" hint="This record stays; its details are not changed." value={target} onPick={p => { setTarget(p); setConfirmed(false) }} />

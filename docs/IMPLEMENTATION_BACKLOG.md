@@ -989,8 +989,87 @@ each is entered; the admin's dashboard says how many are missing. New hospitals 
 codes of three and four characters, US edition ICD-10-CM); an existing hospital loads it with one click. Lab tests and
 prices other than consultation fees still have no page (HMS-R043 covers prices).
 
-### [ ] HMS-R069 One login, several roles
-Approved 29 Dec, after the planned Release 1 tasks. See the review backlog.
+### [x] HMS-R031 Old nurse dispatch panel and status names
+No migration. The nurse page no longer has the Dispatch Queue, which could never fill, or manual closing. Screens ask for
+visits only by their current status names; `frontend/src/lib/visitStatus.ts` reads the old names for old visits. "Last visit"
+at the token desk and at check-in no longer counts a cancelled visit or today's open one. The deprecated dispatch route stays
+until the check in `docs/API.md` finds no old names.
+
+### [x] HMS-R032 Lists on tablets and phones
+No migration. `components/shared/ListTable` is the one table for lists: below 1024 px each row becomes a labelled card, above
+it the table scrolls sideways with the action column fixed. Use it for every new list, with `cards={false}` for grids of
+figures. Appointments, consultation and prescription pages stack on a phone. `e2e/lists-on-small-screens.spec.ts` checks that
+every control is in reach at 390, 820, 1024 and 1366 px.
+
+### [x] HMS-R033 Contrast and missing labels
+No migration. The shades used for small text are set once, in `frontend/src/index.css` (`--text-*`), and pass 4.5:1 on
+white, on the page tint and on the pale badges. Every field and button has a name: `components/shared/FormField` ties a
+label, its field and its error together, and `src/controlNames.test.ts` reads every screen's source and fails when a
+name is missing. `e2e/accessibility.spec.ts` runs axe (WCAG A and AA) on the home page of each role and the main forms,
+and works the reception desk with the keyboard alone. The account menu opens by keyboard and touch, not only on hover. A
+hospital that picks a very light main colour can still get weak contrast.
+
+### [x] HMS-R034 One patient header
+No migration. Every worklist item carries UHID, age and sex (`services/patient_labels.py`), and every staff card shows
+them under the name. `components/shared/PatientHeader` is on the pre-vitals, consultation, prescription, dispensing, lab
+result and billing screens: name, UHID, age, sex, token, priority, and consent and allergies for the roles that could
+already read them. Lab and billing staff see no allergies or consent, because their roles may not read them today. The
+allergy box now says when allergies could not be loaded or none are recorded, instead of staying empty.
+
+### [x] HMS-R035 Doctor's notes first
+Migration 0139 (`doctors.consultation_layout`). Business decision BD-13 is not confirmed; the recommended default is
+used: each doctor chooses during the trial, and everyone starts on the earlier screen. The new screen has vitals and
+earlier visits on the left, notes on the right with the buttons always in view, and opinion, referral, certificates and
+procedures behind "More". The prescription page follows the same choice. In both layouts the nurse's complaint starts
+the doctor's complaint and can be changed, and adding a medicine puts the cursor in the search box, then in the dose.
+One medicine takes 6 clicks from opening the patient to completing. Medicines and tests stay on their own page. To turn
+the trial off for a doctor, set the column to `classic`; when the group decides, remove the other layout.
+
+### [x] HMS-R036 Faster, safer registration
+Migration 0140 (`patients.dob_estimated`). Business decision BD-14 is not confirmed; the recommended default is used.
+The desk can type an age in years or months instead of a birth date; HMS keeps an estimated birth date and marks it
+"(est.)" wherever the age is shown. One name is enough. The form asks before it closes when something was typed. A
+possible duplicate shows age and sex and can be chosen in one click. The registration link stays under the search
+results, because relatives share phones, and what was searched for is carried into the form. A department with one
+doctor needs no choice. A new walk-in takes 5 clicks to a token, 7 where the hospital has published a privacy notice.
+Age-based rules, such as critical lab limits, use the estimated date.
+
+### [x] HMS-R037 Vitals by department and age
+The hospital admin sets, for each department and age range, which vitals are required, optional or not asked (Logo &
+Colors page). Without a rule every vital is still required. A required measurement that could not be taken needs a
+reason, which the doctor sees. Allergies are always asked. Migration 0141 adds `vitals.not_taken`. BD-15's default was
+used; department heads must agree to their sets.
+
+### [x] HMS-R038 A home page for each role
+Signing in, and opening the site again, takes each role to its own work: reception to the OPD queue, nurses to vitals,
+doctors to consultation, pharmacists to dispensing, the lab to its worklist, billing to the bills to collect, the store
+manager to the stock alerts, auditors to inventory counts. A module that the hospital's plan leaves out is skipped. The
+hospital admin and operations manager keep the dashboard. The store manager's menu now shows the Pharmacy Dashboard,
+which the server always allowed.
+
+### [x] HMS-R040 Duplicate and dead links
+The second cash shift route and the billing page's link to a nurse page that does not exist are gone. Billing officers
+are no longer offered Indents, which the server always refused them. An address without a screen says so instead of
+silently opening the home page. A test fails when two routes share an address or when a menu item, home or link leads
+nowhere.
+
+### [x] HMS-R041 Load screens faster
+Each screen's code is fetched when it is first opened. The scripts needed to sign in went from about 1,350 kB to 385 kB
+before compression, and the build fails above 400 kB. The sign-in form no longer needs the form libraries. If a screen's
+file is gone because HMS was updated while the tab was open, the page says so and offers a reload.
+
+### [x] HMS-R039 Shared screen parts
+One dictionary (`frontend/src/lib/statuses.ts`) names every status in words, and StatusBadge shows it. Dialog and
+ConfirmDialog are the only pop-up windows: the keyboard moves into them and back, Escape closes them unless something
+was typed, and the browser's own confirm and prompt boxes are gone. PageHeader titles the staff pages. ListTable,
+ListState, FormField and PatientHeader came with R010, R032, R033 and R034. `sharedParts.test.ts` fails when a page goes
+round them.
+
+### [x] HMS-R069 One login, several roles
+A main role plus further roles, ticked by the hospital admin on Manage Staff (`users.extra_roles`, migration 0142). A check
+passes when any of the roles is allowed, and the audit log names that role. A role taken away stops working at once. Rules
+in `backend/app/core/roles.py` and `frontend/src/lib/roles.ts`; the table of limits is in docs/API.md. A doctor's login
+keeps one role: the limit to their own patients would clash with a second role. Two-person rules compare people.
 
 ## Track A — Billing (weeks 3–6)
 

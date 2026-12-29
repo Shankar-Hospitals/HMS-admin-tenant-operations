@@ -69,9 +69,10 @@ describe('DisruptionsPage (A-12)', () => {
   })
 
   it('undoes a disruption after confirmation', async () => {
-    vi.spyOn(window, 'confirm').mockReturnValue(true)
     renderPage()
     fireEvent.click(await screen.findByRole('button', { name: 'Undo' }))
+    expect(svc.undo).not.toHaveBeenCalled()
+    fireEvent.click(await screen.findByRole('button', { name: 'Undo disruption' }))
     await waitFor(() => expect(svc.undo).toHaveBeenCalledWith('d1'))
     expect(await screen.findByRole('status')).toHaveTextContent('Disruption undone')
   })

@@ -5,6 +5,7 @@ UHID: per-hospital series from the ``uhid_seq`` sequence, e.g. ``SSSH-00001`` (A
 ``app.services.patient_identity``). Aadhaar is optional and stored encrypted; responses carry only the last four.
 """
 import uuid
+from datetime import date
 from typing import List, Optional
 
 from fastapi import APIRouter, Depends, HTTPException, Query, status
@@ -14,7 +15,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.dependencies import get_current_user, require_role
 from app.db.engine import get_session, tenant_schema_var
-from app.services import consent, patient_identity, patient_merge, tariff
+from app.services import consent, patient_identity, patient_labels, patient_merge, tariff
 from app.services.notifications import TemplateKey, hospital_context, send_notification
 from app.services.audit_service import record_audit
 from app.models.tenant.consultation import Consultation
@@ -50,7 +51,7 @@ def _audit_safe(data: dict) -> dict:
 
 
 async def _find_duplicate_candidates(
-    session: AsyncSession, phone: str, aadhar_number: Optional[str]
+    session: AsyncSession, phone: str, aadhar_number: Optional[str], today: date
 ) -> List[PatientDuplicateCandidate]:
     """Find active patients that share a phone or Aadhaar number with a new registration."""
     conditions = [Patient.phone == phone]
@@ -78,6 +79,8 @@ async def _find_duplicate_candidates(
                 last_name=row.last_name,
                 phone=row.phone,
                 dob=row.dob,
+                patient_age=patient_labels.age_text(row, today),
+                patient_gender=row.gender,
                 aadhaar_masked=row.aadhaar_masked,
                 matched_on=matched_on,
             )
@@ -112,7 +115,8 @@ async def register_patient(
     session: AsyncSession = Depends(get_session),
     current_user: dict = Depends(require_role(*ALLOWED_ROLES)),
 ):
-    duplicates = await _find_duplicate_candidates(session, payload.phone, payload.aadhar_number)
+    today = await tariff.tenant_today(session)
+    duplicates = await _find_duplicate_candidates(session, payload.phone, payload.aadhar_number, today)
     if duplicates and not payload.override_duplicate:
         raise HTTPException(
             status_code=status.HTTP_409_CONFLICT,
@@ -122,7 +126,12 @@ async def register_patient(
             },
         )
 
-    data = payload.model_dump(exclude={"override_duplicate", "aadhar_number", "consent"})
+    data = payload.model_dump(exclude={"override_duplicate", "aadhar_number", "consent", "age_months"})
+    if payload.dob is None:   # HMS-R036: age only
+        data["dob"] = patient_labels.estimated_dob(today, years=payload.age, months=payload.age_months)
+        data["dob_estimated"] = data["dob"] is not None
+        if payload.age_months is not None:
+            data["age"] = payload.age_months // 12
     await tariff.require_assignable_plan(session, payload.rate_plan_id)  # A-13
 
     try:
@@ -252,6 +261,16 @@ async def update_patient(
             )
     if update_data.get("rate_plan_id") is not None and update_data["rate_plan_id"] != patient.rate_plan_id:
         await tariff.require_assignable_plan(session, update_data["rate_plan_id"])  # A-13
+
+    # HMS-R036: a birth date written down is exact; a new age moves an estimated (or missing) one.
+    if "last_name" in update_data:
+        update_data["last_name"] = (update_data["last_name"] or "").strip()
+    current_dob = update_data.get("dob", None if patient.dob_estimated else patient.dob)
+    if "dob" in update_data:
+        update_data["dob_estimated"] = False
+    if current_dob is None and update_data.get("age") is not None:
+        update_data["dob"] = patient_labels.estimated_dob(await tariff.tenant_today(session), years=update_data["age"])
+        update_data["dob_estimated"] = True
 
     def _serialize(value):
         return value.isoformat() if hasattr(value, "isoformat") else value

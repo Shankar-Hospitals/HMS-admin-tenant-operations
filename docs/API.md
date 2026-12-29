@@ -622,6 +622,34 @@ appointment counts against slot capacity like a scheduled one).
 - Rescheduling queues `appt_rescheduled` and cancelling queues `appt_cancelled` (MSG91 via the outbox; sent only
   when the tenant has those templates). Walk-ins get no message.
 
+## Several roles in one login (HMS-R069)
+
+A user has one main `role` and may have further ones in `extra_roles` (column `public.users.extra_roles`, migration 0142;
+empty unless a hospital admin sets it).
+
+- `POST /api/v1/users` and `PATCH /api/v1/users/{user_id}` (hospital_admin) take `extra_roles`, the whole list; `[]` takes
+  them all away. `GET /api/v1/users` returns it, and `?role=nurse` finds people by any of their roles.
+- May be combined: receptionist, nurse, billing_officer, hospital_admin, lab_technician, pharmacist, store_manager,
+  operations_manager. Not doctor, super_admin, field_staff or patient, neither as main nor as further role → `422`.
+- The access token carries `extra_roles` (left out when there are none). A role counts only while the token **and** the database both have it: one taken
+  away stops working with the next request, one given works from the next sign-in or token refresh (within 60 minutes).
+  An open live-update connection (WebSocket) keeps its channel until it reconnects. A new main role signs the person out.
+- An endpoint opens when any of the roles is allowed. The request is made with the role that allowed it, the main role
+  first, and both audit logs (`public.audit_log`, `audit_logs`) name that role.
+- A limit on a role applies unless another of the person's roles may use the same endpoint without it. Decided one by one:
+
+  | Limit | With another role |
+  | --- | --- |
+  | Nurse: visits of their own departments, own roster | Falls away with reception, billing or administration |
+  | Nurse and reception: short lab list | Full list with the laboratory role; nurse and reception together get the nurse's list |
+  | Pharmacist: no sales, valuation or audit reports; own pharmacy locations in retail; cancels a stock count only before it is submitted | Falls away only with a role that has that pharmacy permission itself (store manager, hospital admin) |
+  | Operations manager: no revenue figures; view only | Stays, except where the other role may open the same screen |
+  | Department staff: only their own routing steps | Steps of all their departments; everything with reception, nurse or administration |
+  | Discount limit | The best of the person's roles |
+
+- Two-person rules compare people, not roles: discount and cancellation requests, lab results (when the hospital asks for a
+  second person), stock counts, quarantine, recalls, transfers and controlled retail sales. Nobody decides their own.
+
 ## Operations Manager role (`operations_manager`)
 
 Created by a hospital admin (`POST /api/v1/users`, Admin → Staff Users). Monitors operations; no clinical content,
@@ -860,7 +888,13 @@ emits the outbox event `notification.reply_received` (IDs and the button code on
 verified legacy clients only and delegates to the PF-1 routing domain. `close`
 is idempotent for an already-closed Visit; `pharmacy`, `lab`, and `billing`
 record patient presentation only. It does not create or reset operational
-queues and does not change the Visit clinical state.
+queues and does not change the Visit clinical state. No HMS screen calls it any more (HMS-R031). Remove it, and the old
+status names in `VisitStatus.normalize`, once this finds nothing in any hospital's schema:
+
+```sql
+SELECT status, count(*) FROM visits WHERE status NOT IN ('REGISTERED', 'WAITING_FOR_NURSE', 'IN_PRE_VITAL',
+  'WAITING_FOR_DOCTOR', 'IN_CONSULTATION', 'CONSULTATION_COMPLETED', 'CLOSED', 'CANCELLED') GROUP BY status;
+```
 
 - Razorpay webhook: `POST /api/v1/billing/razorpay/webhook`; raw-body HMAC verification and tenant resolution are mandatory.
 - WebSocket: `/ws/{tenant_schema}/{channel}?token=<credential>`. Accepted credentials (A-01):
@@ -1058,6 +1092,29 @@ whole table. By default they return today's rows (hospital time zone) plus older
 - `X-Total-Count` is the number of matching rows on all pages.
 - Today's rows come first (visits: emergency, then senior citizen), then older rows, newest first. Bills are newest first.
 
+## Who the patient is (HMS-R034)
+
+Every item of the staff worklists (`/visits`, `/queue`, `/appointments`, `/lab`, `/pharmacy` and `/billing/worklist`) and
+`GET /visits/{id}` carries `uhid`, `patient_age` and `patient_gender` next to `patient_name`. `patient_age` is text on the
+hospital's day: years from two years on (`34 y`), before that months or days (`7 m`, `12 d`); an age given without a birth
+date is counted on from the day it was written down. `GET /visits/{id}` also carries the token number and its priority.
+In `/lab`, nurses and reception get `uhid` only, without age or sex (decision CD-RA-03).
+These fields are never part of WebSocket messages, the token display or the patient screen.
+
+## Registering with an age or one name (HMS-R036)
+
+`POST /api/v1/patients`: `last_name` is optional (stored as an empty text). Without `dob`, send `age` (years, 0 to 130) or
+`age_months` (0 to 35); HMS works out the birth date on the hospital's day and answers `dob_estimated: true`. A `dob` that is
+sent is exact and wins over an age. `PATCH /patients/{id}`: a `dob` makes the date exact; an `age` moves only an estimated or
+missing date. Worklists show an estimated age as `34 y (est.)`. The 409 for a possible duplicate also gives `patient_age` and
+`patient_gender` for each match, because relatives often share a phone.
+
+## Consultation screen of a doctor (HMS-R035)
+
+| Method | Path | Roles | Notes |
+| --- | --- | --- | --- |
+| GET, PUT | `/api/v1/doctors/me/consultation-layout` | doctor | `{layout: classic\|notes_first}`. Each doctor changes only their own screen; `classic` until they do. 404 for a login that is not linked to a doctor. |
+
 ## Critical lab results (HMS-R017)
 
 Results are compared on the server when they are entered and again when they are verified. `result.flags` maps each
@@ -1248,6 +1305,21 @@ Placeholders: certificates `{patient_name} {age} {gender} {uhid} {date} {from_da
 Migration `0120_certificates_consents` (tenant schemas): `certificate_templates`, `medical_certificates`,
 `consent_forms` and sequences `medical_certificate_number_seq`, `consent_form_number_seq` (new objects only).
 Signature images and scans are stored under `uploads/consents/` with the same write-once storage as documents.
+
+## Vitals each department asks for (HMS-R037)
+
+| Method | Path | Roles | Notes |
+|---|---|---|---|
+| GET | `/vitals/requirements` | hospital_admin | The hospital's rules. |
+| PUT | `/vitals/requirements` | hospital_admin | Replaces them; audited. 422 for an unknown vital, a wrong age range or two rules for the same department and ages. |
+| GET | `/vitals/requirements/{visit_id}` | nurse, doctor, hospital_admin | The level of each vital for this visit: `required`, `optional` or `hidden`. |
+
+- A rule has `department_id` (null for all departments), `age_from`, `age_to` (from, and under, in years) and `levels`.
+  The closest rule applies: department and age, then department, then age, then all. With no rule every vital is required.
+- `POST /vitals` takes `not_taken`: `{vital: reason}` for a required measurement that could not be taken. Completing the
+  vitals with a required one neither entered nor explained returns 422 naming what is missing. Allergies, or "known no
+  allergies", are always required. Drafts are not checked.
+- Existing callers that send the full set are not affected.
 
 ## Abnormal vitals flags (A-49)
 

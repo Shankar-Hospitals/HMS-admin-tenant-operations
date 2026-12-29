@@ -2,6 +2,7 @@
  * Admin — Manage Staff Users
  * hospital_admin can create / edit / deactivate non-doctor staff.
  */
+import { ROLE_LABELS, roleNames } from '@/lib/roles'
 import { useState, type ComponentProps } from 'react'
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
 import { useForm } from 'react-hook-form'
@@ -13,6 +14,10 @@ import { serverMessage } from '@/lib/serverMessage'
 import SignInDetails from '@/components/shared/SignInDetails'
 import { SEND_VIA, type SendVia } from '@/lib/signInMessage'
 import { nurseDeptService } from '@/services/nurseDeptService'
+import ListTable from '@/components/shared/ListTable'
+import FormField from '@/components/shared/FormField'
+import Dialog from '@/components/shared/Dialog'
+import PageHeader from '@/components/shared/PageHeader'
 
 // ── Zod schemas ───────────────────────────────────────────────────────────────
 
@@ -27,20 +32,10 @@ const MANAGEABLE_ROLES = [
   'operations_manager',
 ] as const
 
-const ROLE_LABELS: Record<string, string> = {
-  receptionist: 'Receptionist',
-  nurse: 'Nurse',
-  billing_officer: 'Billing Officer',
-  lab_technician: 'Lab Technician',
-  pharmacist: 'Pharmacist',
-  hospital_admin: 'Hospital Admin',
-  store_manager: 'Store Manager',
-  operations_manager: 'Operations Manager',
-}
-
 const createSchema = z.object({
   full_name: z.string().min(1, 'Name required'),
   role: z.enum(MANAGEABLE_ROLES, { error: 'Role required' }),
+  extra_roles: z.array(z.string()),
   phone: z
     .string()
     .length(10, 'Enter exactly 10 digits')
@@ -60,6 +55,7 @@ type CreateForm = z.infer<typeof createSchema>
 
 const editSchema = z.object({
   full_name: z.string().min(1, 'Name required'),
+  extra_roles: z.array(z.string()),
 })
 type EditForm = z.infer<typeof editSchema>
 
@@ -84,33 +80,15 @@ const Modal = ({
   onClose: () => void
   children: React.ReactNode
 }) => (
-  <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40">
-    <div className="bg-white rounded-xl shadow-xl w-full max-w-lg mx-4">
+  <Dialog label={title} onClose={onClose} className="bg-white rounded-xl shadow-xl w-full max-w-lg">
       <div className="flex items-center justify-between px-6 py-4 border-b border-gray-200">
         <h2 className="text-base font-semibold text-gray-900">{title}</h2>
-        <button onClick={onClose} className="text-gray-400 hover:text-gray-600 text-lg leading-none">
+        <button aria-label="Close" onClick={onClose} className="text-gray-400 hover:text-gray-600 text-lg leading-none">
           ×
         </button>
       </div>
       <div className="px-6 py-5">{children}</div>
-    </div>
-  </div>
-)
-
-const FormField = ({
-  label,
-  error,
-  children,
-}: {
-  label: string
-  error?: string
-  children: React.ReactNode
-}) => (
-  <div className="space-y-1">
-    <label className="block text-sm font-medium text-gray-700">{label}</label>
-    {children}
-    {error && <p className="text-xs text-red-500">{error}</p>}
-  </div>
+  </Dialog>
 )
 
 const inputCls =
@@ -157,6 +135,27 @@ function ResetPasswordModal({ user, onClose }: { user: StaffUser; onClose: () =>
   )
 }
 
+/** HMS-R069: the person's further roles next to the main one. */
+function FurtherRoles({ main, value, onChange }: { main?: string; value: string[]; onChange: (roles: string[]) => void }) {
+  return (
+    <fieldset>
+      <legend className="block text-sm font-medium text-gray-700 mb-1">Further roles (optional)</legend>
+      <div className="grid grid-cols-2 gap-x-4 gap-y-1.5">
+        {MANAGEABLE_ROLES.filter(role => role !== main).map(role => (
+          <label key={role} className="flex items-center gap-2 text-sm text-gray-700">
+            <input type="checkbox" checked={value.includes(role)} className="accent-primary"
+              onChange={e => onChange(e.target.checked ? [...value, role] : value.filter(r => r !== role))} />
+            {ROLE_LABELS[role]}
+          </label>
+        ))}
+      </div>
+      <p className="mt-1.5 text-xs text-gray-500">
+        For one person who does several jobs: one sign-in opens the screens of all of them. Checks that need two people still need two people.
+      </p>
+    </fieldset>
+  )
+}
+
 // ── Main page ─────────────────────────────────────────────────────────────────
 
 export default function UsersAdminPage() {
@@ -196,7 +195,7 @@ export default function UsersAdminPage() {
     onSuccess: () => qc.invalidateQueries({ queryKey: ['nurse-departments'] }),
   })
 
-  const nurses = users.filter(u => u.role === 'nurse' && u.is_active)
+  const nurses = users.filter(u => [u.role, ...(u.extra_roles ?? [])].includes('nurse') && u.is_active)
 
   const createMut = useMutation({
     mutationFn: userService.create,
@@ -222,16 +221,16 @@ export default function UsersAdminPage() {
     },
   })
 
-  const createForm = useForm<CreateForm>({ resolver: zodFormResolver(createSchema), defaultValues: { send_via: 'whatsapp' } })
-  const editForm = useForm<EditForm>({ resolver: zodFormResolver(editSchema) })
+  const createForm = useForm<CreateForm>({ resolver: zodFormResolver(createSchema), defaultValues: { send_via: 'whatsapp', extra_roles: [] } })
+  const editForm = useForm<EditForm>({ resolver: zodFormResolver(editSchema), defaultValues: { extra_roles: [] } })
 
   const openEdit = (user: StaffUser) => {
     setEditing(user)
-    editForm.reset({ full_name: user.full_name })
+    editForm.reset({ full_name: user.full_name, extra_roles: user.extra_roles ?? [] })
   }
 
   const onCreateSubmit = (data: CreateForm) => {
-    createMut.mutate({ ...data, phone: `+91${data.phone}`, gender: data.gender, send_via: data.send_via, email: data.email || undefined })
+    createMut.mutate({ ...data, extra_roles: data.extra_roles.filter(role => role !== data.role), phone: `+91${data.phone}`, gender: data.gender, send_via: data.send_via, email: data.email || undefined })
   }
 
   const toggleActive = (user: StaffUser) =>
@@ -241,12 +240,7 @@ export default function UsersAdminPage() {
     <div className="p-6 max-w-5xl mx-auto space-y-6">
       {/* Header */}
       <div className="flex items-center justify-between">
-        <div>
-          <h1 className="text-xl font-bold text-gray-900">Manage Staff</h1>
-          <p className="text-sm text-gray-500 mt-0.5">
-            Create and manage hospital staff accounts
-          </p>
-        </div>
+        <PageHeader title="Manage Staff" note="Create and manage hospital staff accounts" />
         <button
           onClick={() => { setShowCreate(true); createForm.reset() }}
           className="px-4 py-2 bg-primary text-white rounded-lg text-sm font-medium hover:bg-primary/90"
@@ -273,7 +267,7 @@ export default function UsersAdminPage() {
         <p className="text-sm text-gray-400 py-8 text-center">No staff users found</p>
       ) : (
         <div className="border border-gray-200 rounded-lg overflow-hidden">
-          <table className="min-w-full divide-y divide-gray-200 text-sm">
+          <ListTable actions className="min-w-full divide-y divide-gray-200 text-sm">
             <thead className="bg-gray-50">
               <tr>
                 {['Full Name', 'Email', 'Username', 'Phone', 'Role', 'Status', 'Actions'].map(h => (
@@ -294,7 +288,7 @@ export default function UsersAdminPage() {
                   <td className="px-4 py-3 font-mono text-gray-600">{user.username}</td>
                   <td className="px-4 py-3 text-gray-500">{user.phone ?? '—'}</td>
                   <td className="px-4 py-3 text-gray-600">
-                    {ROLE_LABELS[user.role] ?? user.role}
+                    {roleNames([user.role, ...(user.extra_roles ?? [])])}
                   </td>
                   <td className="px-4 py-3">
                     <StatusBadge active={user.is_active} />
@@ -348,7 +342,7 @@ export default function UsersAdminPage() {
                 </tr>
               ))}
             </tbody>
-          </table>
+          </ListTable>
         </div>
       )}
 
@@ -360,7 +354,7 @@ export default function UsersAdminPage() {
             <p className="text-xs text-gray-400">Each nurse can manage multiple departments</p>
           </div>
           <div className="border border-gray-200 rounded-lg overflow-hidden">
-            <table className="min-w-full divide-y divide-gray-200 text-sm">
+            <ListTable className="min-w-full divide-y divide-gray-200 text-sm">
               <thead className="bg-gray-50">
                 <tr>
                   {['Nurse', 'Assigned Departments', 'Add Department'].map(h => (
@@ -401,7 +395,7 @@ export default function UsersAdminPage() {
                       </td>
                       <td className="px-4 py-3">
                         {unassigned.length > 0 ? (
-                          <select
+                          <select aria-label={`Add a department for ${nurse.full_name}`}
                             value=""
                             onChange={e => {
                               if (e.target.value) assignMut.mutate({ userId: nurse.id, deptId: e.target.value })
@@ -421,7 +415,7 @@ export default function UsersAdminPage() {
                   )
                 })}
               </tbody>
-            </table>
+            </ListTable>
           </div>
         </div>
       )}
@@ -453,13 +447,16 @@ export default function UsersAdminPage() {
               </FormField>
             </div>
 
+            <FurtherRoles main={createForm.watch('role')} value={createForm.watch('extra_roles')}
+              onChange={roles => createForm.setValue('extra_roles', roles)} />
+
             <div className="grid grid-cols-2 gap-4">
               <FormField label="Phone" error={createForm.formState.errors.phone?.message}>
                 <div className="flex">
                   <span className="inline-flex items-center px-3 rounded-l-lg border border-r-0 border-gray-300 bg-gray-50 text-gray-500 text-sm select-none">
                     +91
                   </span>
-                  <input
+                  <input aria-label="Phone, 10 digits"
                     {...createForm.register('phone')}
                     type="tel"
                     maxLength={10}
@@ -554,8 +551,13 @@ export default function UsersAdminPage() {
             <FormField label="Full Name" error={editForm.formState.errors.full_name?.message}>
               <input {...editForm.register('full_name')} className={inputCls} />
             </FormField>
-            <p className="text-xs text-gray-400">
-              Role and email cannot be changed after creation.
+            {editing.role === 'field_staff' ? null : (
+              <FurtherRoles main={editing.role} value={editForm.watch('extra_roles')}
+                onChange={roles => editForm.setValue('extra_roles', roles)} />
+            )}
+            <p className="text-xs text-gray-500">
+              The main role ({roleNames([editing.role])}) and email cannot be changed here. A role you remove stops working at
+              once. A role you add works from the person's next sign-in, or within the hour.
             </p>
 
             {updateMut.isError && (

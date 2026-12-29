@@ -1,5 +1,5 @@
 import uuid
-from typing import Optional
+from typing import Literal, Optional
 
 from pydantic import BaseModel, EmailStr, Field, field_validator
 from app.schemas.doctor_schedule import DoctorScheduleCreate
@@ -48,6 +48,11 @@ class DoctorUpdate(BaseModel):
     # A-17: free follow-up window (days; 0 = none) and free revisits per paid visit
     free_follow_up_days: Optional[int] = Field(None, ge=0, le=365)
     free_follow_up_visits: Optional[int] = Field(None, ge=0, le=20)
+
+
+class ConsultationLayout(BaseModel):
+    """HMS-R035: the consultation screen the signed-in doctor works with."""
+    layout: Literal["classic", "notes_first"]
 
 
 class DoctorRead(BaseModel):

@@ -2,13 +2,14 @@
 Lab Orders API — manage lab tests ordered by doctors and enter results.
 """
 import uuid
-from datetime import datetime, timezone
+from datetime import date, datetime, timezone
 from typing import List, Optional
 
 from fastapi import APIRouter, Depends, File, HTTPException, Query, Response, UploadFile, status
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.core import roles as user_roles
 from app.api.dependencies import get_facility_id
 from app.core.dependencies import require_role, require_feature
 from app.db.engine import get_session
@@ -24,7 +25,7 @@ from app.schemas.lab import (
     LabOrderCreate, LabOrderRead, LabPatientArrival, LabReject, LabResultCreate, LabResultRead, LabSampleRead,
     NurseLabOrderRead, ReceptionLabOrderRead,
 )
-from app.services import lab_critical, lab_reports, lab_samples, worklist
+from app.services import lab_critical, lab_reports, lab_samples, patient_labels, tariff, worklist
 from app.services.audit_service import record_audit
 from app.services.clinical_visit_access import authorized_clinical_visit
 from app.services.patient_routing import follow_lab
@@ -168,13 +169,16 @@ async def list_lab_orders(
     # — result_ready and verified must remain visible so they can verify and
     # complete them; hiding result_ready here was a bug (orders disappeared
     # right before verification).
-    if current_user.get("role") == "lab_technician":
+    if user_roles.confined_to(current_user, "lab_technician"):
         stmt = stmt.where(LabOrder.status.notin_(["completed"]))
 
     rows = await worklist.fetch(session, stmt, order_by=worklist.today_first(LabOrder.ordered_at, start),
                                 key=LabOrder.id, page=page, page_size=page_size, response=response)
     contexts = await _contexts(rows, session)
-    project = {"nurse": _nurse_projection, "receptionist": _reception_projection}.get(current_user.get("role"), _enrich)
+    # HMS-R069: the smaller lists are for those whose roles all have one; the nurse's has more than reception's.
+    project = _enrich
+    if user_roles.confined_to(current_user, "nurse", "receptionist"):
+        project = _nurse_projection if user_roles.holds(current_user, "nurse") else _reception_projection
     return [project(order, *contexts[order.id]) for order in rows]
 
 
@@ -468,17 +472,18 @@ async def _contexts(orders: list[LabOrder], session: AsyncSession) -> dict[uuid.
         select(LabCriticalAlert).where(LabCriticalAlert.lab_order_id.in_(critical)))).all()} if critical else {}
     samples = await lab_samples.of_orders(session, [o.id for o in orders]) if orders else {}
     arrivals = await lab_samples.arrivals(session, orders) if orders else {}
+    today = await tariff.tenant_today(session)
     contexts = {}
     for order in orders:
         visit = visits.get(order.visit_id)
         contexts[order.id] = (visit, patients.get(visit.patient_id) if visit else None,
                               doctors.get(visit.doctor_id) if visit else None, results.get(order.id), alerts.get(order.id),
-                              samples.get(order.id, []), arrivals.get(order.id))
+                              samples.get(order.id, []), arrivals.get(order.id), today)
     return contexts
 
 
 def _nurse_projection(order: LabOrder, visit: Visit, patient: Patient, doctor: Doctor | None,
-                      result: LabResult | None, *_rest) -> NurseLabOrderRead:
+                      result: LabResult | None, *rest) -> NurseLabOrderRead:
     tests = [{
         "test_code": test.get("test_code"),
         "test_name": test.get("test_name") or test.get("test"),
@@ -495,16 +500,18 @@ def _nurse_projection(order: LabOrder, visit: Visit, patient: Patient, doctor: D
         visit_id=visit.id, appointment_id=visit.appointment_id, doctor_name=doctor.full_name if doctor else None,
         tests=tests, ordered_at=order.ordered_at, collection_status="completed" if order.sample_collected_at else "pending",
         sample_collected_at=order.sample_collected_at, status=order.status, critical_result=critical,
+        uhid=patient.uhid,
     )
 
 
 def _reception_projection(order: LabOrder, visit: Visit, patient: Patient, doctor: Doctor | None,
-                          result: LabResult | None, *_rest) -> ReceptionLabOrderRead:
+                          result: LabResult | None, *rest) -> ReceptionLabOrderRead:
     return ReceptionLabOrderRead(
         id=order.id, patient_id=patient.id, patient_name=f"{patient.first_name} {patient.last_name}".strip(),
         visit_id=visit.id, appointment_id=visit.appointment_id,
         test_names=[test.get("test_name") or test.get("test") or "Lab test" for test in (order.tests or [])],
         collection_completed=order.sample_collected_at is not None, status=order.status,
+        uhid=patient.uhid,
     )
 
 
@@ -514,7 +521,7 @@ async def _enrich_order(order: LabOrder, session) -> LabOrderRead:
 
 def _enrich(order: LabOrder, visit: Visit | None, patient: Patient | None, doctor: Doctor | None,
             lab_result: LabResult | None, alert: LabCriticalAlert | None, samples: list[LabSample],
-            arrival: PatientRouteStep | None) -> LabOrderRead:
+            arrival: PatientRouteStep | None, today: date) -> LabOrderRead:
     item = LabOrderRead.model_validate(order)
     # Legacy free-text prescriptions stored {"test_name": ...} with no
     # test_id/test_code — normalise those (read-compat only) to the older
@@ -529,7 +536,8 @@ def _enrich(order: LabOrder, visit: Visit | None, patient: Patient | None, docto
             normalised.append(t)
         item.tests = normalised
     if patient:
-        item.patient_name = f"{patient.first_name} {patient.last_name}"
+        item.patient_name = f"{patient.first_name} {patient.last_name}".strip()
+        patient_labels.add_identity(item, patient, today)
     if doctor:
         item.doctor_name = doctor.full_name
     if lab_result:

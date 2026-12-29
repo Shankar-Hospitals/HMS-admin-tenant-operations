@@ -6,6 +6,8 @@ from decimal import Decimal
 
 from pydantic import BaseModel, Field, field_validator, model_validator
 
+from app.schemas.patient_identity import PatientIdentity
+
 
 class LineItem(BaseModel):
     """A charge for ``POST /billing``: a tariff ``service_id`` or a free-text description with an amount."""
@@ -99,13 +101,12 @@ class QueueBillRead(BaseModel):
     model_config = {"from_attributes": True}
 
 
-class BillingWorkItem(BaseModel):
+class BillingWorkItem(PatientIdentity):
     """A row of the billing home (HMS-R009). ``status`` is ``no_bill`` for a visit of today without a bill; ``id`` is
     then the visit's."""
     id: uuid.UUID
     visit_id: uuid.UUID
     patient_name: str
-    uhid: str
     token_no: Optional[int] = None
     doctor_name: Optional[str] = None
     status: str

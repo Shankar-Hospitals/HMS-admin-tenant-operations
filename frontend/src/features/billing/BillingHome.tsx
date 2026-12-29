@@ -10,22 +10,16 @@ import LoadMore from '@/components/shared/LoadMore'
 import { ProceduresToBill } from '@/features/procedures/ProcedurePanels'
 import OpinionDesk from '@/features/opinions/OpinionDesk'
 import ListState from '@/components/shared/ListState'
+import ListTable from '@/components/shared/ListTable'
+import { identityText } from '@/lib/patientLabel'
+import StatusBadge from '@/components/shared/StatusBadge'
+import PageHeader from '@/components/shared/PageHeader'
 
 const TABS: { id: BillState; label: string; empty: string }[] = [
   { id: 'unpaid', label: 'Unpaid', empty: 'No unpaid bills.' },
   { id: 'part_paid', label: 'Part-paid', empty: 'No part-paid bills.' },
   { id: 'paid', label: 'Paid today', empty: 'No bill has been paid today.' },
 ]
-
-const STATUS: Record<string, { label: string; className: string }> = {
-  no_bill: { label: 'No bill yet', className: 'bg-gray-100 text-gray-700' },
-  draft: { label: 'Unpaid', className: 'bg-amber-50 text-amber-800' },
-  pending: { label: 'Unpaid', className: 'bg-amber-50 text-amber-800' },
-  partially_paid: { label: 'Part-paid', className: 'bg-blue-50 text-blue-800' },
-  paid: { label: 'Paid', className: 'bg-green-50 text-green-800' },
-  refunded: { label: 'Refunded', className: 'bg-gray-100 text-gray-700' },
-  cancelled: { label: 'Cancelled', className: 'bg-gray-100 text-gray-700' },
-}
 
 const rupees = (value: string) => Number(value).toLocaleString('en-IN', { style: 'currency', currency: 'INR' })
 
@@ -63,7 +57,7 @@ export default function BillingHome() {
   return (
     <div className="max-w-6xl space-y-5 p-6">
       <div className="flex flex-wrap items-end justify-between gap-3">
-        <h1 className="text-2xl font-semibold text-gray-900">Billing</h1>
+        <PageHeader title="Billing" />
         {dues && (
           <p className="text-sm text-gray-700">
             To collect today: <strong>{rupees(dues.today_total)}</strong> on {dues.today_count} {dues.today_count === 1 ? 'bill' : 'bills'}
@@ -102,17 +96,17 @@ export default function BillingHome() {
         </p>
       }>
         <div className="overflow-x-auto rounded-xl border border-gray-200 bg-white">
-          <table className="w-full text-sm">
+          <ListTable actions className="w-full text-sm">
             <thead className="bg-gray-50 text-left text-xs text-gray-600">
               <tr>{['Patient', 'Token', 'Bill', 'Total', 'Paid', 'Balance'].map(h => <th key={h} className="px-4 py-2 font-medium">{h}</th>)}<th className="px-4 py-2"><span className="sr-only">Action</span></th></tr>
             </thead>
             <tbody className="divide-y divide-gray-100">
               {list.items.map(row => (
                 <tr key={row.id}>
-                  <td className="px-4 py-3"><p className="font-medium text-gray-900">{row.patient_name}</p><p className="text-xs text-gray-600">{row.uhid}{row.doctor_name && ` · Dr. ${row.doctor_name.replace(/^dr\.?\s+/i, '')}`}</p></td>
+                  <td className="px-4 py-3"><p className="font-medium text-gray-900">{row.patient_name}</p><p className="text-xs text-gray-600">{identityText(row)}{row.doctor_name && ` · Dr. ${row.doctor_name.replace(/^dr\.?\s+/i, '')}`}</p></td>
                   <td className="px-4 py-3">{row.token_no ?? '—'}</td>
                   <td className="px-4 py-3">
-                    <span className={`rounded-full px-2 py-0.5 text-xs ${STATUS[row.status]?.className ?? 'bg-gray-100 text-gray-700'}`}>{STATUS[row.status]?.label ?? row.status}</span>
+                    <StatusBadge kind="bill" status={row.status} />
                     <p className="mt-1 text-xs text-gray-600">{[row.source === 'pharmacy_dispense' && 'Pharmacy', row.receipt_number, new Date(row.created_at).toLocaleDateString('en-IN')].filter(Boolean).join(' · ')}</p>
                   </td>
                   {row.status === 'no_bill' ? <td colSpan={3} /> : (
@@ -122,7 +116,7 @@ export default function BillingHome() {
                 </tr>
               ))}
             </tbody>
-          </table>
+          </ListTable>
         </div>
       </ListState>
       <LoadMore list={list} label="Show more bills" />

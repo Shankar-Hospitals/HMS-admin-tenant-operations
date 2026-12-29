@@ -113,11 +113,11 @@ def test_a_button_is_offered_exactly_when_the_server_accepts_it(tenant, role):  
             except HTTPException as exc:
                 assert exc.status_code == 403
                 accepted = False
-            assert bool(allowed_actions(role, destination, status)) == accepted, (destination, status)
+            assert bool(allowed_actions([role], destination, status)) == accepted, (destination, status)
 
 
 def test_departments_steps_never_offer_completion():
     for role, destination in (("pharmacist", "PHARMACY"), ("lab_technician", "LAB"), ("billing_officer", "BILLING")):
-        assert allowed_actions(role, destination, "IN_SERVICE") == []
-        assert allowed_actions(role, destination, "PRESENTED") == ["start"]
-        assert allowed_actions(role, destination, "COMPLETED") == []
+        assert allowed_actions([role], destination, "IN_SERVICE") == []
+        assert allowed_actions([role], destination, "PRESENTED") == ["start"]
+        assert allowed_actions([role], destination, "COMPLETED") == []

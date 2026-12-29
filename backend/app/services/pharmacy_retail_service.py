@@ -9,6 +9,7 @@ from decimal import Decimal, ROUND_HALF_UP
 from sqlalchemy import exists, func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.core import roles as user_roles
 from app.models.public.user import User
 from app.models.tenant.generic_medicine import GenericMedicine
 from app.models.tenant.inventory_batch import InventoryBatch
@@ -58,7 +59,7 @@ async def require_authorized_pharmacist(
     user = await session.scalar(select(User).where(
         User.id == user_id,
         User.tenant_id == tenant_id,
-        User.role == "pharmacist",
+        user_roles.user_holds_sql(User, "pharmacist"),
         User.is_active.is_(True),
     ))
     authorization = await session.scalar(select(PharmacistLocationAuthorization.id).where(

@@ -7,6 +7,9 @@ import CancelOrderDialog from './CancelOrderDialog'
 import DispenseLines from './DispenseLines'
 import { lineProblem, owed, suggestedChoice, type LineChoice } from './supplyPlan'
 import { errorMessage } from './errorMessage'
+import PatientHeader from '@/components/shared/PatientHeader'
+import { statusText } from '@/lib/statuses'
+import Dialog from '@/components/shared/Dialog'
 
 interface Props {
   item: PharmacyQueueItem
@@ -22,7 +25,7 @@ function dispenseMessage(status: string, lines: PharmacyDispenseItem[]): string 
     case 'CANCELLED': return 'Dispense cancelled. Held stock is released.'
     case 'OUTSIDE_FULFILLED': return `Recorded as bought outside. There is no hospital bill.${still}`
     case 'READY_FOR_BILLING': case 'PARTIALLY_FULFILLED': return `Ready for billing. Stock is unchanged until confirmed payment.${still}`
-    default: return `Dispense ${status.toLowerCase().replaceAll('_', ' ')}. Stock is unchanged until confirmed payment.`
+    default: return `${statusText('dispense', status)}. Stock is unchanged until confirmed payment.`
   }
 }
 
@@ -172,14 +175,14 @@ export default function PharmacyDispenseModal({ item, onClose, onDone }: Props) 
   }
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/50 p-4" role="dialog" aria-modal="true" aria-labelledby="dispense-title">
-      <section className="flex max-h-[90vh] w-full max-w-4xl flex-col overflow-hidden rounded-xl bg-white shadow-2xl">
+    <>
+      <Dialog label={`Dispense for ${item.patient_name || 'this patient'}`} onClose={close} overlayClass="z-50 bg-slate-950/50" className="flex max-h-[90vh] w-full max-w-4xl flex-col overflow-hidden rounded-xl bg-white shadow-2xl">
         <header className="flex items-start justify-between border-b border-slate-200 px-6 py-5">
-          <div>
+          <div className="min-w-0 flex-1">
             <div className="flex items-center gap-2 text-xs font-semibold uppercase tracking-[0.16em] text-teal-700">
               <ClipboardList className="h-4 w-4" aria-hidden="true" /> Prescription fulfillment
             </div>
-            <h2 id="dispense-title" className="mt-1 text-xl font-semibold text-slate-950">{item.patient_name ?? 'Patient'}</h2>
+            <div className="mt-1"><PatientHeader patient={item} as="h2" /></div>
             <p className="mt-1 text-sm text-slate-500">Review the doctor-prescribed items before pharmacy fulfillment.</p>
           </div>
           <button onClick={close} className="rounded-md p-2 text-slate-400 hover:bg-slate-100 hover:text-slate-700" aria-label="Close dispensing workspace" title="Close">
@@ -245,12 +248,12 @@ export default function PharmacyDispenseModal({ item, onClose, onDone }: Props) 
           <button onClick={close} className="rounded-md border border-slate-300 px-4 py-2 text-sm font-medium text-slate-700 hover:bg-slate-50">Close</button>
           {!dispense ? <button onClick={() => startMutation.mutate()} disabled={!location || !currentQuery.isSuccess || startMutation.isPending} className="rounded-md bg-teal-700 px-4 py-2 text-sm font-semibold text-white hover:bg-teal-800 disabled:cursor-not-allowed disabled:opacity-50">{startMutation.isPending ? 'Starting…' : 'Start review'}</button> : dispense.status === 'DRAFT' || dispense.status === 'VALIDATED' ? <button onClick={() => prepareMutation.mutate()} disabled={prepareMutation.isPending || (choosing && (!canPrepare || itemsQuery.isFetching || substituteMutation.isPending))} className="rounded-md bg-teal-700 px-4 py-2 text-sm font-semibold text-white hover:bg-teal-800 disabled:cursor-not-allowed disabled:opacity-50">{prepareMutation.isPending ? 'Preparing stock…' : choosing ? 'Hold stock and continue' : 'Check stock'}</button> : dispense.status === 'RESERVED' || dispense.status === 'READY_FOR_BILLING' || dispense.status === 'PARTIALLY_FULFILLED' ? <><button onClick={() => { cancelMutation.reset(); setConfirmingCancel(true) }} disabled={cancelMutation.isPending || billMutation.isPending || prepareMutation.isPending} className="rounded-md border border-rose-300 px-4 py-2 text-sm font-semibold text-rose-700 hover:bg-rose-50 disabled:opacity-50">Cancel order</button>{dispense.status === 'RESERVED' ? <button onClick={() => prepareMutation.mutate()} disabled={prepareMutation.isPending} className="rounded-md bg-teal-700 px-4 py-2 text-sm font-semibold text-white hover:bg-teal-800 disabled:opacity-50">{prepareMutation.isPending ? 'Preparing…' : 'Continue to billing'}</button> : !invoice ? <button onClick={() => billMutation.mutate()} disabled={billMutation.isPending || !itemsQuery.data} className="rounded-md bg-emerald-700 px-4 py-2 text-sm font-semibold text-white hover:bg-emerald-800 disabled:opacity-50">{billMutation.isPending ? 'Creating invoice…' : 'Create invoice'}</button> : invoice.status === 'paid' ? <button onClick={onDone} className="rounded-md bg-slate-900 px-4 py-2 text-sm font-semibold text-white hover:bg-slate-800">Close workspace</button> : <button onClick={() => verifyMutation.mutate()} disabled={verifyMutation.isPending} className="rounded-md bg-amber-600 px-4 py-2 text-sm font-semibold text-white hover:bg-amber-700 disabled:opacity-50">{verifyMutation.isPending ? 'Checking…' : 'Check payment'}</button>}</> : <button onClick={onDone} className="rounded-md bg-slate-900 px-4 py-2 text-sm font-semibold text-white hover:bg-slate-800">Close workspace</button>}
         </footer>
-      </section>
+      </Dialog>
       {confirmingCancel && (
         <CancelOrderDialog patientName={item.patient_name} isSubmitting={cancelMutation.isPending}
           errorMessage={cancelMutation.isError ? errorMessage(cancelMutation.error, 'Unable to cancel the order') : undefined}
           onKeep={() => setConfirmingCancel(false)} onConfirm={reason => cancelMutation.mutate(reason)} />
       )}
-    </div>
+    </>
   )
 }

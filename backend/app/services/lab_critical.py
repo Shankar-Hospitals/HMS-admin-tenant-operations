@@ -18,6 +18,7 @@ from fastapi import HTTPException
 from sqlalchemy import and_, false, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.core import roles as user_roles
 from app.models.public.user import User
 from app.models.tenant.doctor import Doctor
 from app.models.tenant.lab_critical_alert import LabCriticalAlert
@@ -201,7 +202,7 @@ async def _audience(session: AsyncSession, current_user: dict, settings: dict):
             return false(), None
         colleague = and_(Visit.department_id == doctor.department_id, _escalated(settings)) if doctor.department_id else false()
         return or_(Visit.doctor_id == doctor.id, colleague), doctor
-    if role == "hospital_admin":
+    if user_roles.confined_to(current_user, "hospital_admin"):
         return _escalated(settings), None
     return LabCriticalAlert.id.is_not(None), None   # the lab sees all of them, to phone the doctor
 
@@ -221,7 +222,7 @@ async def open_alerts(session: AsyncSession, current_user: dict, facility_id: uu
         "patient_name": f"{patient.first_name} {patient.last_name}".strip(), "uhid": patient.uhid,
         "doctor_name": doctor_name, "values": alert.values, "created_at": alert.created_at, "escalated": escalated,
         "is_mine": doctor is not None and visit.doctor_id == doctor.id,
-        "can_acknowledge": current_user.get("role") in ("doctor", "hospital_admin"),
+        "can_acknowledge": user_roles.holds(current_user, "doctor", "hospital_admin"),
         "informed_name": alert.informed_name, "informed_at": alert.informed_at,
     } for alert, visit, patient, doctor_name, escalated in rows]
 

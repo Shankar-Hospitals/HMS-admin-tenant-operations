@@ -27,10 +27,12 @@ def _language(value: Optional[str]) -> Optional[str]:
 
 
 class PatientCreate(BaseModel):
-    first_name: str
-    last_name: str
+    first_name: str = Field(..., max_length=100)
+    last_name: str = Field(default="", max_length=100)   # HMS-R036: many patients use one name
     dob: Optional[date] = None
-    age: Optional[int] = None
+    # HMS-R036: without a birth date, the age given at the desk; HMS works out an estimated date from it
+    age: Optional[int] = Field(default=None, ge=0, le=130)
+    age_months: Optional[int] = Field(default=None, ge=0, le=35)   # for a small child, instead of ``age``
     gender: str  # male | female | other
     phone: str
     email: Optional[EmailStr] = None
@@ -50,6 +52,18 @@ class PatientCreate(BaseModel):
     # A-48: the patient's answers to the privacy notice shown at registration (recorded with the patient)
     consent: Optional[ConsentCapture] = None
 
+    @field_validator("first_name", "last_name")
+    @classmethod
+    def _tidy_name(cls, value: str) -> str:
+        return " ".join(value.split())
+
+    @field_validator("first_name")
+    @classmethod
+    def _name_given(cls, value: str) -> str:
+        if not value:
+            raise ValueError("The patient's name is required")
+        return value
+
     @field_validator("aadhar_number")
     @classmethod
     def _check_aadhaar(cls, value: Optional[str]) -> Optional[str]:
@@ -67,6 +81,7 @@ class PatientRead(BaseModel):
     first_name: str
     last_name: str
     dob: Optional[date] = None
+    dob_estimated: bool = False   # HMS-R036: worked out from an age
     age: Optional[int] = None
     gender: str
     phone: str
@@ -94,7 +109,7 @@ class PatientUpdate(BaseModel):
     first_name: Optional[str] = None
     last_name: Optional[str] = None
     dob: Optional[date] = None
-    age: Optional[int] = None
+    age: Optional[int] = Field(default=None, ge=0, le=130)
     gender: Optional[str] = None
     phone: Optional[str] = None
     email: Optional[EmailStr] = None
@@ -128,6 +143,8 @@ class PatientDuplicateCandidate(BaseModel):
     last_name: str
     phone: str
     dob: Optional[date] = None
+    patient_age: Optional[str] = None      # HMS-R036: relatives share a phone; age and sex tell them apart
+    patient_gender: Optional[str] = None
     aadhaar_masked: Optional[str] = None
     matched_on: List[str]
 

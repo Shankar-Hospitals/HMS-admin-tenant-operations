@@ -9,6 +9,8 @@ import { Calendar, CalendarDays, ChevronLeft, ChevronRight, History, Pencil, Plu
 import { nurseRosterService, type NurseRoster, type NurseRosterCreateInput } from '@/services/nurseRosterService'
 import { departmentService, doctorService, userService } from '@/services/clinicalService'
 import { localDay } from '@/lib/localDay'
+import Dialog from '@/components/shared/Dialog'
+import PageHeader from '@/components/shared/PageHeader'
 
 type ViewMode = 'daily' | 'weekly'
 type ToastType = 'success' | 'error'
@@ -175,10 +177,7 @@ export default function NurseRosterAdminPage() {
   return (
     <div className="p-6 space-y-6">
       <div className="flex flex-wrap items-end justify-between gap-4">
-        <div>
-          <h1 className="text-2xl font-bold text-gray-900">Nurse Roster</h1>
-          <p className="text-sm text-gray-500 mt-1">Create, edit, and manage duty assignments and attendance</p>
-        </div>
+        <PageHeader title="Nurse Roster" note="Create, edit, and manage duty assignments and attendance" />
         <button
           type="button"
           onClick={openCreate}
@@ -221,7 +220,7 @@ export default function NurseRosterAdminPage() {
           <button type="button" onClick={() => shiftDate(-1)} aria-label="Previous" className="p-2 rounded-lg hover:bg-gray-100">
             <ChevronLeft className="h-4 w-4" aria-hidden="true" />
           </button>
-          <input
+          <input aria-label="Week or month to show"
             type="date"
             value={anchorDate}
             onChange={e => setAnchorDate(e.target.value)}
@@ -235,7 +234,7 @@ export default function NurseRosterAdminPage() {
 
         <div className="relative">
           <Search className="h-4 w-4 text-gray-400 absolute left-2.5 top-2.5" aria-hidden="true" />
-          <input
+          <input aria-label="Search nurse"
             type="text"
             placeholder="Search nurse…"
             value={filterNurse}
@@ -243,11 +242,11 @@ export default function NurseRosterAdminPage() {
             className="pl-8 pr-3 py-2 border border-gray-300 rounded-lg text-sm"
           />
         </div>
-        <select value={filterDepartment} onChange={e => setFilterDepartment(e.target.value)} className="border border-gray-300 rounded-lg px-3 py-2 text-sm">
+        <select aria-label="Filter by department" value={filterDepartment} onChange={e => setFilterDepartment(e.target.value)} className="border border-gray-300 rounded-lg px-3 py-2 text-sm">
           <option value="">All departments</option>
           {(departments.data ?? []).map((d: any) => <option key={d.id} value={d.id}>{d.name}</option>)}
         </select>
-        <select value={filterShift} onChange={e => setFilterShift(e.target.value)} className="border border-gray-300 rounded-lg px-3 py-2 text-sm">
+        <select aria-label="Filter by shift" value={filterShift} onChange={e => setFilterShift(e.target.value)} className="border border-gray-300 rounded-lg px-3 py-2 text-sm">
           <option value="">All shifts</option>
           {SHIFTS.map(s => <option key={s} value={s}>{SHIFT_LABELS[s]}</option>)}
         </select>
@@ -305,8 +304,7 @@ export default function NurseRosterAdminPage() {
       </div>
 
       {form && (
-        <div className="fixed inset-0 bg-black/40 flex items-center justify-center z-50 p-4">
-          <div className="bg-white rounded-xl p-6 w-full max-w-lg space-y-4">
+        <Dialog label={form.id ? 'Edit roster entry' : 'New roster entry'} onClose={() => setForm(null)} className="bg-white rounded-xl p-6 w-full max-w-lg space-y-4">
             <h2 className="text-lg font-semibold text-gray-900">{form.id ? 'Edit Roster Entry' : 'New Roster Entry'}</h2>
             <div className="grid grid-cols-2 gap-4">
               <label className="text-sm font-medium text-gray-700 col-span-2">Nurse
@@ -356,13 +354,11 @@ export default function NurseRosterAdminPage() {
                 {isSaving ? 'Saving…' : 'Save'}
               </button>
             </div>
-          </div>
-        </div>
+        </Dialog>
       )}
 
       {confirmDeactivate && (
-        <div className="fixed inset-0 bg-black/40 flex items-center justify-center z-50 p-4">
-          <div className="bg-white rounded-xl p-6 w-full max-w-sm space-y-4">
+        <Dialog label="Deactivate roster entry" onClose={() => { setConfirmDeactivate(null); setDeactivateReason('') }} className="bg-white rounded-xl p-6 w-full max-w-sm space-y-4">
             <h2 className="text-lg font-semibold text-gray-900">Deactivate roster entry?</h2>
             <p className="text-sm text-gray-600">
               This removes {confirmDeactivate.nurse_name || 'this nurse'}'s assignment for {formatShortDate(confirmDeactivate.roster_date)} ({SHIFT_LABELS[confirmDeactivate.shift]}).
@@ -376,8 +372,7 @@ export default function NurseRosterAdminPage() {
                 {isSaving ? 'Deactivating…' : 'Deactivate'}
               </button>
             </div>
-          </div>
-        </div>
+        </Dialog>
       )}
 
       {toast && (

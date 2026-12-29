@@ -6,6 +6,7 @@
  *   Left: list of today's appointments with status badges + check-in / cancel actions
  *   Right: slot availability grid for selected doctor
  */
+import { useHasRole } from '@/lib/roles'
 import { useState, useEffect } from 'react'
 import { useLocation, useNavigate } from 'react-router-dom'
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
@@ -21,28 +22,20 @@ import { useFollowUpEligibility } from '@/services/patientClinicalService'
 import { useRefreshSoon } from '@/hooks/useRefreshSoon'
 import { useWebSocket } from '@/hooks/useWebSocket'
 import { RegisterPatientModal } from '@/components/shared/RegisterPatientModal'
+import { wasSeen } from '@/lib/visitStatus'
 import type { Appointment, AppointmentSlot, Doctor, Patient, Department } from '@/types/common'
-import { useAuthStore } from '@/features/auth/authStore'
 import { canMarkNoShow, canUndoNoShow } from './appointmentActions'
 import type { NewVisit, NewVisitState } from '@/features/queue/newVisit'
 import ListState, { StaleNote } from '@/components/shared/ListState'
+import { PatientIdentityLine } from '@/components/shared/PatientHeader'
+import { fullName, identityText, prefillFrom } from '@/lib/patientLabel'
+import StatusBadge from '@/components/shared/StatusBadge'
+import Dialog from '@/components/shared/Dialog'
+import { serverMessage } from '@/lib/serverMessage'
+import ConfirmDialog from '@/components/shared/ConfirmDialog'
+import PageHeader from '@/components/shared/PageHeader'
 
 // ── Helpers ───────────────────────────────────────────────────────────────────
-
-const STATUS_STYLES: Record<string, string> = {
-  scheduled:  'bg-blue-100 text-blue-700',
-  confirmed:  'bg-indigo-100 text-indigo-700',
-  checked_in: 'bg-yellow-100 text-yellow-700',
-  completed:  'bg-green-100 text-green-700',
-  cancelled:  'bg-red-100 text-red-600',
-  no_show:    'bg-gray-100 text-gray-500',
-}
-
-const StatusBadge = ({ status }: { status: string }) => (
-  <span className={`inline-flex px-2 py-0.5 rounded-full text-xs font-medium capitalize ${STATUS_STYLES[status] ?? 'bg-gray-100 text-gray-500'}`}>
-    {status.replace('_', ' ')}
-  </span>
-)
 
 const inputCls = 'w-full px-3 py-2 border border-gray-300 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-primary/30 focus:border-primary'
 
@@ -102,7 +95,7 @@ function CheckInConfirmModal({
 
   const today = new Date(); today.setHours(0, 0, 0, 0)
   const pastVisits = (history as any[]).filter(
-    (h: any) => !['registered', 'vitals_recorded', 'vitals_done', 'in_consultation', 'pre_billing'].includes(h.status)
+    (h: any) => wasSeen(h.status)
   )
   const lastVisit = pastVisits.length > 0 ? new Date(pastVisits[0].visit_date) : null
   const daysDiff = lastVisit ? Math.floor((today.getTime() - new Date(lastVisit).setHours(0, 0, 0, 0)) / 86400000) : null
@@ -150,17 +143,16 @@ function CheckInConfirmModal({
   const isError = checkinMut.isError || admitCash.isError
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40">
-      <div className="bg-white rounded-2xl shadow-xl w-full max-w-md mx-4">
+    <Dialog label="Confirm check-in" onClose={isPending ? undefined : onClose} className="bg-white rounded-2xl shadow-xl w-full max-w-md">
         <div className="p-5 border-b border-gray-100 flex items-center justify-between">
           <h2 className="font-semibold text-gray-900">Confirm Check-In</h2>
-          <button onClick={onClose} className="text-gray-400 hover:text-gray-700 text-xl leading-none">×</button>
+          <button aria-label="Close" onClick={onClose} className="text-gray-400 hover:text-gray-700 text-xl leading-none">×</button>
         </div>
 
         <div className="p-5 space-y-4">
           {/* Summary */}
           <div className="bg-gray-50 rounded-xl divide-y divide-gray-200 border border-gray-200">
-            <ConfirmRow label="Patient" value={appt.patient_name ?? '—'} sub={appt.patient_uhid} />
+            <ConfirmRow label="Patient" value={appt.patient_name ?? '—'} sub={identityText({ ...appt, uhid: appt.patient_uhid })} />
             <ConfirmRow label="Doctor" value={doctor ? `Dr. ${doctor.full_name}` : '—'} sub={doctor?.specialization} />
             <ConfirmRow label="Slot" value={format(parseISO(appt.slot_time), 'dd MMM yyyy, HH:mm')} />
             <ConfirmRow label="Type" value={appt.type === 'phone' ? 'Phone Booking' : appt.type === 'online' ? 'Online Booking' : 'Walk-in'} />
@@ -246,8 +238,7 @@ function CheckInConfirmModal({
             </button>
           </div>
         </div>
-      </div>
-    </div>
+    </Dialog>
   )
 }
 
@@ -270,11 +261,10 @@ function RescheduleModal({ appt, onClose }: { appt: Appointment; onClose: () => 
   })
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40">
-      <div className="bg-white rounded-xl shadow-xl w-full max-w-md mx-4">
+    <Dialog label="Reschedule appointment" onClose={onClose} className="bg-white rounded-xl shadow-xl w-full max-w-md">
         <div className="flex items-center justify-between px-6 py-4 border-b border-gray-200">
           <h2 className="text-base font-semibold text-gray-900">Reschedule Appointment</h2>
-          <button onClick={onClose} className="text-gray-400 hover:text-gray-600 text-lg leading-none">×</button>
+          <button aria-label="Close" onClick={onClose} className="text-gray-400 hover:text-gray-600 text-lg leading-none">×</button>
         </div>
         <div className="px-6 py-5 space-y-4">
           <div className="bg-gray-50 rounded-lg px-4 py-3 text-xs space-y-1">
@@ -286,8 +276,8 @@ function RescheduleModal({ appt, onClose }: { appt: Appointment; onClose: () => 
           </div>
 
           <div className="space-y-1">
-            <label className="block text-sm font-medium text-gray-700">New Date</label>
-            <input
+            <label htmlFor="appointments-new-date" className="block text-sm font-medium text-gray-700">New Date</label>
+            <input id="appointments-new-date"
               type="date"
               value={newDate}
               onChange={e => { setNewDate(e.target.value); setNewSlot('') }}
@@ -297,7 +287,7 @@ function RescheduleModal({ appt, onClose }: { appt: Appointment; onClose: () => 
 
           {newDate && (
             <div className="space-y-2">
-              <label className="block text-sm font-medium text-gray-700">New Slot</label>
+              <p className="block text-sm font-medium text-gray-700">New Slot</p>
               {slots.length === 0 ? (
                 <p className="text-xs text-gray-400">No slots available for this date</p>
               ) : (
@@ -326,8 +316,8 @@ function RescheduleModal({ appt, onClose }: { appt: Appointment; onClose: () => 
           )}
 
           <div className="space-y-1">
-            <label className="block text-sm font-medium text-gray-700">Notes (optional)</label>
-            <textarea
+            <label htmlFor="appointments-notes-optional" className="block text-sm font-medium text-gray-700">Notes (optional)</label>
+            <textarea id="appointments-notes-optional"
               value={notes}
               onChange={e => setNotes(e.target.value)}
               rows={2}
@@ -352,8 +342,7 @@ function RescheduleModal({ appt, onClose }: { appt: Appointment; onClose: () => 
             </button>
           </div>
         </div>
-      </div>
-    </div>
+    </Dialog>
   )
 }
 
@@ -498,7 +487,7 @@ function BookModal({
   const selectPatient = (p: Patient) => {
     setSelectedPatient(p)
     setValue('patient_id', p.id, { shouldValidate: true })
-    setPatientSearch(`${p.first_name} ${p.last_name} (${p.uhid})`)
+    setPatientSearch(`${fullName(p)} (${p.uhid})`)
     setPatientResults([])
     setNoResults(false)
   }
@@ -514,11 +503,11 @@ function BookModal({
   }, [prefillDoctorId, setValue])
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40">
-      <div className="bg-white rounded-xl shadow-xl w-full max-w-lg mx-4 max-h-[90vh] overflow-y-auto">
+    <>
+      <Dialog label="Book appointment" onClose={onClose} className="bg-white rounded-xl shadow-xl w-full max-w-lg max-h-[90vh] overflow-y-auto">
         <div className="flex items-center justify-between px-6 py-4 border-b border-gray-200">
           <h2 className="text-base font-semibold text-gray-900">Book Appointment</h2>
-          <button onClick={onClose} className="text-gray-400 hover:text-gray-600 text-lg leading-none">×</button>
+          <button aria-label="Close" onClick={onClose} className="text-gray-400 hover:text-gray-600 text-lg leading-none">×</button>
         </div>
         <form
           onSubmit={handleSubmit(data => {
@@ -529,8 +518,8 @@ function BookModal({
         >
           {/* Patient search */}
           <div className="space-y-1 relative">
-            <label className="block text-sm font-medium text-gray-700">Patient</label>
-            <input
+            <label htmlFor="appointments-patient" className="block text-sm font-medium text-gray-700">Patient</label>
+            <input id="appointments-patient"
               value={patientSearch}
               onChange={e => { setPatientSearch(e.target.value); searchPatients(e.target.value) }}
               className={inputCls}
@@ -545,10 +534,14 @@ function BookModal({
                     onClick={() => selectPatient(p)}
                     className="px-4 py-2 hover:bg-gray-50 cursor-pointer text-sm"
                   >
-                    <span className="font-medium">{p.first_name} {p.last_name}</span>
+                    <span className="font-medium">{fullName(p)}</span>
                     <span className="text-gray-400 ml-2">{p.uhid} · {p.phone}</span>
                   </li>
                 ))}
+                <li className="px-4 py-2 text-xs text-gray-600">
+                  Not in the list?{' '}
+                  <button type="button" onClick={() => setShowRegisterModal(true)} className="text-primary font-medium underline">Register a new patient</button>
+                </li>
               </ul>
             )}
             {noResults && !selectedPatient && (
@@ -571,8 +564,8 @@ function BookModal({
           {/* Department filter */}
           {departments.length > 0 && (
             <div className="space-y-1">
-              <label className="block text-sm font-medium text-gray-700">Filter by Department</label>
-              <select
+              <label htmlFor="appointments-filter-by-department" className="block text-sm font-medium text-gray-700">Filter by Department</label>
+              <select id="appointments-filter-by-department"
                 value={filterDeptId}
                 onChange={e => { setFilterDeptId(e.target.value); setValue('doctor_id', ''); setValue('slot_time', '') }}
                 className={inputCls}
@@ -587,8 +580,8 @@ function BookModal({
 
           {/* Doctor */}
           <div className="space-y-1">
-            <label className="block text-sm font-medium text-gray-700">Doctor</label>
-            <select
+            <label htmlFor="appointments-doctor" className="block text-sm font-medium text-gray-700">Doctor</label>
+            <select id="appointments-doctor"
               {...register('doctor_id')}
               onChange={e => { register('doctor_id').onChange(e); setValue('slot_time', '') }}
               className={inputCls}
@@ -608,8 +601,8 @@ function BookModal({
 
           {/* Type */}
           <div className="space-y-1">
-            <label className="block text-sm font-medium text-gray-700">Type</label>
-            <select {...register('type')} className={inputCls}>
+            <label htmlFor="appointments-type" className="block text-sm font-medium text-gray-700">Type</label>
+            <select id="appointments-type" {...register('type')} className={inputCls}>
               <option value="phone">Phone Call</option>
               <option value="online">Online (Website)</option>
               <option value="walkin">Walk-in</option>
@@ -618,13 +611,13 @@ function BookModal({
 
           {/* Date & Time Picker */}
           <div className="space-y-2">
-            <label className="block text-sm font-medium text-gray-700">Appointment Date &amp; Time</label>
+            <label htmlFor="appointments-appointment-date-amp-time" className="block text-sm font-medium text-gray-700">Appointment Date &amp; Time</label>
 
             {/* ── Date row ── */}
             <div className="flex items-center gap-2">
               {/* Left arrow — only shown when selected date is NOT today */}
               {!isSelectedToday && (
-                <button
+                <button aria-label="Previous day"
                   type="button"
                   onClick={() => setCalSelectedDate(d => subDays(d, 1))}
                   className="p-2 rounded-lg border border-gray-200 hover:bg-gray-100 text-gray-500 flex-shrink-0"
@@ -641,7 +634,7 @@ function BookModal({
                   <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2}
                     d="M8 7V3m8 4V3m-9 8h10M5 21h14a2 2 0 002-2V7a2 2 0 00-2-2H5a2 2 0 00-2 2v12a2 2 0 002 2z" />
                 </svg>
-                <input
+                <input id="appointments-appointment-date-amp-time"
                   type="date"
                   value={selStr}
                   min={todayStr}
@@ -653,7 +646,7 @@ function BookModal({
               </div>
 
               {/* Right arrow — always shown */}
-              <button
+              <button aria-label="Next day"
                 type="button"
                 onClick={() => setCalSelectedDate(d => addDays(d, 1))}
                 className="p-2 rounded-lg border border-gray-200 hover:bg-gray-100 text-gray-500 flex-shrink-0"
@@ -668,8 +661,8 @@ function BookModal({
             <div className="flex items-end gap-2">
               {/* Hour */}
               <div className="flex-1 space-y-1">
-                <label className="block text-[10px] font-medium text-gray-500 uppercase tracking-wide">Hour</label>
-                <select
+                <label htmlFor="appointments-hour" className="block text-[10px] font-medium text-gray-500 uppercase tracking-wide">Hour</label>
+                <select id="appointments-hour"
                   value={pickHour}
                   onChange={e => setPickHour(e.target.value)}
                   className={inputCls}
@@ -686,8 +679,8 @@ function BookModal({
 
               {/* Minute */}
               <div className="flex-1 space-y-1">
-                <label className="block text-[10px] font-medium text-gray-500 uppercase tracking-wide">Min</label>
-                <select
+                <label htmlFor="appointments-min" className="block text-[10px] font-medium text-gray-500 uppercase tracking-wide">Min</label>
+                <select id="appointments-min"
                   value={pickMin}
                   onChange={e => setPickMin(e.target.value)}
                   className={inputCls}
@@ -703,7 +696,7 @@ function BookModal({
 
               {/* AM / PM toggle */}
               <div className="space-y-1">
-                <label className="block text-[10px] font-medium text-gray-500 uppercase tracking-wide">Period</label>
+                <p className="block text-[10px] font-medium text-gray-500 uppercase tracking-wide">Period</p>
                 <div className="flex rounded-lg border border-gray-200 overflow-hidden">
                   {(['AM', 'PM'] as const).map(p => {
                     const dis = isAmPmDisabled(p)
@@ -739,7 +732,7 @@ function BookModal({
           </div>
 
           <div className="space-y-2">
-            <label className="block text-sm font-medium text-gray-700">Generated consultation slots</label>
+            <p className="block text-sm font-medium text-gray-700">Generated consultation slots</p>
             {!watchedDoctorId ? (
               <p className="text-xs text-gray-500">Select a doctor to load availability.</p>
             ) : availableSlots.length === 0 ? (
@@ -757,8 +750,8 @@ function BookModal({
 
           {/* Notes */}
           <div className="space-y-1">
-            <label className="block text-sm font-medium text-gray-700">Notes (optional)</label>
-            <textarea {...register('notes')} rows={2} className={inputCls} placeholder="Reason for visit…" />
+            <label htmlFor="appointments-notes-optional-2" className="block text-sm font-medium text-gray-700">Notes (optional)</label>
+            <textarea id="appointments-notes-optional-2" {...register('notes')} rows={2} className={inputCls} placeholder="Reason for visit…" />
           </div>
 
           {bookMut.isError && (
@@ -780,18 +773,18 @@ function BookModal({
             </button>
           </div>
         </form>
-      </div>
+      </Dialog>
       {showRegisterModal && (
         <RegisterPatientModal
           onClose={() => setShowRegisterModal(false)}
-          prefillPhone={/^\d/.test(patientSearch) ? patientSearch.replace(/\D/g, '').slice(0, 15) : undefined}
+          {...prefillFrom(patientSearch)}
           onSuccess={patient => {
             selectPatient(patient)
             setShowRegisterModal(false)
           }}
         />
       )}
-    </div>
+    </>
   )
 }
 
@@ -892,7 +885,7 @@ export default function AppointmentsPage() {
     onSuccess: () => qc.invalidateQueries({ queryKey: ['appointments'] }),
   })
   const [actionError, setActionError] = useState('')
-  const role = useAuthStore(state => state.user?.role)
+  const isAdmin = useHasRole('hospital_admin')
   const noShowMut = useMutation({
     mutationFn: appointmentService.noShow,
     onSuccess: () => { setActionError(''); qc.invalidateQueries({ queryKey: ['appointments'] }) },
@@ -900,13 +893,9 @@ export default function AppointmentsPage() {
   })
   const undoNoShowMut = useMutation({
     mutationFn: ({ id, reason }: { id: string; reason: string }) => appointmentService.revertNoShow(id, reason),
-    onSuccess: () => { setActionError(''); qc.invalidateQueries({ queryKey: ['appointments'] }) },
-    onError: (e: any) => setActionError(typeof e?.response?.data?.detail === 'string' ? e.response.data.detail : 'Could not undo the no-show'),
+    onSuccess: () => { setUndoing(null); setActionError(''); qc.invalidateQueries({ queryKey: ['appointments'] }) },
   })
-  const undoNoShow = (id: string) => {
-    const reason = window.prompt('Reason for undoing the no-show (required):')?.trim()
-    if (reason) undoNoShowMut.mutate({ id, reason })
-  }
+  const [undoing, setUndoing] = useState<Appointment | null>(null)
 
   const prevDay = () => setSelectedDate(format(subDays(new Date(selectedDate), 1), 'yyyy-MM-dd'))
   const nextDay = () => setSelectedDate(format(addDays(new Date(selectedDate), 1), 'yyyy-MM-dd'))
@@ -919,13 +908,10 @@ export default function AppointmentsPage() {
   }
 
   return (
-    <div className="p-6 max-w-7xl mx-auto">
+    <div className="p-4 sm:p-6 max-w-7xl mx-auto">
       {/* Header */}
-      <div className="flex items-start justify-between mb-6">
-        <div>
-          <h1 className="text-xl font-semibold text-gray-900">Appointments</h1>
-          <p className="text-sm text-gray-500 mt-0.5">Schedule, manage and check-in patients</p>
-        </div>
+      <div className="flex flex-wrap items-start justify-between gap-3 mb-6">
+        <PageHeader title="Appointments" note="Schedule, manage and check-in patients" />
         {!viewOnly && <button
           onClick={() => setShowBook(true)}
           className="px-4 py-2 bg-primary text-white rounded-lg text-sm font-medium hover:bg-primary/90"
@@ -936,14 +922,14 @@ export default function AppointmentsPage() {
       <div className="mb-4"><ViewOnlyBanner /></div>
 
       {/* Date navigator */}
-      <div className="flex items-center gap-4 mb-5">
-        <button onClick={prevDay} className="p-1.5 rounded hover:bg-gray-100 text-gray-500">
+      <div className="flex flex-wrap items-center gap-2 sm:gap-4 mb-5">
+        <button aria-label="Previous day" onClick={prevDay} className="p-1.5 rounded hover:bg-gray-100 text-gray-500">
           <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
             <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M15 19l-7-7 7-7" />
           </svg>
         </button>
-        <div className="flex items-center gap-3">
-          <input
+        <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
+          <input aria-label="Date"
             type="date"
             value={selectedDate}
             onChange={e => setSelectedDate(e.target.value)}
@@ -953,7 +939,7 @@ export default function AppointmentsPage() {
             {format(new Date(selectedDate), 'EEEE, dd MMMM yyyy')}
           </span>
         </div>
-        <button onClick={nextDay} className="p-1.5 rounded hover:bg-gray-100 text-gray-500">
+        <button aria-label="Next day" onClick={nextDay} className="p-1.5 rounded hover:bg-gray-100 text-gray-500">
           <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
             <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M9 5l7 7-7 7" />
           </svg>
@@ -967,10 +953,10 @@ export default function AppointmentsPage() {
       </div>
 
       {/* Stats chips */}
-      <div className="flex gap-3 mb-5">
+      <div className="flex flex-wrap gap-2 sm:gap-3 mb-5">
         {[
           { label: 'Total', value: counts.total, color: 'bg-gray-100 text-gray-700' },
-          { label: 'Checked In', value: counts.checkedIn, color: 'bg-yellow-100 text-yellow-700' },
+          { label: 'Arrived', value: counts.checkedIn, color: 'bg-yellow-100 text-yellow-700' },
           { label: 'Completed', value: counts.completed, color: 'bg-green-100 text-green-700' },
           { label: 'Cancelled', value: counts.cancelled, color: 'bg-red-100 text-red-600' },
         ].map(s => (
@@ -980,15 +966,15 @@ export default function AppointmentsPage() {
         ))}
       </div>
 
-      <div className="flex gap-6">
+      <div className="flex flex-col lg:flex-row gap-6">
         {/* Appointment list */}
-        <div className="flex-1">
+        <div className="flex-1 min-w-0">
           {/* Doctor filter */}
           <div className="mb-3">
-            <select
+            <select aria-label="Doctor"
               value={filterDoctorId}
               onChange={e => setFilterDoctorId(e.target.value)}
-              className="px-3 py-2 border border-gray-200 rounded-lg text-sm text-gray-700 focus:outline-none focus:ring-2 focus:ring-primary/30 w-64"
+              className="px-3 py-2 border border-gray-200 rounded-lg text-sm text-gray-700 focus:outline-none focus:ring-2 focus:ring-primary/30 w-full sm:w-64"
             >
               <option value="">All Doctors</option>
               {doctors.map(d => (
@@ -1019,7 +1005,7 @@ export default function AppointmentsPage() {
               {appointments.map(appt => (
                 <div
                   key={appt.id}
-                  className="bg-white border border-gray-200 rounded-xl px-5 py-4 flex items-center gap-4 hover:border-gray-300 transition-colors"
+                  className="bg-white border border-gray-200 rounded-xl px-4 sm:px-5 py-4 flex flex-wrap xl:flex-nowrap items-center gap-x-4 gap-y-3 hover:border-gray-300 transition-colors"
                 >
                   {/* Time */}
                   <div className="w-14 text-center flex-shrink-0">
@@ -1033,12 +1019,10 @@ export default function AppointmentsPage() {
 
                   {/* Patient / Doctor */}
                   <div className="flex-1 min-w-0">
-                    <p className="text-sm font-medium text-gray-900 truncate">
+                    <p className="text-sm font-medium text-gray-900 break-words">
                       {appt.patient_name ?? '—'}
                     </p>
-                    {appt.patient_uhid && (
-                      <p className="text-[10px] font-mono text-blue-500">{appt.patient_uhid}</p>
-                    )}
+                    <PatientIdentityLine patient={{ ...appt, uhid: appt.patient_uhid }} />
                     <p className="text-xs text-gray-500 truncate mt-0.5">
                       Dr. {appt.doctor_name ?? '—'}
                       {appt.notes && <span className="text-gray-400 ml-2">· {appt.notes}</span>}
@@ -1046,10 +1030,10 @@ export default function AppointmentsPage() {
                   </div>
 
                   {/* Status */}
-                  <StatusBadge status={appt.status} />
+                  <StatusBadge kind="appointment" status={appt.status} />
 
                   {/* Actions */}
-                  <div className="flex items-center gap-2 flex-shrink-0">
+                  <div className="flex flex-wrap items-center gap-2 w-full xl:w-auto xl:flex-shrink-0">
                     {!viewOnly && (appt.status === 'scheduled' || appt.status === 'confirmed') && (
                       <>
                         <button
@@ -1082,9 +1066,9 @@ export default function AppointmentsPage() {
                         )}
                       </>
                     )}
-                    {canUndoNoShow(appt, role) && (
+                    {canUndoNoShow(appt, isAdmin) && (
                       <button
-                        onClick={() => undoNoShow(appt.id)}
+                        onClick={() => { undoNoShowMut.reset(); setUndoing(appt) }}
                         disabled={undoNoShowMut.isPending}
                         className="px-3 py-1.5 bg-amber-50 text-amber-700 rounded-lg text-xs font-medium hover:bg-amber-100 disabled:opacity-50"
                       >
@@ -1102,7 +1086,7 @@ export default function AppointmentsPage() {
         </div>
 
         {/* Slot grid sidebar */}
-        <div className="w-64 flex-shrink-0">
+        <div className="w-full lg:w-64 flex-shrink-0">
           <div className="bg-white border border-gray-200 rounded-xl p-4 sticky top-6">
             <SlotGrid
               doctorId={filterDoctorId}
@@ -1135,6 +1119,12 @@ export default function AppointmentsPage() {
           doctor={doctors.find(d => d.id === checkInAppt.doctor_id)}
           onClose={() => setCheckInAppt(null)}
         />
+      )}
+
+      {undoing && (
+        <ConfirmDialog title={`Undo the no-show of ${undoing.patient_name || 'this patient'}?`} askReason="Reason (required)" confirmLabel="Undo no-show"
+          pending={undoNoShowMut.isPending} error={undoNoShowMut.isError ? serverMessage(undoNoShowMut.error, 'Could not undo the no-show.') : undefined}
+          onConfirm={reason => undoNoShowMut.mutate({ id: undoing.id, reason })} onClose={() => setUndoing(null)} />
       )}
     </div>
   )

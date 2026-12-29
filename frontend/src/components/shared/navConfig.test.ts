@@ -111,7 +111,7 @@ describe('navConfig RBAC filtering', () => {
     )
     expect(leafLabels(tree)).not.toContain('Dispensing')
     expect(leafLabels(tree)).not.toContain('Pharmacy Setup')
-    expect(leafLabels(tree)).not.toContain('Pharmacy Dashboard')
+    expect(leafLabels(tree)).toContain('Pharmacy Dashboard')   // HMS-R038: their home; the API always allowed it
   })
 
   it('auditor sees only explicitly permitted Pharmacy functionality', () => {
@@ -135,7 +135,7 @@ describe('navConfig RBAC filtering', () => {
   it('hides groups and subsections with no visible children', () => {
     // Billing officer has no clinical/lab/administration access at all.
     const tree = filterNavTree(NAV_TREE, ctx({ role: 'billing_officer' }))
-    expect(domainLabels(tree)).toEqual(['Front Office', 'Inventory & Purchase', 'Billing & Finance', 'Reports'])
+    expect(domainLabels(tree)).toEqual(['Front Office', 'Billing & Finance', 'Reports'])
   })
 
   it('hides Pharmacy Dashboard without the required P34 permission', () => {

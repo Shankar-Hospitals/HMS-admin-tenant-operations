@@ -17,6 +17,8 @@ import { errorMessage } from './errorMessage'
 import type { PharmacyQueueItem } from '@/types/common'
 import ClinicalAlertBanner from '@/components/shared/ClinicalAlertBanner'
 import ListState from '@/components/shared/ListState'
+import { PatientIdentityLine } from '@/components/shared/PatientHeader'
+import PageHeader from '@/components/shared/PageHeader'
 
 function isToday(timestamp: string): boolean {
   const d = new Date(timestamp)
@@ -63,12 +65,7 @@ export default function PharmacyPage() {
 
   return (
     <div className="p-6 space-y-6">
-      <div>
-        <h1 className="text-2xl font-semibold text-gray-900">Pharmacy Queue</h1>
-        <p className="text-sm text-gray-500 mt-0.5">
-          {active.length} active · {dispensed.length} dispensed today
-        </p>
-      </div>
+      <PageHeader title="Pharmacy Queue" note={<>{active.length} active · {dispensed.length} dispensed today</>} />
 
       {/* Active orders */}
       <ListState list={worklist} isEmpty={active.length === 0} empty={
@@ -139,6 +136,7 @@ function PharmacyCard({
             <p className="font-semibold text-gray-900">{item.patient_name || 'Patient'}</p>
             {partGiven && <span className="rounded-full bg-amber-100 px-2 py-0.5 text-xs font-medium text-amber-900">Part dispensed</span>}
           </div>
+          <PatientIdentityLine patient={item} className="mb-1" />
           <ClinicalAlertBanner patientId={item.patient_id} />
           <p className="text-xs text-gray-400">{new Date(item.updated_at).toLocaleTimeString()}</p>
           {item.hold_expires_at && new Date(item.hold_expires_at) > new Date() && <p className="mt-1 text-xs text-amber-800">Stock held until {new Date(item.hold_expires_at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}</p>}

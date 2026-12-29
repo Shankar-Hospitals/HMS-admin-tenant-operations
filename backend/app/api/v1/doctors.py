@@ -25,7 +25,7 @@ from app.models.tenant.doctor import Doctor
 from app.models.tenant.doctor_schedule import DoctorSchedule
 from app.schemas.doctor_reset import DoctorPasswordResetRequest, DoctorPasswordResetResponse
 from app.services.audit_service import record_audit
-from app.schemas.doctor import DoctorCreate, DoctorOnboard, DoctorRead, DoctorUpdate
+from app.schemas.doctor import ConsultationLayout, DoctorCreate, DoctorOnboard, DoctorRead, DoctorUpdate
 
 router = APIRouter()
 
@@ -244,6 +244,33 @@ async def reset_doctor_password(
     if payload.send_via != "none":
         delivery_status = await asyncio.to_thread(send_doctor_credentials, to_phone=user.phone or "", full_name=user.full_name, username=user.username, password=temporary_password, hospital_name=tenant.hospital_name, send_via=payload.send_via)
     return DoctorPasswordResetResponse(message="Doctor password reset successfully", doctor_id=doctor.id, user_id=user.id, username=user.username, phone=(f"******{user.phone[-4:]}" if user.phone else None), temporary_password=temporary_password, must_change_password=True, delivery_status=delivery_status)
+
+
+async def _own_doctor(session: AsyncSession, current_user: dict) -> Doctor:
+    doctor = (await session.execute(select(Doctor).where(Doctor.user_id == actor_id(current_user)))).scalars().first()
+    if doctor is None:
+        raise HTTPException(status_code=404, detail="This login is not linked to a doctor")
+    return doctor
+
+
+@router.get("/me/consultation-layout", response_model=ConsultationLayout)
+async def get_consultation_layout(
+    session: AsyncSession = Depends(get_session),
+    current_user: dict = Depends(require_role("doctor")),
+):
+    return ConsultationLayout(layout=(await _own_doctor(session, current_user)).consultation_layout)
+
+
+@router.put("/me/consultation-layout", response_model=ConsultationLayout)
+async def set_consultation_layout(
+    payload: ConsultationLayout,
+    session: AsyncSession = Depends(get_session),
+    current_user: dict = Depends(require_role("doctor")),
+):
+    """HMS-R035: a doctor changes only their own screen; it follows them to every computer."""
+    (await _own_doctor(session, current_user)).consultation_layout = payload.layout
+    await session.commit()
+    return payload
 
 
 @router.get("/{doctor_id}", response_model=DoctorRead)

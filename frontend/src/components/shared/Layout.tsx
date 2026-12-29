@@ -1,4 +1,5 @@
-import { useEffect, useRef, useState } from 'react'
+import { roleNames, rolesOf } from '@/lib/roles'
+import { Suspense, useEffect, useRef, useState } from 'react'
 import { Outlet, useLocation, useNavigate } from 'react-router-dom'
 import { Menu } from 'lucide-react'
 import { useAuthStore } from '@/features/auth/authStore'
@@ -6,6 +7,7 @@ import { useTenantBranding } from '@/hooks/useTenantBranding'
 import { mayLeave } from '@/lib/leaveGuard'
 import CriticalLabAlerts from '@/features/lab/CriticalLabAlerts'
 import { ConnectionBanner, WriteErrorNotice } from './FailureNotices'
+import { PageLoading } from './PageLoading'
 import Sidebar from './Sidebar'
 import hospitalLogo from '../../../logo/hospital-logo-design-vector-medical-cross_53876-136743.avif'
 
@@ -89,19 +91,23 @@ export default function AppLayout() {
             className="relative"
             onMouseEnter={openUserMenu}
             onMouseLeave={closeUserMenu}
+            onBlur={e => { if (!e.currentTarget.contains(e.relatedTarget)) setUserMenuOpen(false) }}
           >
-            {/* Avatar trigger */}
-            <div className="flex items-center gap-2 px-2 py-1.5 rounded-lg cursor-pointer hover:bg-gray-100 transition-colors select-none">
+            {/* Avatar trigger: opens on hover, and by click, touch or keyboard */}
+            <button type="button" aria-expanded={userMenuOpen}
+              onClick={openUserMenu} onKeyDown={e => { if (e.key === 'Escape') setUserMenuOpen(false) }}
+              className="flex items-center gap-2 px-2 py-1.5 rounded-lg cursor-pointer hover:bg-gray-100 transition-colors select-none">
               <div className="w-8 h-8 rounded-full bg-primary/10 flex items-center justify-center flex-shrink-0">
-                <span className="text-sm font-semibold text-primary">
+                <span aria-hidden="true" className="text-sm font-semibold text-primary-strong">
                   {user?.fullName?.charAt(0)?.toUpperCase() ?? 'U'}
                 </span>
               </div>
-              <div className="text-right hidden sm:block">
+              <div className="text-right sr-only sm:not-sr-only">
+                <span className="sr-only">Account: </span>
                 <p className="text-sm font-medium text-gray-900 leading-tight">{user?.fullName}</p>
-                <p className="text-xs text-gray-500 capitalize">{user?.role?.replace(/_/g, ' ')}</p>
+                <p className="text-xs text-gray-500 capitalize">{roleNames(rolesOf(user))}</p>
               </div>
-            </div>
+            </button>
 
             {/* Dropdown */}
             {userMenuOpen && (
@@ -140,7 +146,7 @@ export default function AppLayout() {
 
         {/* Page content */}
         <div className="flex-1 overflow-y-auto">
-          <Outlet />
+          <Suspense fallback={<PageLoading />}><Outlet /></Suspense>
         </div>
       </main>
     </div>

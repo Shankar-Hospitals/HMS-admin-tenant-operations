@@ -5,8 +5,10 @@ from typing import List, Literal, Optional
 
 from pydantic import BaseModel, Field
 
+from app.schemas.patient_identity import PatientIdentity
 
-class PharmacyQueueRead(BaseModel):
+
+class PharmacyQueueRead(PatientIdentity):
     id: uuid.UUID
     prescription_id: uuid.UUID
     patient_id: Optional[uuid.UUID] = None

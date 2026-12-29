@@ -4,6 +4,7 @@ import { Link } from 'react-router-dom'
 import { CheckCircle2, MinusCircle, XCircle } from 'lucide-react'
 import ListState from '@/components/shared/ListState'
 import { setupChecklistService, type SetupItem } from '@/services/setupChecklistService'
+import PageHeader from '@/components/shared/PageHeader'
 
 const useSetup = () => useQuery({ queryKey: ['setup-checklist'], queryFn: setupChecklistService.get, staleTime: 0 })
 
@@ -68,10 +69,7 @@ export default function SetupChecklistPage() {
   const missing = items.filter(i => i.state === 'missing').length
   return (
     <div className="mx-auto max-w-3xl space-y-4 p-6">
-      <div>
-        <h1 className="text-2xl font-bold text-gray-900">Setup checklist</h1>
-        <p className="text-sm text-gray-600">What this hospital needs before it sees its first patient.</p>
-      </div>
+      <PageHeader title="Setup checklist" note="What this hospital needs before it sees its first patient." />
       <ListState list={list} isEmpty={items.length === 0} empty={null} what="The checklist">
         <p role="status" className={`rounded-lg px-4 py-3 text-sm font-medium ${missing ? 'bg-red-50 text-red-800' : 'bg-green-50 text-green-800'}`}>
           {missing ? `${missing} of ${items.length} items are not ready.` : 'Everything is ready.'}

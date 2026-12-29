@@ -5,6 +5,7 @@ import {
   type CertificateKind, type ConsentForm, type MedicalCertificate,
 } from '@/services/certificateService'
 import SignaturePad from './SignaturePad'
+import StatusBadge from '@/components/shared/StatusBadge'
 
 const inputCls = 'rounded border border-gray-300 px-2 py-1 text-sm'
 
@@ -15,13 +16,6 @@ function detail(err: unknown, fallback: string) {
 
 function formatDate(value?: string | null) {
   return value ? new Date(`${value}T00:00:00`).toLocaleDateString('en-IN', { day: '2-digit', month: 'short', year: 'numeric' }) : ''
-}
-
-function StatusBadge({ status }: { status: string }) {
-  const cls = status === 'CANCELLED' ? 'bg-red-100 text-red-800'
-    : status === 'PENDING_SIGNATURE' ? 'bg-amber-100 text-amber-800' : 'bg-emerald-100 text-emerald-800'
-  const label = status === 'PENDING_SIGNATURE' ? 'Awaiting signature' : status.charAt(0) + status.slice(1).toLowerCase()
-  return <span className={`rounded-full px-2 py-0.5 text-xs font-semibold ${cls}`}>{label}</span>
 }
 
 function CancelWithReason({ label, onCancel, pending }: { label: string; onCancel: (reason: string) => void; pending: boolean }) {
@@ -204,7 +198,7 @@ export default function CertificatesPanel({ visitId, patientId, canIssue = false
             <li key={c.id} className={`flex flex-wrap items-center gap-2 ${c.status === 'CANCELLED' ? 'text-gray-500' : ''}`}>
               <span className="font-medium">{c.certificate_number}</span>
               <span className={c.status === 'CANCELLED' ? 'line-through' : ''}>{certificateSummary(c)}</span>
-              <StatusBadge status={c.status} />
+              <StatusBadge kind="certificate" status={c.status} />
               {c.status === 'CANCELLED' && c.cancel_reason && <span className="text-xs">({c.cancel_reason})</span>}
               <button type="button" className="text-xs underline"
                 onClick={() => file.mutate({ fetcher: () => certificateService.pdf(c.id), name: `${c.certificate_number}.pdf` })}>PDF</button>
@@ -222,7 +216,7 @@ export default function CertificatesPanel({ visitId, patientId, canIssue = false
               <div className="flex flex-wrap items-center gap-2">
                 <span className="font-medium">{f.consent_number}</span>
                 <span>Consent: {f.procedure_name}</span>
-                <StatusBadge status={f.status} />
+                <StatusBadge kind="certificate" status={f.status} />
                 {f.status === 'SIGNED' && f.signer_name && (
                   <span className="text-xs">by {f.signer_name}{f.signer_relation && f.signer_relation !== 'self' ? ` (${f.signer_relation})` : ''}</span>
                 )}

@@ -1,60 +1,67 @@
+import { Suspense } from 'react'
 import { createBrowserRouter, RouterProvider, Routes, Route, Navigate, useNavigate } from 'react-router-dom'
 import ProtectedRoute from '@/components/shared/ProtectedRoute'
+import Dialog from '@/components/shared/Dialog'
+import NotFoundPage from '@/components/shared/NotFoundPage'
 import RoleGuard from '@/components/shared/RoleGuard'
 import FeatureGuard from '@/components/shared/FeatureGuard'
-import AppLayout from '@/components/shared/Layout'
 import LoginPage from '@/features/auth/LoginPage'
-import PatientsPage from '@/features/patients/PatientsPage'
-import QueuePage from '@/features/queue/QueuePage'
-import TokenDisplayPage from '@/features/queue/TokenDisplayPage'
-import NurseVitalsPage from '@/features/nurse/NurseVitalsPage'
-import RosterPage from '@/features/nurse/RosterPage'
-import ConsultationPage from '@/features/doctor/ConsultationPage'
-import PrescriptionPage from '@/features/doctor/PrescriptionPage'
-import LabResultsPage from '@/features/doctor/LabResultsPage'
-import OpinionRequestsPage from '@/features/opinions/OpinionRequestsPage'
-import BillingPage from '@/features/billing/BillingPage'
-import BillingApprovalsPage from '@/features/billing/BillingApprovalsPage'
-import CashShiftPage from '@/features/billing/CashShiftPage'
-import MisReportsPage from '@/features/reports/MisReportsPage'
-import ClinicalReportsPage from '@/features/reports/ClinicalReportsPage'
-import PosScreen from '@/features/billing/PosScreen'
-import DoctorsAdminPage from '@/features/admin/DoctorsAdminPage'
-import DoctorSchedulesPage from '@/features/admin/DoctorSchedulesPage'
-import UsersAdminPage from '@/features/admin/UsersAdminPage'
-import BrandingPage from '@/features/admin/BrandingPage'
-import SetupChecklistPage from '@/features/admin/SetupChecklistPage'
-import NurseRosterAdminPage from '@/features/admin/NurseRosterAdminPage'
-import IntegrationsAdminPage from '@/features/admin/IntegrationsAdminPage'
-import NotificationTemplatesPage from '@/features/admin/NotificationTemplatesPage'
-import PatientMergePage from '@/features/admin/PatientMergePage'
-import DisruptionsPage from '@/features/appointments/DisruptionsPage'
-import AppointmentsPage from '@/features/appointments/AppointmentsPage'
-import FollowUpRecallPage from '@/features/appointments/FollowUpRecallPage'
-import RegisterVisitPage from '@/features/reception/RegisterVisitPage'
-import ChangePasswordPage from '@/features/auth/ChangePasswordPage'
-import PharmacyPage from '@/features/pharmacy/PharmacyPage'
-import RetailSalePage from '@/features/pharmacy/RetailSalePage'
-import PurchaseOrderPage from '@/features/pharmacy/PurchaseOrderPage'
-import GoodsReceiptPage from '@/features/pharmacy/GoodsReceiptPage'
-import PatientReturnsPage from '@/features/pharmacy/PatientReturnsPage'
-import SupplierReturnsPage from '@/features/pharmacy/SupplierReturnsPage'
-import QuarantinePage from '@/features/pharmacy/QuarantinePage'
-import P32OperationsPage from '@/features/pharmacy/P32OperationsPage'
-import InventoryCountPage from '@/features/pharmacy/InventoryCountPage'
-import PharmacyDashboardPage from '@/features/pharmacy/PharmacyDashboardPage'
-import LabPage from '@/features/lab/LabPage'
-import AdminDashboard from '@/features/admin/AdminDashboard'
-import TenantsPage from '@/features/super_admin/TenantsPage'
-import RequisitionsPage from '@/features/requisitions/RequisitionsPage'
-import PharmacyAdminPage from '@/features/admin/PharmacyAdminPage'
-import PatientPicturesPage from '@/features/patient-screen/PatientPicturesPage'
-import PatientRoutingPage from '@/features/routing/PatientRoutingPage'
+import HomePage from '@/features/dashboard/HomePage'
 
 import { useAuthStore } from '@/features/auth/authStore'
 import TenantBranding from '@/components/shared/TenantBranding'
+import { lazyPage } from '@/lib/lazyPage'
+import { PageLoading } from '@/components/shared/PageLoading'
 import PermissionGuard from '@/components/shared/PermissionGuard'
 import { P34_PERMISSIONS } from '@/services/pharmacyDashboardService'
+
+// Fetched when first opened (HMS-R041). The menu and the frame are not needed to sign in.
+const AppLayout = lazyPage(() => import('@/components/shared/Layout'))
+const PatientsPage = lazyPage(() => import('@/features/patients/PatientsPage'))
+const QueuePage = lazyPage(() => import('@/features/queue/QueuePage'))
+const TokenDisplayPage = lazyPage(() => import('@/features/queue/TokenDisplayPage'))
+const NurseVitalsPage = lazyPage(() => import('@/features/nurse/NurseVitalsPage'))
+const RosterPage = lazyPage(() => import('@/features/nurse/RosterPage'))
+const ConsultationPage = lazyPage(() => import('@/features/doctor/ConsultationPage'))
+const PrescriptionPage = lazyPage(() => import('@/features/doctor/PrescriptionPage'))
+const LabResultsPage = lazyPage(() => import('@/features/doctor/LabResultsPage'))
+const OpinionRequestsPage = lazyPage(() => import('@/features/opinions/OpinionRequestsPage'))
+const BillingPage = lazyPage(() => import('@/features/billing/BillingPage'))
+const BillingApprovalsPage = lazyPage(() => import('@/features/billing/BillingApprovalsPage'))
+const CashShiftPage = lazyPage(() => import('@/features/billing/CashShiftPage'))
+const MisReportsPage = lazyPage(() => import('@/features/reports/MisReportsPage'))
+const ClinicalReportsPage = lazyPage(() => import('@/features/reports/ClinicalReportsPage'))
+const PosScreen = lazyPage(() => import('@/features/billing/PosScreen'))
+const DoctorsAdminPage = lazyPage(() => import('@/features/admin/DoctorsAdminPage'))
+const DoctorSchedulesPage = lazyPage(() => import('@/features/admin/DoctorSchedulesPage'))
+const UsersAdminPage = lazyPage(() => import('@/features/admin/UsersAdminPage'))
+const BrandingPage = lazyPage(() => import('@/features/admin/BrandingPage'))
+const SetupChecklistPage = lazyPage(() => import('@/features/admin/SetupChecklistPage'))
+const NurseRosterAdminPage = lazyPage(() => import('@/features/admin/NurseRosterAdminPage'))
+const IntegrationsAdminPage = lazyPage(() => import('@/features/admin/IntegrationsAdminPage'))
+const NotificationTemplatesPage = lazyPage(() => import('@/features/admin/NotificationTemplatesPage'))
+const PatientMergePage = lazyPage(() => import('@/features/admin/PatientMergePage'))
+const DisruptionsPage = lazyPage(() => import('@/features/appointments/DisruptionsPage'))
+const AppointmentsPage = lazyPage(() => import('@/features/appointments/AppointmentsPage'))
+const FollowUpRecallPage = lazyPage(() => import('@/features/appointments/FollowUpRecallPage'))
+const RegisterVisitPage = lazyPage(() => import('@/features/reception/RegisterVisitPage'))
+const ChangePasswordPage = lazyPage(() => import('@/features/auth/ChangePasswordPage'))
+const PharmacyPage = lazyPage(() => import('@/features/pharmacy/PharmacyPage'))
+const RetailSalePage = lazyPage(() => import('@/features/pharmacy/RetailSalePage'))
+const PurchaseOrderPage = lazyPage(() => import('@/features/pharmacy/PurchaseOrderPage'))
+const GoodsReceiptPage = lazyPage(() => import('@/features/pharmacy/GoodsReceiptPage'))
+const PatientReturnsPage = lazyPage(() => import('@/features/pharmacy/PatientReturnsPage'))
+const SupplierReturnsPage = lazyPage(() => import('@/features/pharmacy/SupplierReturnsPage'))
+const QuarantinePage = lazyPage(() => import('@/features/pharmacy/QuarantinePage'))
+const P32OperationsPage = lazyPage(() => import('@/features/pharmacy/P32OperationsPage'))
+const InventoryCountPage = lazyPage(() => import('@/features/pharmacy/InventoryCountPage'))
+const PharmacyDashboardPage = lazyPage(() => import('@/features/pharmacy/PharmacyDashboardPage'))
+const LabPage = lazyPage(() => import('@/features/lab/LabPage'))
+const TenantsPage = lazyPage(() => import('@/features/super_admin/TenantsPage'))
+const RequisitionsPage = lazyPage(() => import('@/features/requisitions/RequisitionsPage'))
+const PharmacyAdminPage = lazyPage(() => import('@/features/admin/PharmacyAdminPage'))
+const PatientPicturesPage = lazyPage(() => import('@/features/patient-screen/PatientPicturesPage'))
+const PatientRoutingPage = lazyPage(() => import('@/features/routing/PatientRoutingPage'))
 
 const ADMIN = ['hospital_admin']
 const DOCTOR = ['doctor', ...ADMIN]
@@ -70,20 +77,8 @@ const ALL_STAFF = ['hospital_admin', 'receptionist', 'nurse', 'doctor', 'lab_tec
 // Operations manager: monitors operations (view only on most screens) and runs schedules, disruptions,
 // nurse roster and indent approval. No clinical screens, no billing.
 const OPS = ['operations_manager']
-
-function Dashboard() {
-  const role = useAuthStore((s) => s.user?.role ?? '')
-  if (role === 'doctor') return <Navigate to="/doctor/consultation" replace />
-  if (role === 'nurse') return <Navigate to="/nurse/vitals" replace />
-  if (role === 'pharmacist') return <Navigate to="/pharmacy" replace />
-  if (role === 'lab_technician') return <Navigate to="/lab" replace />
-  if (role === 'receptionist') return <Navigate to="/patients" replace />
-  if (role === 'hospital_admin' || role === 'operations_manager') return <AdminDashboard />
-  if (role === 'billing_officer') return <Navigate to="/billing" replace />
-  if (role === 'store_manager') return <Navigate to="/indent" replace />
-  if (role === 'super_admin') return <Navigate to="/super/hospitals" replace />
-  return <div className="p-6"><h1 className="text-2xl font-semibold">Command Center</h1></div>
-}
+// The API refuses indents to billing officers (HMS-R040).
+const INDENT = [...ALL_STAFF.filter(role => role !== 'billing_officer'), ...OPS]
 
 function SessionExpiredModal() {
   const { sessionExpired, logout } = useAuthStore()
@@ -94,8 +89,7 @@ function SessionExpiredModal() {
     navigate('/login', { replace: true })
   }
   return (
-    <div className="fixed inset-0 z-[9999] flex items-center justify-center bg-black/50 backdrop-blur-sm">
-      <div className="bg-white rounded-2xl shadow-2xl max-w-sm w-full mx-4 p-8 text-center space-y-5">
+    <Dialog alert label="Session expired" overlayClass="z-[9999] bg-black/50" className="bg-white rounded-2xl shadow-2xl max-w-sm w-full p-8 text-center space-y-5">
         <div className="flex justify-center">
           <div className="w-16 h-16 bg-amber-100 rounded-full flex items-center justify-center">
             <svg className="w-8 h-8 text-amber-500" fill="none" stroke="currentColor" viewBox="0 0 24 24">
@@ -115,8 +109,7 @@ function SessionExpiredModal() {
         >
           Log In Again
         </button>
-      </div>
-    </div>
+    </Dialog>
   )
 }
 
@@ -125,6 +118,7 @@ function AppRoutes() {
     <>
       <TenantBranding />
       <SessionExpiredModal />
+      <Suspense fallback={<PageLoading />}>
       <Routes>
         {/* Public routes */}
         <Route path="/login" element={<LoginPage />} />
@@ -135,7 +129,7 @@ function AppRoutes() {
         <Route element={<ProtectedRoute />}>
           <Route element={<AppLayout />}>
             <Route path="/" element={<Navigate to="/dashboard" replace />} />
-            <Route path="/dashboard" element={<Dashboard />} />
+            <Route path="/dashboard" element={<HomePage />} />
             <Route path="/patients" element={<RoleGuard allowed={[...CLINICAL, ...OPS]}><PatientsPage /></RoleGuard>} />
             <Route path="/register-visit" element={<RoleGuard allowed={RECEPTION}><RegisterVisitPage /></RoleGuard>} />
             <Route path="/appointments" element={<FeatureGuard feature="appointments"><RoleGuard allowed={[...RECEPTION, 'nurse', 'doctor', ...OPS]}><AppointmentsPage /></RoleGuard></FeatureGuard>} />
@@ -166,9 +160,8 @@ function AppRoutes() {
             <Route path="/reports/clinical" element={<RoleGuard allowed={['doctor', ...ADMIN]}><ClinicalReportsPage /></RoleGuard>} />
             <Route path="/reports/mis" element={<RoleGuard allowed={['billing_officer', 'operations_manager', ...ADMIN]}><MisReportsPage /></RoleGuard>} />
             <Route path="/cash-shift" element={<RoleGuard allowed={['receptionist', 'billing_officer', 'nurse', 'pharmacist', 'operations_manager', ...ADMIN]}><CashShiftPage /></RoleGuard>} />
-            <Route path="/cash-shift" element={<RoleGuard allowed={['receptionist', 'billing_officer', 'nurse', 'pharmacist', ...ADMIN]}><CashShiftPage /></RoleGuard>} />
             <Route path="/billing/approvals" element={<FeatureGuard feature="billing"><RoleGuard allowed={BILLING}><BillingApprovalsPage /></RoleGuard></FeatureGuard>} />
-            <Route path="/indent" element={<RoleGuard allowed={[...ALL_STAFF, ...OPS]}><RequisitionsPage /></RoleGuard>} />
+            <Route path="/indent" element={<RoleGuard allowed={INDENT}><RequisitionsPage /></RoleGuard>} />
             <Route path="/admin/doctors" element={<RoleGuard allowed={ADMIN}><DoctorsAdminPage /></RoleGuard>} />
             <Route path="/admin/doctors/schedules" element={<RoleGuard allowed={[...ADMIN, ...OPS]}><DoctorSchedulesPage /></RoleGuard>} />
             <Route path="/admin/users" element={<RoleGuard allowed={['hospital_admin']}><UsersAdminPage /></RoleGuard>} />
@@ -181,11 +174,11 @@ function AppRoutes() {
             <Route path="/admin/pharmacy" element={<RoleGuard allowed={ADMIN}><PharmacyAdminPage /></RoleGuard>} />
             <Route path="/super/hospitals" element={<RoleGuard allowed={['super_admin']}><TenantsPage /></RoleGuard>} />
             <Route path="/change-password" element={<ChangePasswordPage />} />
+            <Route path="*" element={<NotFoundPage />} />
           </Route>
         </Route>
-
-        <Route path="*" element={<Navigate to="/" replace />} />
       </Routes>
+      </Suspense>
     </>
   )
 }

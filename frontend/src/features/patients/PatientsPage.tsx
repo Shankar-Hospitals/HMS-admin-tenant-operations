@@ -1,18 +1,23 @@
+import { useHasRole } from '@/lib/roles'
 import { useState } from 'react'
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
 import { patientService } from '@/services/patientService'
 import type { Patient } from '@/types/common'
+import { fullName } from '@/lib/patientLabel'
 import { RegisterPatientModal } from '@/components/shared/RegisterPatientModal'
 import { useViewOnly } from '@/hooks/useViewOnly'
 import { ViewOnlyBanner } from '@/components/shared/ViewOnlyBanner'
 import PatientConsentPanel from '@/features/privacy/PatientConsentPanel'
 import CertificatesPanel from '@/features/certificates/CertificatesPanel'
-import { useAuthStore } from '@/features/auth/authStore'
 import ListState, { StaleNote } from '@/components/shared/ListState'
+import ListTable from '@/components/shared/ListTable'
+import Dialog from '@/components/shared/Dialog'
+import PageHeader from '@/components/shared/PageHeader'
 
 export default function PatientsPage() {
   const viewOnly = useViewOnly()
-  const role = useAuthStore(state => state.user?.role)
+  const signs = useHasRole('doctor', 'nurse', 'receptionist')
+  const cancels = useHasRole('doctor', 'hospital_admin')
   const qc = useQueryClient()
   const [search, setSearch] = useState('')
   const [showInactive, setShowInactive] = useState(false)
@@ -40,10 +45,7 @@ export default function PatientsPage() {
   return (
     <div className="p-6 space-y-6">
       <div className="flex items-center justify-between">
-        <div>
-          <h1 className="text-2xl font-semibold text-gray-900">Patient Registration</h1>
-          <p className="text-sm text-gray-500 mt-0.5">Register new patients or search by UHID, name, or phone</p>
-        </div>
+        <PageHeader title="Patient Registration" note="Register new patients or search by UHID, name, or phone" />
         {!viewOnly && <button
           onClick={() => { setShowForm(true); setSelected(null) }}
           className="flex items-center gap-2 bg-primary text-white px-4 py-2 rounded-lg text-sm font-medium hover:bg-primary/90 transition-colors"
@@ -61,7 +63,7 @@ export default function PatientsPage() {
         <svg className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-gray-400" fill="none" stroke="currentColor" viewBox="0 0 24 24">
           <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M21 21l-6-6m2-5a7 7 0 11-14 0 7 7 0 0114 0z" />
         </svg>
-        <input
+        <input aria-label="Search patients"
           value={search}
           onChange={e => setSearch(e.target.value)}
           placeholder="Search by UHID, name or phone…"
@@ -81,7 +83,7 @@ export default function PatientsPage() {
 
       {/* Patient list */}
       <div className="bg-white rounded-xl border border-gray-200 overflow-hidden">
-        <table className="w-full text-sm">
+        <ListTable actions className="w-full text-sm">
           <thead className="bg-gray-50 border-b border-gray-200">
             <tr>
               {['UHID', 'Name', 'Phone', 'Gender', 'Blood Group', 'Status', 'Actions'].map(h => (
@@ -97,9 +99,9 @@ export default function PatientsPage() {
                 </td>
               </tr>
             ) : patients.map(p => (
-              <tr key={p.id} className={`hover:bg-gray-50 transition-colors ${!p.is_active ? 'opacity-60' : ''}`}>
+              <tr key={p.id} className={`hover:bg-gray-50 transition-colors ${!p.is_active ? 'bg-gray-50' : ''}`}>
                 <td className="px-4 py-3 font-mono text-xs text-blue-600">{p.uhid}</td>
-                <td className="px-4 py-3 font-medium text-gray-900">{p.first_name} {p.last_name}</td>
+                <td className="px-4 py-3 font-medium text-gray-900">{fullName(p)}</td>
                 <td className="px-4 py-3 text-gray-600">{p.phone}</td>
                 <td className="px-4 py-3 capitalize text-gray-600">{p.gender}</td>
                 <td className="px-4 py-3 text-gray-600">{p.blood_group || '—'}</td>
@@ -119,19 +121,18 @@ export default function PatientsPage() {
               </tr>
             ))}
           </tbody>
-        </table>
+        </ListTable>
       </div>
 
       {/* Patient detail panel */}
       {selected && (
-        <div className="fixed inset-0 bg-black/40 z-40 flex items-center justify-end" onClick={() => setSelected(null)}>
-          <div className="bg-white w-full max-w-md h-full shadow-xl overflow-y-auto" onClick={e => e.stopPropagation()}>
+        <Dialog label="Patient details" onClose={() => setSelected(null)} closeOnBackdrop overlayClass="z-40 bg-black/40 !justify-end !p-0" className="bg-white w-full max-w-md h-full shadow-xl overflow-y-auto">
             <div className="p-6 border-b border-gray-100 flex items-center justify-between">
               <div>
-                <h2 className="font-semibold text-gray-900">{selected.first_name} {selected.last_name}</h2>
+                <h2 className="font-semibold text-gray-900">{fullName(selected)}</h2>
                 <span className="font-mono text-xs text-blue-600">{selected.uhid}</span>
               </div>
-              <button onClick={() => setSelected(null)} className="text-gray-400 hover:text-gray-700">
+              <button aria-label="Close" onClick={() => setSelected(null)} className="text-gray-400 hover:text-gray-700">
                 <svg className="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                   <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M6 18L18 6M6 6l12 12" />
                 </svg>
@@ -142,7 +143,7 @@ export default function PatientsPage() {
                 ['Phone', selected.phone],
                 ['Email', selected.email || '—'],
                 ['Gender', selected.gender],
-                ['Date of Birth', selected.dob || '—'],
+                ['Date of Birth', selected.dob ? `${selected.dob}${selected.dob_estimated ? ' (estimated from the age)' : ''}` : '—'],
                 ['Age', selected.age ? `${selected.age} yrs` : '—'],
                 ['Blood Group', selected.blood_group || '—'],
                 ['Prescription language', selected.preferred_language ? `English + ${selected.preferred_language.toUpperCase()}` : 'English'],
@@ -179,18 +180,17 @@ export default function PatientsPage() {
               <h3 className="text-xs font-semibold text-gray-500 uppercase tracking-wide mb-2">Privacy consent</h3>
               <PatientConsentPanel patientId={selected.id} canEdit={!viewOnly} />
               <CertificatesPanel patientId={selected.id}
-                canSign={!viewOnly && ['doctor', 'nurse', 'receptionist'].includes(role ?? '')}
-                canCancel={!viewOnly && ['doctor', 'hospital_admin'].includes(role ?? '')} />
+                canSign={!viewOnly && signs}
+                canCancel={!viewOnly && cancels} />
             </div>
-          </div>
-        </div>
+        </Dialog>
       )}
 
       {/* Registration form modal */}
       {showForm && (
         <RegisterPatientModal
           onClose={() => setShowForm(false)}
-          onSuccess={() => setShowForm(false)}
+          onSuccess={patient => { setShowForm(false); setSelected(patient) }}
         />
       )}
     </div>

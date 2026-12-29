@@ -6,6 +6,7 @@ from pydantic import BaseModel, Field
 from sqlalchemy import or_, select, text
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.core import roles as user_roles
 from app.core.config import settings
 from app.db.engine import get_session
 from app.core import login_lockout
@@ -34,6 +35,12 @@ def _refresh_token_claims(extra_claims: dict) -> dict:
     """
     keys = ("role", "tenant_id", "tenant_schema", "session_version", "tenant_session_version")
     return {k: extra_claims[k] for k in keys if k in extra_claims}
+
+
+def _further_roles(user: User) -> dict:
+    """HMS-R069: the claim for further roles; someone with one role gets the same token as before."""
+    extras = user_roles.valid_extras(user.role, getattr(user, "extra_roles", None))
+    return {"extra_roles": extras} if extras else {}
 
 
 async def _load_enabled_features(tenant_id, session: AsyncSession) -> list[str]:
@@ -156,6 +163,7 @@ async def login(payload: LoginRequest, session: AsyncSession = Depends(get_sessi
         facility_id = await _load_login_facility(tenant, session)
         extra_claims = {
             "role": user.role,
+            **_further_roles(user),
             "tenant_id": str(user.tenant_id),
             "tenant_schema": tenant.schema_name,
             "hospital_name": tenant.hospital_name,
@@ -255,6 +263,7 @@ async def refresh(payload: RefreshRequest, session: AsyncSession = Depends(get_s
         facility_id = await _load_login_facility(tenant, session)
         extra_claims = {
             "role": user.role,
+            **_further_roles(user),
             "tenant_id": str(user.tenant_id),
             "tenant_schema": tenant.schema_name,
             "hospital_name": tenant.hospital_name,
@@ -362,6 +371,7 @@ async def change_password(
         facility_id = await _load_login_facility(tenant, session)
         extra_claims = {
             "role": user.role,
+            **_further_roles(user),
             "tenant_id": str(user.tenant_id),
             "tenant_schema": tenant.schema_name,
             "hospital_name": tenant.hospital_name,

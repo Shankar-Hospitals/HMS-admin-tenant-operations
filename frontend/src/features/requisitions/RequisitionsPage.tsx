@@ -1,11 +1,16 @@
+import { useHasRole } from '@/lib/roles'
 import { useState, useCallback } from 'react'
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
 import { Plus, ClipboardList, X } from 'lucide-react'
 import apiClient from '@/services/apiClient'
-import { useAuthStore } from '@/features/auth/authStore'
 import { useWebSocket } from '@/hooks/useWebSocket'
 import ListState from '@/components/shared/ListState'
 import { localDay } from '@/lib/localDay'
+import ListTable from '@/components/shared/ListTable'
+import StatusBadge from '@/components/shared/StatusBadge'
+import { statusText, statusTone, TONE_CLASS } from '@/lib/statuses'
+import Dialog from '@/components/shared/Dialog'
+import PageHeader from '@/components/shared/PageHeader'
 
 // ── Types ──────────────────────────────────────────────────────────────────
 
@@ -117,22 +122,6 @@ function serializeItemRows(rows: { item: string; qty: string }[]): string {
     .join(', ')
 }
 
-// ── Status badge ───────────────────────────────────────────────────────────
-
-const STATUS_BADGE: Record<string, string> = {
-  pending:   'bg-yellow-100 text-yellow-700',
-  approved:  'bg-blue-100 text-blue-700',
-  rejected:  'bg-red-100 text-red-600',
-  fulfilled: 'bg-green-100 text-green-700',
-}
-
-const STATUS_LABEL: Record<string, string> = {
-  pending:   'Pending',
-  approved:  'Approved',
-  rejected:  'Rejected',
-  fulfilled:  'Fulfilled',
-}
-
 const TO_LOCATIONS = ['Pharmacy', 'General Store']
 
 // ── Add Indent Modal ──────────────────────────────────────────────────
@@ -180,12 +169,11 @@ function AddRequisitionModal({
   const isValid = !!fromLocation && !!needByDate && itemRows.some(r => r.item.trim())
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 backdrop-blur-sm">
-      <div className="bg-white rounded-2xl shadow-xl w-full max-w-md mx-4 overflow-hidden">
+    <Dialog label="New indent" onClose={onClose} className="bg-white rounded-2xl shadow-xl w-full max-w-md overflow-hidden">
         {/* Header */}
         <div className="flex items-center justify-between px-6 py-4 border-b border-gray-100">
           <h2 className="text-base font-semibold text-gray-900">New Indent</h2>
-          <button onClick={onClose} className="p-1.5 rounded-lg hover:bg-gray-100 transition-colors">
+          <button aria-label="Close" onClick={onClose} className="p-1.5 rounded-lg hover:bg-gray-100 transition-colors">
             <X className="w-4 h-4 text-gray-500" />
           </button>
         </div>
@@ -193,9 +181,9 @@ function AddRequisitionModal({
         <div className="px-6 py-5 space-y-5">
           {/* From — searchable combobox */}
           <div>
-            <label className="block text-sm font-medium text-gray-700 mb-2">From</label>
+            <label htmlFor="requisitions-from" className="block text-sm font-medium text-gray-700 mb-2">From</label>
             <div className="relative">
-              <input
+              <input id="requisitions-from"
                 type="text"
                 value={fromSearch}
                 onChange={e => {
@@ -209,7 +197,7 @@ function AddRequisitionModal({
                 className={`w-full border rounded-lg px-3 py-2 pr-8 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500 ${fromLocation ? 'border-blue-400 bg-blue-50/40 text-blue-900' : 'border-gray-300'}`}
               />
               {fromLocation && (
-                <button
+                <button aria-label="Clear the location"
                   type="button"
                   onClick={() => { setFromLocation(''); setFromSearch('') }}
                   className="absolute right-2.5 top-1/2 -translate-y-1/2 text-gray-400 hover:text-gray-600"
@@ -243,7 +231,7 @@ function AddRequisitionModal({
 
           {/* To */}
           <div>
-            <label className="block text-sm font-medium text-gray-700 mb-2">To</label>
+            <p className="block text-sm font-medium text-gray-700 mb-2">To</p>
             <div className="flex gap-2">
               {TO_LOCATIONS.map(loc => (
                 <button
@@ -259,8 +247,8 @@ function AddRequisitionModal({
 
           {/* Request Date (read-only) */}
           <div>
-            <label className="block text-sm font-medium text-gray-700 mb-2">Request Date</label>
-            <input
+            <label htmlFor="requisitions-request-date" className="block text-sm font-medium text-gray-700 mb-2">Request Date</label>
+            <input id="requisitions-request-date"
               type="date"
               value={today}
               readOnly
@@ -270,8 +258,8 @@ function AddRequisitionModal({
 
           {/* Need By */}
           <div>
-            <label className="block text-sm font-medium text-gray-700 mb-2">Need By <span className="text-red-500">*</span></label>
-            <input
+            <label htmlFor="requisitions-need-by" className="block text-sm font-medium text-gray-700 mb-2">Need By <span className="text-red-500">*</span></label>
+            <input id="requisitions-need-by"
               type="date"
               value={needByDate}
               min={today}
@@ -283,7 +271,7 @@ function AddRequisitionModal({
           {/* Items */}
           <div>
             <div className="flex items-center justify-between mb-2">
-              <label className="text-sm font-medium text-gray-700">Items <span className="text-red-500">*</span></label>
+              <p className="text-sm font-medium text-gray-700">Items <span className="text-red-500">*</span></p>
               <button
                 type="button"
                 onClick={addRow}
@@ -301,14 +289,14 @@ function AddRequisitionModal({
               </div>
               {itemRows.map((row, i) => (
                 <div key={i} className="grid grid-cols-[1fr_80px_32px] gap-2 items-center">
-                  <input
+                  <input aria-label={`Item ${i + 1}`}
                     type="text"
                     value={row.item}
                     onChange={e => updateRow(i, 'item', e.target.value)}
                     placeholder="e.g. Sanitizer"
                     className="border border-gray-300 rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500"
                   />
-                  <input
+                  <input aria-label={`Quantity, item ${i + 1}`}
                     type="number"
                     min="1"
                     value={row.qty}
@@ -317,7 +305,7 @@ function AddRequisitionModal({
                     className="border border-gray-300 rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500 text-center"
                   />
                   {itemRows.length > 1 ? (
-                    <button
+                    <button aria-label={`Remove item ${i + 1}`}
                       type="button"
                       onClick={() => removeRow(i)}
                       className="flex items-center justify-center w-7 h-7 rounded-lg text-gray-300 hover:text-red-400 hover:bg-red-50 transition-colors"
@@ -347,8 +335,7 @@ function AddRequisitionModal({
             {submitting ? 'Submitting…' : 'Submit Indent'}
           </button>
         </div>
-      </div>
-    </div>
+    </Dialog>
   )
 }
 
@@ -358,12 +345,12 @@ function StatusDropdown({ requisition, onUpdate }: { requisition: Requisition; o
   const statuses = ['pending', 'approved', 'rejected', 'fulfilled']
   return (
     <div className="relative">
-      <select
+      <select aria-label={`Status of ${requisition.indent_number}`}
         value={requisition.status}
         onChange={e => onUpdate(requisition.id, e.target.value)}
-        className={`appearance-none text-xs font-medium px-2.5 py-1 rounded-full border-0 cursor-pointer focus:outline-none focus:ring-2 focus:ring-blue-500 ${STATUS_BADGE[requisition.status] ?? 'bg-gray-100 text-gray-600'}`}
+        className={`appearance-none text-xs font-medium px-2.5 py-1 rounded-full border-0 cursor-pointer focus:outline-none focus:ring-2 focus:ring-blue-500 ${TONE_CLASS[statusTone('indent', requisition.status)]}`}
       >
-        {statuses.map(s => <option key={s} value={s}>{STATUS_LABEL[s]}</option>)}
+        {statuses.map(s => <option key={s} value={s}>{statusText('indent', s)}</option>)}
       </select>
     </div>
   )
@@ -420,15 +407,14 @@ function IndentDetailModal({
   )
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 backdrop-blur-sm" onClick={onClose}>
-      <div className="bg-white rounded-2xl shadow-xl w-full max-w-lg mx-4 overflow-hidden max-h-[90vh] flex flex-col" onClick={e => e.stopPropagation()}>
+    <Dialog label={`Indent ${indent.indent_number}`} onClose={onClose} closeOnBackdrop className="bg-white rounded-2xl shadow-xl w-full max-w-lg overflow-hidden max-h-[90vh] flex flex-col">
         {/* Header */}
         <div className="flex items-center justify-between px-6 py-4 border-b border-gray-100 shrink-0">
           <div>
             <h2 className="text-base font-semibold text-gray-900">{indent.indent_number}</h2>
             <p className="text-xs text-gray-400 mt-0.5">Indent Details</p>
           </div>
-          <button onClick={onClose} className="p-1.5 rounded-lg hover:bg-gray-100">
+          <button aria-label="Close" onClick={onClose} className="p-1.5 rounded-lg hover:bg-gray-100">
             <X className="w-4 h-4 text-gray-500" />
           </button>
         </div>
@@ -461,14 +447,14 @@ function IndentDetailModal({
               </div>
               {itemRows.map((row, i) => (
                 <div key={i} className="grid grid-cols-[1fr_72px_28px] gap-2 items-center">
-                  <input
+                  <input aria-label={`Item ${i + 1}`}
                     type="text"
                     value={row.item}
                     onChange={e => updateItemRow(i, 'item', e.target.value)}
                     placeholder="e.g. Sanitizer"
                     className="border border-gray-200 rounded-lg px-2.5 py-1.5 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500"
                   />
-                  <input
+                  <input aria-label={`Quantity, item ${i + 1}`}
                     type="number"
                     min="1"
                     value={row.qty}
@@ -477,7 +463,7 @@ function IndentDetailModal({
                     className="border border-gray-200 rounded-lg px-2 py-1.5 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500 text-center"
                   />
                   {itemRows.length > 1 ? (
-                    <button
+                    <button aria-label={`Remove item ${i + 1}`}
                       type="button"
                       onClick={() => removeItemRow(i)}
                       className="flex items-center justify-center w-7 h-7 rounded-lg text-gray-300 hover:text-red-400 hover:bg-red-50 transition-colors"
@@ -501,12 +487,12 @@ function IndentDetailModal({
           {/* Status */}
           <div className="flex justify-between items-center py-2.5 border-b border-gray-50">
             <span className="text-xs font-medium text-gray-500 w-36 shrink-0">Status</span>
-            <select
+            <select aria-label={`Status of ${indent.indent_number}`}
               value={indent.status}
               onChange={e => onStatusUpdate(indent.id, e.target.value)}
-              className={`appearance-none text-xs font-medium px-2.5 py-1 rounded-full border-0 cursor-pointer focus:outline-none focus:ring-2 focus:ring-blue-500 ${STATUS_BADGE[indent.status] ?? 'bg-gray-100 text-gray-600'}`}
+              className={`appearance-none text-xs font-medium px-2.5 py-1 rounded-full border-0 cursor-pointer focus:outline-none focus:ring-2 focus:ring-blue-500 ${TONE_CLASS[statusTone('indent', indent.status)]}`}
             >
-              {statuses.map(s => <option key={s} value={s}>{STATUS_LABEL[s]}</option>)}
+              {statuses.map(s => <option key={s} value={s}>{statusText('indent', s)}</option>)}
             </select>
           </div>
 
@@ -514,7 +500,7 @@ function IndentDetailModal({
           <div className="flex justify-between items-center py-3">
             <span className="text-xs font-medium text-gray-500 w-36 shrink-0">Amount (₹)</span>
             <div className="flex items-center gap-2">
-              <input
+              <input aria-label="Amount in rupees"
                 type="number"
                 min="0"
                 step="0.01"
@@ -538,8 +524,7 @@ function IndentDetailModal({
             Close
           </button>
         </div>
-      </div>
-    </div>
+    </Dialog>
   )
 }
 
@@ -547,8 +532,7 @@ function IndentDetailModal({
 
 export default function RequisitionsPage() {
   const qc = useQueryClient()
-  const user = useAuthStore(s => s.user)
-  const isAdmin = user?.role === 'hospital_admin' || user?.role === 'store_manager' || user?.role === 'operations_manager'
+  const isAdmin = useHasRole('hospital_admin', 'store_manager', 'operations_manager')
 
   const [showAdd, setShowAdd] = useState(false)
   const [viewMine, setViewMine] = useState(!isAdmin)
@@ -619,10 +603,7 @@ export default function RequisitionsPage() {
     <div className="p-6 flex flex-col gap-6">
       {/* Page header */}
       <div className="flex items-center justify-between">
-        <div>
-          <h1 className="text-xl font-semibold text-gray-900">Indent</h1>
-          <p className="text-sm text-gray-500 mt-0.5">Raise and track internal supply requests across departments.</p>
-        </div>
+        <PageHeader title="Indent" note="Raise and track internal supply requests across departments." />
         {!isAdmin && (
           <button
             onClick={() => setShowAdd(true)}
@@ -669,8 +650,8 @@ export default function RequisitionsPage() {
             </div>
           </div>
         ) : (
-          <div className="overflow-x-auto">
-            <table className="w-full text-sm">
+          <div>
+            <ListTable actions className="w-full text-sm">
               <thead>
                 <tr className="bg-gray-50 border-b border-gray-100">
                   <th className="text-left px-4 py-3 text-xs font-semibold text-gray-500 uppercase tracking-wide">#Indent</th>
@@ -715,15 +696,13 @@ export default function RequisitionsPage() {
                       {isAdmin ? (
                         <StatusDropdown requisition={req} onUpdate={handleStatusUpdate} />
                       ) : (
-                        <span className={`inline-block text-xs font-medium px-2.5 py-1 rounded-full ${STATUS_BADGE[req.status] ?? 'bg-gray-100 text-gray-600'}`}>
-                          {STATUS_LABEL[req.status] ?? req.status}
-                        </span>
+                        <StatusBadge kind="indent" status={req.status} />
                       )}
                     </td>
                   </tr>
                 ))}
               </tbody>
-            </table>
+            </ListTable>
           </div>
         )}
       </div>

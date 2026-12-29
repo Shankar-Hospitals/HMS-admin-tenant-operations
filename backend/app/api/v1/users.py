@@ -13,6 +13,7 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core import login_lockout
+from app.core import roles as user_roles
 from app.core.dependencies import require_role
 from app.core.security import hash_password, generate_temp_password
 from app.core.sms import send_staff_credentials
@@ -29,6 +30,16 @@ MANAGEABLE_ROLES = {"receptionist", "nurse", "billing_officer", "hospital_admin"
                     "field_staff"}   # A-08: field staff sign in only on /api/field/v1
 
 
+def _checked_extras(role: str, extras: List[str]) -> List[str]:
+    """HMS-R069: the further roles as stored, or 422 with what cannot be combined."""
+    wrong = sorted({r for r in extras if r not in user_roles.COMBINABLE_ROLES})
+    if extras and role not in user_roles.COMBINABLE_ROLES:
+        wrong = [role]
+    if wrong:
+        raise HTTPException(status_code=422, detail=f"These roles cannot be combined with another: {', '.join(wrong)}")
+    return user_roles.valid_extras(role, extras)
+
+
 class UserCreate(BaseModel):
     email: Optional[EmailStr] = None
     phone: str = Field(..., pattern=r"^\+?[1-9]\d{9,14}$")
@@ -42,6 +53,7 @@ class UserCreate(BaseModel):
     )
     full_name: str = Field(..., min_length=1, max_length=255)
     role: str
+    extra_roles: List[str] = Field(default_factory=list, max_length=10)
     gender: Optional[str] = Field(None, pattern=r"^(male|female)$")
     send_via: str = Field("whatsapp", pattern=r"^(sms|whatsapp|none)$")   # none: shown once to the admin only
 
@@ -71,6 +83,7 @@ class UserUpdate(BaseModel):
     full_name: Optional[str] = Field(None, min_length=1, max_length=255)
     is_active: Optional[bool] = None
     role: Optional[str] = None
+    extra_roles: Optional[List[str]] = Field(None, max_length=10)   # the whole list; [] takes them all away
 
 
 class PasswordResetRequest(BaseModel):
@@ -92,6 +105,7 @@ def _row_to_dict(r: User) -> dict:
         "username": r.username,
         "phone": r.phone,
         "role": r.role,
+        "extra_roles": user_roles.valid_extras(r.role, r.extra_roles),
         "is_active": r.is_active,
         "tenant_name": r.tenant_name,
     }
@@ -124,7 +138,7 @@ async def list_users(
     if not include_inactive:
         stmt = stmt.where(User.is_active == True)  # noqa: E712
     if role:
-        stmt = stmt.where(User.role == role)
+        stmt = stmt.where(user_roles.user_holds_sql(User, role))
 
     rows = (await session.execute(stmt)).scalars().all()
     return [_row_to_dict(r) for r in rows]
@@ -137,6 +151,7 @@ async def create_user(
     current_user: dict = Depends(require_role("hospital_admin")),
 ):
     """Create a new staff user (non-doctor). Sends credentials via SMS."""
+    extra_roles = _checked_extras(payload.role, payload.extra_roles)
     tenant_schema: str = current_user.get("tenant_schema", "")
     tenant = (await session.execute(
         select(Tenant).where(Tenant.schema_name == tenant_schema)
@@ -163,6 +178,7 @@ async def create_user(
         hashed_password=hash_password(temp_password),
         full_name=payload.full_name,
         role=payload.role,
+        extra_roles=extra_roles,
         must_change_password=True,
         password_changed_at=None,
     )
@@ -174,7 +190,7 @@ async def create_user(
         action="CREATE",
         resource_type="user",
         resource_id=new_user.id,
-        new_value={"role": new_user.role, "is_active": new_user.is_active, "username": new_user.username},
+        new_value={"role": new_user.role, "extra_roles": new_user.extra_roles, "is_active": new_user.is_active, "username": new_user.username},
     )
     await session.commit()
 
@@ -201,7 +217,11 @@ async def update_user(
     session: AsyncSession = Depends(get_session),
     current_user: dict = Depends(require_role("hospital_admin")),
 ):
-    """Update a staff user's name or active status."""
+    """Update a staff user's name, active status or roles.
+
+    A new main role signs the person out. A further role taken away stops working at once; one given works from the next
+    sign-in or token refresh.
+    """
     tenant_schema: str = current_user.get("tenant_schema", "")
     tenant = (await session.execute(
         select(Tenant).where(Tenant.schema_name == tenant_schema)
@@ -217,7 +237,8 @@ async def update_user(
     if user.role == "doctor":
         raise HTTPException(status_code=400, detail="Use /doctors endpoints to manage doctors")
 
-    old_user_value = {"full_name": user.full_name, "is_active": user.is_active, "role": user.role}
+    old_user_value = {"full_name": user.full_name, "is_active": user.is_active, "role": user.role,
+                      "extra_roles": user_roles.valid_extras(user.role, user.extra_roles)}
     if payload.full_name is not None:
         user.full_name = payload.full_name
     if payload.is_active is not None:
@@ -231,6 +252,9 @@ async def update_user(
             user.role = payload.role
             user.session_version += 1
             user.tokens_valid_after = datetime.now(timezone.utc)
+            user.extra_roles = user_roles.valid_extras(user.role, user.extra_roles)
+    if payload.extra_roles is not None:
+        user.extra_roles = _checked_extras(user.role, payload.extra_roles)
 
     record_audit(
         session,
@@ -241,7 +265,7 @@ async def update_user(
         old_value=old_user_value,
         new_value={"full_name": payload.full_name if payload.full_name is not None else user.full_name,
                "is_active": payload.is_active if payload.is_active is not None else user.is_active,
-               "role": user.role},
+               "role": user.role, "extra_roles": user_roles.valid_extras(user.role, user.extra_roles)},
     )
     await session.commit()
     return _row_to_dict(user)

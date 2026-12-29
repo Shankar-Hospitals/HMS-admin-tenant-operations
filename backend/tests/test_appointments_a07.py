@@ -294,7 +294,7 @@ def test_listing_200_appointments_uses_a_constant_number_of_queries(tenant):
     big_rows, big_queries = _run(_list_query_count(schema, big_day, []))
     assert (small_rows, big_rows) == (5, 200)
     assert big_queries == small_queries
-    assert big_queries <= 4
+    assert big_queries <= 5  # one of them is the hospital's day, for the ages (HMS-R034)
 
 
 def test_list_date_filter_covers_the_whole_local_day(tenant):

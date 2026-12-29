@@ -16,8 +16,9 @@ from fastapi.responses import Response
 from sqlalchemy import select, text
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.core import roles as user_roles
 from app.api.dependencies import get_facility_id
-from app.core.dependencies import require_permission, require_role, require_feature
+from app.core.dependencies import require_permission, require_role, require_feature, roles_with_permission
 from app.core.invoice_pdf_service import (
     build_invoice_pdf,
     canonical_invoice_snapshot,
@@ -126,12 +127,7 @@ webhook_router = APIRouter()
 
 
 async def _require_pharmacy_permission(session: AsyncSession, current_user: dict, permission: str) -> None:
-    from app.models.public.permission import Permission, RolePermission
-
-    allowed = await session.scalar(select(Permission.code).join(RolePermission, RolePermission.permission_id == Permission.id).where(
-        RolePermission.role == current_user.get("role"), Permission.code == permission, Permission.is_active == True,  # noqa: E712
-    ))
-    if allowed is None:
+    if not user_roles.acts_as(current_user, *await roles_with_permission(session, current_user, permission)):
         raise HTTPException(status_code=403, detail="Insufficient permissions")
 
 
@@ -235,7 +231,7 @@ def _invoice_to_snapshot(invoice: Invoice, visit: Visit | None, patient: Patient
             "created_at": invoice.created_at,
             "paid_at": invoice.paid_at,
             "patient_id": patient.id if patient else None,
-            "patient_name": f"{patient.first_name} {patient.last_name}" if patient else None,
+            "patient_name": f"{patient.first_name} {patient.last_name}".strip() if patient else None,
             "patient_phone": patient.phone if patient else None,
             "doctor_id": visit.doctor_id if visit else None,
             "department_id": visit.department_id if visit else None,
@@ -712,7 +708,7 @@ async def cancel_invoice(
     if not (payload.reason or "").strip():
         raise HTTPException(status_code=422, detail="A cancellation reason is required")
     old_status = invoice.status
-    if invoice.source != "pharmacy_dispense" and current_user.get("role") not in billing_controls.CANCEL_APPROVER_ROLES:
+    if invoice.source != "pharmacy_dispense" and not user_roles.acts_as(current_user, *billing_controls.CANCEL_APPROVER_ROLES):
         req = await _controls(billing_controls.request_cancellation(session, invoice, current_user, payload.reason.strip()))
         record_audit(session, current_user=current_user, action="REQUEST_CANCEL", resource_type="invoice",
                      resource_id=invoice.id, visit_id=invoice.visit_id, new_value={"approval_request_id": str(req.id)},
@@ -855,7 +851,7 @@ async def resend_pos_request(
         "invoice_id": str(invoice.id),
         "amount": int(invoice.balance * 100),
         "amount_display": f"₹{invoice.balance:.0f}",
-        "patient_name": f"{patient.first_name} {patient.last_name}" if patient else "Patient",
+        "patient_name": f"{patient.first_name} {patient.last_name}".strip() if patient else "Patient",
         "uhid": invoice.uhid or "",
         "description": invoice.line_items[0]["description"] if invoice.line_items else "Consultation Fee",
     }

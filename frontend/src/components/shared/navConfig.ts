@@ -10,6 +10,7 @@
  * They must be kept in sync with those guards — this file must never grant
  * a menu item wider visibility than its corresponding route allows.
  */
+import { hasRole } from '@/lib/roles'
 import { matchPath } from 'react-router-dom'
 import type { LucideIcon } from 'lucide-react'
 import {
@@ -54,6 +55,7 @@ import { P34_PERMISSIONS } from '@/services/pharmacyDashboardService'
 
 export interface NavAuthContext {
   role: string
+  extraRoles?: readonly string[]
   hasFeature: (key: string) => boolean
   hasPermission: (key: string) => boolean
 }
@@ -106,6 +108,8 @@ const PHARMACY_STOCK = ['pharmacist', 'store_manager', ...ADMIN]
 const PHARMACY_COUNT = [...PHARMACY_STOCK, 'auditor']
 const PROCUREMENT = ['store_manager', ...ADMIN]
 const OPS = ['operations_manager']
+// The API refuses indents to billing officers (HMS-R040).
+const INDENT = [...ALL_STAFF.filter(role => role !== 'billing_officer'), ...OPS]
 
 /**
  * Menu grouping follows the usual HMS module layout: Front Office → Clinical → Diagnostics → Pharmacy →
@@ -191,7 +195,7 @@ export const NAV_TREE: NavEntry[] = [
             label: 'Pharmacy Dashboard',
             to: '/pharmacy/dashboard',
             icon: BarChart3,
-            roles: PHARMACY,
+            roles: PHARMACY_STOCK,
             feature: 'pharmacy',
             permission: P34_PERMISSIONS.dashboard,
           },
@@ -226,7 +230,7 @@ export const NAV_TREE: NavEntry[] = [
     label: 'Inventory & Purchase',
     icon: ShoppingCart,
     children: [
-      { kind: 'link', id: 'indents', label: 'Indents', to: '/indent', icon: ClipboardList, roles: [...ALL_STAFF, ...OPS] },
+      { kind: 'link', id: 'indents', label: 'Indents', to: '/indent', icon: ClipboardList, roles: INDENT },
       { kind: 'link', id: 'purchase-orders', label: 'Purchase Orders', to: '/admin/pharmacy/purchase-orders', icon: ShoppingCart, roles: [...PROCUREMENT, ...OPS] },
       { kind: 'link', id: 'goods-receipts', label: 'Goods Receipts', to: '/admin/pharmacy/goods-receipts', icon: PackagePlus, roles: [...PROCUREMENT, ...OPS] },
     ],
@@ -305,7 +309,7 @@ export const NAV_TREE: NavEntry[] = [
 ]
 
 export function isNavItemVisible(item: NavLeafItem, ctx: NavAuthContext): boolean {
-  if (item.roles && !item.roles.includes(ctx.role)) return false
+  if (item.roles && !hasRole(ctx, ...item.roles)) return false
   if (item.feature && !ctx.hasFeature(item.feature)) return false
   if (item.permission && !ctx.hasPermission(item.permission)) return false
   return true

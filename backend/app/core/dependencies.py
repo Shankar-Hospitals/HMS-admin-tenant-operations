@@ -8,6 +8,7 @@ from jwt import PyJWTError
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.core import roles as user_roles
 from app.core.security import decode_token
 from app.db.engine import get_session
 from app.core.redis_client import get_cached_features, set_cached_features, get_tenant_forced_logout_time
@@ -97,6 +98,14 @@ async def get_current_user(
                 detail=PASSWORD_CHANGE_REQUIRED_DETAIL,
                 headers={"X-Password-Change-Required": "true"},
             )
+        # HMS-R069: a further role counts only while the token and the database both have it, so taking it away works
+        # at once. The audit middleware reads the payload after the request, for the role that allowed it.
+        now = user_roles.valid_extras(payload.get("role"), getattr(user, "extra_roles", None))
+        payload[user_roles.HELD] = [payload.get("role"),
+                                    *(r for r in user_roles.valid_extras(payload.get("role"), payload.get("extra_roles")) if r in now)]
+        payload.pop(user_roles.ALLOWED, None)
+        if request is not None:
+            request.state.current_user = payload
         return payload
     except HTTPException:
         raise
@@ -105,10 +114,10 @@ async def get_current_user(
 
 
 def require_role(*roles: str):
-    """Dependency factory: enforces that the JWT role is one of the allowed roles."""
+    """Dependency factory: one of the user's roles must be allowed; the request is then made with that role."""
 
     async def _check(current_user: Annotated[dict, Depends(get_current_user)]) -> dict:
-        if current_user.get("role") not in roles:
+        if not user_roles.admit(current_user, *roles):
             raise HTTPException(
                 status_code=status.HTTP_403_FORBIDDEN,
                 detail="Insufficient permissions",
@@ -128,6 +137,22 @@ def require_permission(
     user_id: Any,
     *permissions: str,
 ) -> Awaitable[bool]: ...
+
+
+async def roles_with_permission(session: AsyncSession, current_user: dict, *permissions: str) -> list[str]:
+    """Which of the user's roles have one of these permissions."""
+    from app.models.public.permission import Permission, RolePermission
+
+    return [role for role in user_roles.held(current_user) if await session.scalar(
+        select(Permission.code)
+        .join(RolePermission, RolePermission.permission_id == Permission.id)
+        .where(
+            RolePermission.role == role,
+            Permission.code.in_(permissions),
+            Permission.is_active == True,  # noqa: E712
+        )
+        .limit(1)
+    ) is not None]
 
 
 def require_permission(*permissions: Any) -> Any:
@@ -154,7 +179,7 @@ def require_permission(*permissions: Any) -> Any:
                 select(Permission.code)
                 .join(RolePermission, RolePermission.permission_id == Permission.id)
                 .where(
-                    RolePermission.role == role,
+                    RolePermission.role.in_([role, *user_roles.valid_extras(role, getattr(user, "extra_roles", None))]),
                     Permission.code.in_(requested_permissions),
                     Permission.is_active == True,  # noqa: E712
                 )
@@ -173,19 +198,7 @@ def require_permission(*permissions: Any) -> Any:
         role = current_user.get("role")
         if not role or role == "super_admin":
             raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Insufficient permissions")
-        from app.models.public.permission import Permission, RolePermission
-
-        allowed = await session.scalar(
-            select(Permission.code)
-            .join(RolePermission, RolePermission.permission_id == Permission.id)
-            .where(
-                RolePermission.role == role,
-                Permission.code.in_(permissions),
-                Permission.is_active == True,  # noqa: E712
-            )
-            .limit(1)
-        )
-        if allowed is None:
+        if not user_roles.admit(current_user, *await roles_with_permission(session, current_user, *permissions)):
             raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Insufficient permissions")
         return current_user
 

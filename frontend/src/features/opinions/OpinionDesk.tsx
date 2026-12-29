@@ -1,9 +1,9 @@
 /** A-64: reception. Patients to send to the specialist on a new visit, and report review fees to bill. */
+import { useHasRole } from '@/lib/roles'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useNavigate } from 'react-router-dom'
 import { useRefreshSoon } from '@/hooks/useRefreshSoon'
 import { useWebSocket } from '@/hooks/useWebSocket'
-import { useAuthStore } from '@/features/auth/authStore'
 import type { NewVisitState } from '@/features/queue/newVisit'
 import { opinionService, type OpinionDeskItem } from '@/services/opinionService'
 import { errorText, useRefreshOpinions } from './opinionHelpers'
@@ -32,7 +32,7 @@ function ToBill({ item }: { item: OpinionDeskItem }) {
 function ToSee({ item }: { item: OpinionDeskItem }) {
   const navigate = useNavigate()
   const refresh = useRefreshOpinions()
-  const role = useAuthStore(s => s.user?.role) ?? ''
+  const books = useHasRole('receptionist', 'hospital_admin')
   const decline = useMutation({ mutationFn: (reason: string) => opinionService.patientDeclines(item.id, reason), onSettled: refresh })
   const urgent = item.visit_needed === 'urgent'
   const state: NewVisitState = {
@@ -43,7 +43,7 @@ function ToSee({ item }: { item: OpinionDeskItem }) {
   }
   return (
     <span className="flex flex-wrap items-center gap-2">
-      {item.ready && ['receptionist', 'hospital_admin'].includes(role) && (
+      {item.ready && books && (
         <>
           <button type="button" onClick={() => navigate('/queue', { state })} className="rounded bg-primary px-3 py-1 text-xs text-white">{urgent ? 'Give urgent token' : 'Give walk-in token'}</button>
           <button type="button" onClick={() => navigate('/appointments', { state })} className="rounded border border-primary px-3 py-1 text-xs text-primary">Book appointment</button>

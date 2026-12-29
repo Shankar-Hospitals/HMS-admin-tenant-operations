@@ -42,7 +42,7 @@ from app.services.outbox import EventType, appointment_payload, emit_event
 from app.services.token_allocation import TokenAllocationConflict, allocate_and_create_token
 from app.services.walkin_booking import WalkInError, WalkInRefused, book_walkin
 from app.services.visit_workflow import VisitTransitionSource, VisitWorkflowService
-from app.services import patient_merge, tariff, token_desk, token_duplicates
+from app.services import patient_labels, patient_merge, tariff, token_desk, token_duplicates
 from app.websocket.manager import ws_manager
 
 router = APIRouter(dependencies=[Depends(require_feature("opd_queue"))])
@@ -70,7 +70,8 @@ async def _read(session: AsyncSession, token: QueueToken) -> QueueTokenRead:
     doctor = await session.get(Doctor, token.doctor_id) if token.doctor_id else None
     result = QueueTokenRead.model_validate(token)
     if patient:
-        result.patient_name = f"{patient.first_name} {patient.last_name}"
+        result.patient_name = f"{patient.first_name} {patient.last_name}".strip()
+        patient_labels.add_identity(result, patient, await tariff.tenant_today(session))
         result.patient_phone = patient.phone
     result.department_name = dept.name if dept else None
     result.doctor_name = doctor.full_name if doctor else None
@@ -320,7 +321,7 @@ async def issue_token(
             "invoice_id": str(invoice.id),
             "amount": int(Decimal(str(invoice.balance)) * 100),  # paise
             "amount_display": f"₹{invoice.balance:.0f}",
-            "patient_name": f"{patient.first_name} {patient.last_name}",
+            "patient_name": f"{patient.first_name} {patient.last_name}".strip(),
             "uhid": patient.uhid,
             "description": f"Consultation Fee — Dr. {doctor.full_name}" if doctor else "Consultation Fee",
         })
@@ -348,7 +349,8 @@ async def issue_token(
     })
 
     result = QueueTokenRead.model_validate(token)
-    result.patient_name = f"{patient.first_name} {patient.last_name}"
+    result.patient_name = f"{patient.first_name} {patient.last_name}".strip()
+    patient_labels.add_identity(result, patient, await tariff.tenant_today(session))
     result.patient_phone = patient.phone
     result.department_name = dept.name if dept else None
     result.doctor_name = doctor.full_name if doctor else None
@@ -387,11 +389,13 @@ async def list_queue(
     rows = (await session.execute(stmt)).all()
     flags_by_visit = await vital_flags.flags_for_visits(
         session, [token.visit_id for token, _ in rows if token.visit_id])   # A-49
+    today = await tariff.tenant_today(session)
     items = []
     for token, patient in rows:
         item = QueueTokenRead.model_validate(token)
         item.vital_flags = flags_by_visit.get(token.visit_id, []) if token.visit_id else []
-        item.patient_name = f"{patient.first_name} {patient.last_name}"
+        item.patient_name = f"{patient.first_name} {patient.last_name}".strip()
+        patient_labels.add_identity(item, patient, today)
         item.patient_phone = patient.phone
         if token.department_id:
             dept = await session.get(Department, token.department_id)
@@ -561,7 +565,8 @@ async def update_token_status(
 
     result = QueueTokenRead.model_validate(token)
     if patient:
-        result.patient_name = f"{patient.first_name} {patient.last_name}"
+        result.patient_name = f"{patient.first_name} {patient.last_name}".strip()
+        patient_labels.add_identity(result, patient, await tariff.tenant_today(session))
         result.patient_phone = patient.phone
     result.department_name = dept.name if dept else None
     result.doctor_name = doctor.full_name if doctor else None

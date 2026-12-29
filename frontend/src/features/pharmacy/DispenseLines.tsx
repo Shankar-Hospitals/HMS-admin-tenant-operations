@@ -2,6 +2,7 @@ import { useState } from 'react'
 import type { PharmacyDispenseItem } from '@/services/pharmacyService'
 import type { PharmacyQueueItem } from '@/types/common'
 import { lineProblem, owed, type LineChoice } from './supplyPlan'
+import ListTable from '@/components/shared/ListTable'
 
 const quantity = (value: string | number | null | undefined) => String(Number(value || 0))
 const expiry = (value?: string | null) => value ? `${value.slice(5, 7)}/${value.slice(0, 4)}` : 'no expiry date'
@@ -21,8 +22,8 @@ interface Props {
 /** Each medicine of the order: prescribed, stock by batch, price, what to give and what is bought outside. */
 export default function DispenseLines({ lines, medicines, choices, onChoose, onSubstitute, substituting }: Props) {
   return (
-    <div className="overflow-x-auto rounded-lg border border-slate-200">
-      <table className="w-full min-w-[44rem] text-sm">
+    <div className="overflow-hidden rounded-lg border border-slate-200">
+      <ListTable className="w-full lg:min-w-[44rem] text-sm">
         <thead className="border-b border-slate-200 bg-slate-50 text-left text-xs font-semibold uppercase tracking-wide text-slate-500">
           <tr>
             <th className={cell}>Medicine</th><th className={`${cell} text-right`}>Prescribed</th>
@@ -74,7 +75,7 @@ export default function DispenseLines({ lines, medicines, choices, onChoose, onS
             )
           })}
         </tbody>
-      </table>
+      </ListTable>
     </div>
   )
 }

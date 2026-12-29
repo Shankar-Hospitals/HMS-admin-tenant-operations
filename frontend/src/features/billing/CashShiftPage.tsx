@@ -3,10 +3,12 @@
  * and close it with the counted amount per payment mode. Refunds handed back during the shift are taken off the
  * expected amount (A-50). Admins also see the day-end report.
  */
+import { useHasRole } from '@/lib/roles'
 import { useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { cashShiftService } from '@/services/cashShiftService'
-import { useAuthStore } from '@/features/auth/authStore'
+import ListTable from '@/components/shared/ListTable'
+import PageHeader from '@/components/shared/PageHeader'
 
 const MODES = ['cash', 'upi', 'card', 'insurance']
 const REPORT_ROLES = ['billing_officer', 'hospital_admin']
@@ -18,13 +20,13 @@ function detail(err: unknown) {
 
 export default function CashShiftPage() {
   const qc = useQueryClient()
-  const role = useAuthStore(s => s.user?.role) ?? ''
+  const seesReport = useHasRole(...REPORT_ROLES)
   const [float, setFloat] = useState('0')
   const [counted, setCounted] = useState<Record<string, string>>({})
   const [remarks, setRemarks] = useState('')
   const { data: shift, isLoading } = useQuery({ queryKey: ['cash-shift'], queryFn: cashShiftService.current })
   const report = useQuery({ queryKey: ['cash-shift', 'day-end'], queryFn: () => cashShiftService.dayEnd(),
-    enabled: REPORT_ROLES.includes(role) })
+    enabled: seesReport })
   const refresh = () => qc.invalidateQueries({ queryKey: ['cash-shift'] })
   const open = useMutation({ mutationFn: () => cashShiftService.open(float.trim() || '0'), onSuccess: refresh })
   const close = useMutation({
@@ -37,7 +39,7 @@ export default function CashShiftPage() {
 
   return (
     <div className="p-6 max-w-3xl space-y-6">
-      <h1 className="text-2xl font-semibold text-gray-900">Cash shift</h1>
+      <PageHeader title="Cash shift" />
       {error && <div role="alert" className="rounded-lg border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700">{detail(error)}</div>}
       {isLoading ? <p className="text-sm text-gray-500">Loading…</p> : !shift ? (
         <div className="rounded-xl border border-gray-200 bg-white p-5 space-y-3">
@@ -52,7 +54,7 @@ export default function CashShiftPage() {
       ) : (
         <div className="rounded-xl border border-gray-200 bg-white p-5 space-y-3">
           <p className="text-sm text-gray-600">Open since {new Date(shift.opened_at).toLocaleString()} · float ₹{shift.opening_float}</p>
-          <table className="w-full text-sm">
+          <ListTable cards={false} className="w-full text-sm">
             <thead><tr className="text-left text-gray-500"><th>Mode</th><th>Recorded</th><th>Refunded</th><th>Counted</th></tr></thead>
             <tbody>
               {MODES.map(mode => (
@@ -66,7 +68,7 @@ export default function CashShiftPage() {
                 </tr>
               ))}
             </tbody>
-          </table>
+          </ListTable>
           <textarea aria-label="Remarks" placeholder="Remarks (required when the count differs)" value={remarks}
             onChange={e => setRemarks(e.target.value)} className="w-full rounded-lg border border-gray-300 px-3 py-2 text-sm" />
           <button onClick={() => close.mutate()} disabled={close.isPending}

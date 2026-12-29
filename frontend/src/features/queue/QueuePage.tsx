@@ -1,3 +1,4 @@
+import { useHasRole } from '@/lib/roles'
 import { useState, useCallback, useEffect, useMemo, useRef } from 'react'
 import { useLocation, useNavigate, useSearchParams } from 'react-router-dom'
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
@@ -8,6 +9,7 @@ import { patientService } from '@/services/patientService'
 import { useFollowUpEligibility } from '@/services/patientClinicalService'
 import { departmentService, doctorService, billingService, type QueueBill } from '@/services/clinicalService'
 import { RegisterPatientModal } from '@/components/shared/RegisterPatientModal'
+import { wasSeen } from '@/lib/visitStatus'
 import type { Doctor, Patient, QueueToken } from '@/types/common'
 import { newKey } from '@/lib/newKey'
 import { issueErrorFrom, type IssueError } from './issueError'
@@ -17,20 +19,18 @@ import { ViewOnlyBanner } from '@/components/shared/ViewOnlyBanner'
 import PatientConsentPanel from '@/features/privacy/PatientConsentPanel'
 import { ProceduresToBill } from '@/features/procedures/ProcedurePanels'
 import OpinionDesk from '@/features/opinions/OpinionDesk'
-import { useAuthStore } from '@/features/auth/authStore'
 import PriorityBadge from '@/components/shared/PriorityBadge'
 import ListState, { StaleNote } from '@/components/shared/ListState'
-
-const STATUS_BADGE: Record<string, string> = {
-  checked_in: 'bg-blue-50 text-blue-700',
-  completed: 'bg-green-50 text-green-700',
-  cancelled: 'bg-red-50 text-red-600',
-}
+import ListTable from '@/components/shared/ListTable'
+import { PatientIdentityLine } from '@/components/shared/PatientHeader'
+import { fullName, identityText, prefillFrom } from '@/lib/patientLabel'
+import StatusBadge from '@/components/shared/StatusBadge'
+import Dialog from '@/components/shared/Dialog'
+import PageHeader from '@/components/shared/PageHeader'
 
 export default function QueuePage() {
   const viewOnly = useViewOnly()
-  const role = useAuthStore(s => s.user?.role) ?? ''
-  const canBillProcedures = !viewOnly && ['receptionist', 'billing_officer', 'hospital_admin'].includes(role)
+  const canBillProcedures = useHasRole('receptionist', 'billing_officer', 'hospital_admin')
   const [searchParams, setSearchParams] = useSearchParams()
   const [issueForm, setIssueForm] = useState(false)
   const [issueStep, setIssueStep] = useState<'form' | 'confirm'>('form')
@@ -127,6 +127,16 @@ export default function QueuePage() {
     enabled: !!selectedDeptId,
     staleTime: 30_000,
   })
+
+  // HMS-R036: fewer steps at the desk. A department with one doctor needs no choice, and once the patient is chosen
+  // the next field is ready to type in.
+  useEffect(() => {
+    if (!selectedDoctorId && deptDoctors.length === 1) setSelectedDoctorId(deptDoctors[0].id)
+  }, [deptDoctors, selectedDoctorId])
+  useEffect(() => {
+    if (selectedPatient && issueForm) document.getElementById('queue-department')?.focus()
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [selectedPatient?.id])
 
   const { data: editDeptDoctors = [] } = useQuery<Doctor[]>({
     queryKey: ['doctors', 'by-dept', editDeptId],
@@ -304,12 +314,9 @@ export default function QueuePage() {
   }
 
   return (
-    <div className="p-6 space-y-6">
-      <div className="flex items-center justify-between">
-        <div>
-          <h1 className="text-2xl font-semibold text-gray-900">OPD Queue Dashboard</h1>
-          <p className="text-sm text-gray-500 mt-0.5">Real-time patient queue management</p>
-        </div>
+    <div className="p-4 sm:p-6 space-y-6">
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <PageHeader title="OPD Queue Dashboard" note="Real-time patient queue management" />
         {!viewOnly && <button
           onClick={() => setIssueForm(true)}
           className="flex items-center gap-2 bg-primary text-white px-4 py-2 rounded-lg text-sm font-medium hover:bg-primary/90"
@@ -334,7 +341,7 @@ export default function QueuePage() {
       {departments.length > 0 && (
         <div className="flex items-center gap-2">
           <span className="text-xs text-gray-500">Filter by department:</span>
-          <select
+          <select aria-label="Filter by department"
             value={filterDeptId}
             onChange={e => setFilterDeptId(e.target.value)}
             className="border border-gray-300 rounded-lg px-3 py-1.5 text-sm focus:outline-none focus:ring-2 focus:ring-primary/30"
@@ -349,7 +356,7 @@ export default function QueuePage() {
 
       {/* Stats */}
       <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
-        <StatCard label="Checked In" value={checkedIn} color="blue" />
+        <StatCard label="In queue" value={checkedIn} color="blue" />
         <StatCard label="Completed" value={completed} color="green" />
         <StatCard label="Cancelled" value={cancelled} color="red" />
       </div>
@@ -365,7 +372,7 @@ export default function QueuePage() {
 
       {/* Token table — active only */}
       <div className="bg-white rounded-xl border border-gray-200 overflow-hidden">
-        <table className="w-full text-sm">
+        <ListTable actions className="w-full text-sm">
           <thead className="bg-gray-50 border-b border-gray-200">
             <tr>
               {['Token', 'Priority', 'Patient', 'Phone', 'Department', 'Doctor', 'Status', 'Payment', 'Issued', 'Actions'].map(h => (
@@ -389,19 +396,14 @@ export default function QueuePage() {
                 <td className="px-4 py-3">
                   <PriorityBadge priority={token.priority} showNormal />
                 </td>
-                <td className="px-4 py-3 font-medium text-gray-900">{token.patient_name || '—'}</td>
+                <td className="px-4 py-3 font-medium text-gray-900">{token.patient_name || '—'}<PatientIdentityLine patient={token} /></td>
                 <td className="px-4 py-3 text-gray-500">{token.patient_phone || '—'}</td>
                 <td className="px-4 py-3 text-gray-500 text-xs">{token.department_name || '—'}</td>
                 <td className="px-4 py-3 text-gray-500 text-xs">{token.doctor_name || '—'}</td>
                 <td className="px-4 py-3">
-                  <span
-                    title={token.status === 'cancelled' && token.notes ? `Reason: ${token.notes}` : undefined}
-                    className={`px-2 py-0.5 rounded-full text-xs font-medium cursor-default ${STATUS_BADGE[token.status] || 'bg-gray-100 text-gray-600'}`}
-                  >
-                    {token.status.replace('_', ' ')}
-                    {token.status === 'cancelled' && token.notes && (
-                      <span className="ml-1 text-red-400">ⓘ</span>
-                    )}
+                  <span title={token.status === 'cancelled' && token.notes ? `Reason: ${token.notes}` : undefined}>
+                    <StatusBadge kind="token" status={token.status} />
+                    {token.status === 'cancelled' && token.notes && <span className="ml-1 text-red-700">ⓘ</span>}
                   </span>
                 </td>
                 <td className="px-4 py-3">
@@ -427,7 +429,8 @@ export default function QueuePage() {
                       <button
                         onClick={() => openEdit(token)}
                         title="Edit token"
-                        className="p-1 rounded text-gray-400 hover:text-blue-600 hover:bg-blue-50 transition-colors"
+                        aria-label={`Edit token ${token.token_no}`}
+                        className="p-2 lg:p-1 rounded text-gray-500 hover:text-blue-600 hover:bg-blue-50 transition-colors"
                       >
                         <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                           <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M11 5H6a2 2 0 00-2 2v11a2 2 0 002 2h11a2 2 0 002-2v-5m-1.414-9.414a2 2 0 112.828 2.828L11.828 15H9v-2.828l8.586-8.586z" />
@@ -436,7 +439,8 @@ export default function QueuePage() {
                       <button
                         onClick={() => openCancel(token)}
                         title="Cancel visit"
-                        className="p-1 rounded text-gray-400 hover:text-red-600 hover:bg-red-50 transition-colors"
+                        aria-label={`Cancel visit, token ${token.token_no}`}
+                        className="p-2 lg:p-1 rounded text-gray-500 hover:text-red-600 hover:bg-red-50 transition-colors"
                       >
                         <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                           <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M6 18L18 6M6 6l12 12" />
@@ -448,7 +452,7 @@ export default function QueuePage() {
               </tr>
             ))}
           </tbody>
-        </table>
+        </ListTable>
       </div>
 
       {/* Completed records — collapsible */}
@@ -473,7 +477,7 @@ export default function QueuePage() {
 
           {showCompleted && (
             <div className="bg-white overflow-x-auto">
-              <table className="w-full text-sm">
+              <ListTable className="w-full text-sm">
                 <thead className="bg-gray-50 border-b border-gray-200">
                   <tr>
                     {['Token', 'Patient', 'Phone', 'Department', 'Doctor', 'Payment', 'Completed'].map(h => (
@@ -487,7 +491,7 @@ export default function QueuePage() {
                       <td className="px-4 py-3">
                         <span className="text-lg font-bold text-gray-400 tabular-nums">{token.token_no}</span>
                       </td>
-                      <td className="px-4 py-3 font-medium text-gray-700">{token.patient_name || '—'}</td>
+                      <td className="px-4 py-3 font-medium text-gray-700">{token.patient_name || '—'}<PatientIdentityLine patient={token} /></td>
                       <td className="px-4 py-3 text-gray-500 text-xs">{token.patient_phone || '—'}</td>
                       <td className="px-4 py-3 text-gray-500 text-xs">{token.department_name || '—'}</td>
                       <td className="px-4 py-3 text-gray-500 text-xs">{token.doctor_name || '—'}</td>
@@ -503,7 +507,7 @@ export default function QueuePage() {
                     </tr>
                   ))}
                 </tbody>
-              </table>
+              </ListTable>
             </div>
           )}
         </div>
@@ -531,7 +535,7 @@ export default function QueuePage() {
 
           {showCancelled && (
             <div className="bg-white overflow-x-auto">
-              <table className="w-full text-sm">
+              <ListTable className="w-full text-sm">
                 <thead className="bg-gray-50 border-b border-gray-200">
                   <tr>
                     {['Token', 'Patient', 'Phone', 'Department', 'Doctor', 'Reason', 'Issued'].map(h => (
@@ -545,7 +549,7 @@ export default function QueuePage() {
                       <td className="px-4 py-3">
                         <span className="text-lg font-bold text-red-300 tabular-nums">{token.token_no}</span>
                       </td>
-                      <td className="px-4 py-3 font-medium text-gray-600">{token.patient_name || '—'}</td>
+                      <td className="px-4 py-3 font-medium text-gray-600">{token.patient_name || '—'}<PatientIdentityLine patient={token} /></td>
                       <td className="px-4 py-3 text-gray-400 text-xs">{token.patient_phone || '—'}</td>
                       <td className="px-4 py-3 text-gray-400 text-xs">{token.department_name || '—'}</td>
                       <td className="px-4 py-3 text-gray-400 text-xs">{token.doctor_name || '—'}</td>
@@ -556,7 +560,7 @@ export default function QueuePage() {
                     </tr>
                   ))}
                 </tbody>
-              </table>
+              </ListTable>
             </div>
           )}
         </div>
@@ -564,11 +568,10 @@ export default function QueuePage() {
 
       {/* Issue Token Modal */}
       {issueForm && issueStep === 'form' && (
-        <div className="fixed inset-0 bg-black/40 z-40 flex items-center justify-center p-4" onClick={closeIssue}>
-          <div className="bg-white rounded-2xl shadow-xl w-full max-w-md" onClick={e => e.stopPropagation()}>
+        <Dialog label="Issue queue token" onClose={closeIssue} closeOnBackdrop overlayClass="z-40 bg-black/40" className="bg-white rounded-2xl shadow-xl w-full max-w-md">
             <div className="p-5 border-b border-gray-100 flex items-center justify-between">
               <h2 className="font-semibold text-gray-900">Issue Queue Token</h2>
-              <button onClick={closeIssue} className="text-gray-400 hover:text-gray-700">
+              <button aria-label="Close" onClick={closeIssue} className="text-gray-400 hover:text-gray-700">
                 <svg className="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                   <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M6 18L18 6M6 6l12 12" />
                 </svg>
@@ -576,8 +579,8 @@ export default function QueuePage() {
             </div>
             <div className="p-5 space-y-4">
               <div>
-                <label className="block text-xs font-medium text-gray-700 mb-1">Search Patient</label>
-                <input
+                <label htmlFor="queue-search-patient" className="block text-xs font-medium text-gray-700 mb-1">Search Patient</label>
+                <input id="queue-search-patient" autoFocus={!selectedPatient}
                   value={patientSearch}
                   onChange={e => setPatientSearch(e.target.value)}
                   placeholder="Name, phone or UHID…"
@@ -593,16 +596,17 @@ export default function QueuePage() {
                       onClick={() => { setSelectedPatient(p); setPatientSearch('') }}
                       className={`w-full text-left px-3 py-2 text-sm hover:bg-blue-50 transition-colors ${selectedPatient?.id === p.id ? 'bg-blue-50' : ''}`}
                     >
-                      <div className="font-medium">{p.first_name} {p.last_name}</div>
+                      <div className="font-medium">{fullName(p)}</div>
                       <div className="text-xs text-gray-400">{p.uhid} · {p.phone}</div>
                     </button>
                   ))}
                 </div>
               )}
 
-              {patientSearch.length >= 2 && patients.length === 0 && !selectedPatient && (
-                <p className="text-xs text-gray-500">
-                  No patients found.{' '}
+              {/* Also under a list of matches: a relative may share the phone number (HMS-R036) */}
+              {patientSearch.length >= 2 && !selectedPatient && (
+                <p className="text-xs text-gray-600">
+                  {patients.length === 0 ? 'No patients found.' : 'Not in the list?'}{' '}
                   <button
                     type="button"
                     onClick={() => setShowRegisterModal(true)}
@@ -616,18 +620,18 @@ export default function QueuePage() {
               {selectedPatient && (
                 <div className="bg-blue-50 rounded-lg px-3 py-2 text-sm flex items-center justify-between">
                   <span>
-                    <span className="font-medium">{selectedPatient.first_name} {selectedPatient.last_name}</span>
+                    <span className="font-medium">{fullName(selectedPatient)}</span>
                     <span className="text-xs text-blue-600 ml-2">{selectedPatient.uhid}</span>
                   </span>
-                  <button onClick={() => setSelectedPatient(null)} className="text-blue-400 hover:text-blue-700 text-xs">✕</button>
+                  <button aria-label="Choose another patient" onClick={() => setSelectedPatient(null)} className="text-blue-400 hover:text-blue-700 text-xs">✕</button>
                 </div>
               )}
               {/* A-48: ask for consent again when the notice changed or was never answered */}
               {selectedPatient && <PatientConsentPanel patientId={selectedPatient.id} canEdit={!viewOnly} />}
 
               <div>
-                <label className="block text-xs font-medium text-gray-700 mb-1">Priority</label>
-                <select value={priority} onChange={e => setPriority(e.target.value)}
+                <label htmlFor="queue-priority" className="block text-xs font-medium text-gray-700 mb-1">Priority</label>
+                <select id="queue-priority" value={priority} onChange={e => setPriority(e.target.value)}
                   className="w-full border border-gray-300 rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-primary/30">
                   <option value="normal">Normal</option>
                   <option value="senior_citizen">Senior Citizen</option>
@@ -638,16 +642,16 @@ export default function QueuePage() {
                 </select>
               </div>
               <div>
-                <label className="block text-xs font-medium text-gray-700 mb-1">Priority reason</label>
-                <input value={priorityReason} onChange={e => setPriorityReason(e.target.value)}
+                <label htmlFor="queue-priority-reason" className="block text-xs font-medium text-gray-700 mb-1">Priority reason</label>
+                <input id="queue-priority-reason" value={priorityReason} onChange={e => setPriorityReason(e.target.value)}
                   placeholder="Reason for priority assignment"
                   className="w-full border border-gray-300 rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-primary/30" />
               </div>
 
               {departments.length > 0 && (
                 <div>
-                  <label className="block text-xs font-medium text-gray-700 mb-1">Department</label>
-                  <select value={selectedDeptId} onChange={e => { setSelectedDeptId(e.target.value); setSelectedDoctorId('') }}
+                  <label htmlFor="queue-department" className="block text-xs font-medium text-gray-700 mb-1">Department</label>
+                  <select id="queue-department" value={selectedDeptId} onChange={e => { setSelectedDeptId(e.target.value); setSelectedDoctorId('') }}
                     className="w-full border border-gray-300 rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-primary/30">
                     <option value="">— Select department —</option>
                     {departments.map(d => <option key={d.id} value={d.id}>{d.name}</option>)}
@@ -657,11 +661,11 @@ export default function QueuePage() {
 
               {selectedDeptId && (
                 <div>
-                  <label className="block text-xs font-medium text-gray-700 mb-1">Doctor</label>
+                  <label htmlFor="queue-doctor" className="block text-xs font-medium text-gray-700 mb-1">Doctor</label>
                   {deptDoctors.length === 0 ? (
                     <p className="text-xs text-amber-600 bg-amber-50 rounded-lg px-3 py-2">No doctors found for this department</p>
                   ) : (
-                    <select value={selectedDoctorId} onChange={e => setSelectedDoctorId(e.target.value)}
+                    <select id="queue-doctor" value={selectedDoctorId} onChange={e => setSelectedDoctorId(e.target.value)}
                       className="w-full border border-gray-300 rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-primary/30">
                       <option value="">— Select doctor —</option>
                       {deptDoctors.map((d: Doctor) => <option key={d.id} value={d.id}>{d.full_name}</option>)}
@@ -684,8 +688,7 @@ export default function QueuePage() {
                 </button>
               </div>
             </div>
-          </div>
-        </div>
+        </Dialog>
       )}
 
       {/* Issue Token — Confirm Step */}
@@ -697,7 +700,7 @@ export default function QueuePage() {
         // Last visit calculation
         const today = new Date(); today.setHours(0, 0, 0, 0)
         const pastVisits = lastVisitHistory.filter(
-          (h: any) => !['registered', 'vitals_recorded', 'vitals_done', 'in_consultation', 'pre_billing'].includes(h.status)
+          (h: any) => wasSeen(h.status)
         )
         const lastVisit = pastVisits.length > 0 ? new Date(pastVisits[0].visit_date) : null
         const daysDiff = lastVisit ? Math.floor((today.getTime() - new Date(lastVisit).setHours(0,0,0,0)) / 86400000) : null
@@ -707,11 +710,10 @@ export default function QueuePage() {
           : null
 
         return (
-          <div className="fixed inset-0 bg-black/40 z-40 flex items-center justify-center p-4">
-            <div className="bg-white rounded-2xl shadow-xl w-full max-w-md">
+          <Dialog label="Confirm token issuance" onClose={closeIssue} overlayClass="z-40 bg-black/40" className="bg-white rounded-2xl shadow-xl w-full max-w-md">
               <div className="p-5 border-b border-gray-100 flex items-center justify-between">
                 <h2 className="font-semibold text-gray-900">Confirm Token Issuance</h2>
-                <button onClick={closeIssue} className="text-gray-400 hover:text-gray-700">
+                <button aria-label="Close" onClick={closeIssue} className="text-gray-400 hover:text-gray-700">
                   <svg className="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                     <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M6 18L18 6M6 6l12 12" />
                   </svg>
@@ -720,7 +722,7 @@ export default function QueuePage() {
               <div className="p-5 space-y-4">
                 {/* Summary card */}
                 <div className="bg-gray-50 rounded-xl divide-y divide-gray-200 border border-gray-200">
-                  <ConfirmRow label="Patient" value={`${selectedPatient!.first_name} ${selectedPatient!.last_name}`} sub={selectedPatient!.uhid} />
+                  <ConfirmRow label="Patient" value={fullName(selectedPatient!)} sub={selectedPatient!.uhid} />
                   <ConfirmRow label="Department" value={selDept?.name ?? '—'} />
                   <ConfirmRow label="Doctor" value={selDoctor ? `Dr. ${selDoctor.full_name}` : '—'} sub={selDoctor?.specialization} />
                   <ConfirmRow label="Priority" value={priority.replace('_', ' ')} highlight={priority === 'emergency' ? 'red' : priority === 'senior_citizen' ? 'yellow' : undefined} />
@@ -857,18 +859,16 @@ export default function QueuePage() {
                   </button>
                 </div>
               </div>
-            </div>
-          </div>
+          </Dialog>
         )
       })()}
 
       {/* Edit Token Modal */}
       {editToken && (
-        <div className="fixed inset-0 bg-black/40 z-40 flex items-center justify-center p-4" onClick={() => setEditToken(null)}>
-          <div className="bg-white rounded-2xl shadow-xl w-full max-w-md" onClick={e => e.stopPropagation()}>
+        <Dialog label={`Edit token ${editToken.token_no}`} onClose={() => setEditToken(null)} closeOnBackdrop overlayClass="z-40 bg-black/40" className="bg-white rounded-2xl shadow-xl w-full max-w-md">
             <div className="p-5 border-b border-gray-100 flex items-center justify-between">
               <h2 className="font-semibold text-gray-900">Edit Token #{editToken.token_no}</h2>
-              <button onClick={() => setEditToken(null)} className="text-gray-400 hover:text-gray-700">
+              <button aria-label="Close" onClick={() => setEditToken(null)} className="text-gray-400 hover:text-gray-700">
                 <svg className="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                   <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M6 18L18 6M6 6l12 12" />
                 </svg>
@@ -876,8 +876,8 @@ export default function QueuePage() {
             </div>
             <div className="p-5 space-y-4">
               <div>
-                <label className="block text-xs font-medium text-gray-700 mb-1">Priority</label>
-                <select value={editPriority} onChange={e => setEditPriority(e.target.value)}
+                <label htmlFor="queue-priority-2" className="block text-xs font-medium text-gray-700 mb-1">Priority</label>
+                <select id="queue-priority-2" value={editPriority} onChange={e => setEditPriority(e.target.value)}
                   className="w-full border border-gray-300 rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-primary/30">
                   <option value="normal">Normal</option>
                   <option value="senior_citizen">Senior Citizen</option>
@@ -888,14 +888,14 @@ export default function QueuePage() {
                 </select>
               </div>
               <div>
-                <label className="block text-xs font-medium text-gray-700 mb-1">Priority reason</label>
-                <input value={editPriorityReason} onChange={e => setEditPriorityReason(e.target.value)}
+                <label htmlFor="queue-priority-reason-2" className="block text-xs font-medium text-gray-700 mb-1">Priority reason</label>
+                <input id="queue-priority-reason-2" value={editPriorityReason} onChange={e => setEditPriorityReason(e.target.value)}
                   placeholder="Reason for priority assignment"
                   className="w-full border border-gray-300 rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-primary/30" />
               </div>
               <div>
-                <label className="block text-xs font-medium text-gray-700 mb-1">Department</label>
-                <select value={editDeptId} onChange={e => { setEditDeptId(e.target.value); setEditDoctorId('') }}
+                <label htmlFor="queue-department-2" className="block text-xs font-medium text-gray-700 mb-1">Department</label>
+                <select id="queue-department-2" value={editDeptId} onChange={e => { setEditDeptId(e.target.value); setEditDoctorId('') }}
                   className="w-full border border-gray-300 rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-primary/30">
                   <option value="">— No change —</option>
                   {departments.map(d => <option key={d.id} value={d.id}>{d.name}</option>)}
@@ -903,11 +903,11 @@ export default function QueuePage() {
               </div>
               {editDeptId && (
                 <div>
-                  <label className="block text-xs font-medium text-gray-700 mb-1">Doctor</label>
+                  <label htmlFor="queue-doctor-2" className="block text-xs font-medium text-gray-700 mb-1">Doctor</label>
                   {editDeptDoctors.length === 0 ? (
                     <p className="text-xs text-amber-600 bg-amber-50 rounded-lg px-3 py-2">No doctors found for this department</p>
                   ) : (
-                    <select value={editDoctorId} onChange={e => setEditDoctorId(e.target.value)}
+                    <select id="queue-doctor-2" value={editDoctorId} onChange={e => setEditDoctorId(e.target.value)}
                       className="w-full border border-gray-300 rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-primary/30">
                       <option value="">{editDeptId === (editToken.department_id ?? '') ? '— No change —' : '— Select doctor —'}</option>
                       {editDeptDoctors.map((d: Doctor) => <option key={d.id} value={d.id}>{d.full_name}</option>)}
@@ -945,14 +945,12 @@ export default function QueuePage() {
                 </button>
               </div>
             </div>
-          </div>
-        </div>
+        </Dialog>
       )}
 
       {/* Cancel Confirmation Modal */}
       {cancelToken && (
-        <div className="fixed inset-0 bg-black/40 z-40 flex items-center justify-center p-4" onClick={() => { setCancelToken(null); setCancelStep('confirm'); setCancelNotes('') }}>
-          <div className="bg-white rounded-2xl shadow-xl w-full max-w-sm" onClick={e => e.stopPropagation()}>
+        <Dialog label="Cancel visit" onClose={() => { setCancelToken(null); setCancelStep('confirm'); setCancelNotes('') }} closeOnBackdrop overlayClass="z-40 bg-black/40" className="bg-white rounded-2xl shadow-xl w-full max-w-sm">
             {cancelStep === 'confirm' ? (
               <>
                 <div className="p-5 space-y-3">
@@ -964,7 +962,7 @@ export default function QueuePage() {
                     </div>
                     <div>
                       <h3 className="font-semibold text-gray-900">Cancel Visit?</h3>
-                      <p className="text-sm text-gray-500">Token #{cancelToken.token_no} — {cancelToken.patient_name}</p>
+                      <p className="text-sm text-gray-500">Token #{cancelToken.token_no} — {cancelToken.patient_name} ({identityText(cancelToken)})</p>
                     </div>
                   </div>
                   <p className="text-sm text-gray-600">The visit, the appointment and the unpaid bill are cancelled together. This cannot be undone.</p>
@@ -992,10 +990,10 @@ export default function QueuePage() {
                 </div>
                 <div className="p-5 space-y-4">
                   <div>
-                    <label className="block text-xs font-medium text-gray-700 mb-1">
+                    <label htmlFor="queue-notes" className="block text-xs font-medium text-gray-700 mb-1">
                       Notes <span className="text-red-500">*</span>
                     </label>
-                    <textarea
+                    <textarea id="queue-notes"
                       value={cancelNotes}
                       onChange={e => setCancelNotes(e.target.value)}
                       rows={3}
@@ -1024,14 +1022,13 @@ export default function QueuePage() {
                 </div>
               </>
             )}
-          </div>
-        </div>
+        </Dialog>
       )}
 
       {showRegisterModal && (
         <RegisterPatientModal
           onClose={() => setShowRegisterModal(false)}
-          prefillPhone={/^\d/.test(patientSearch) ? patientSearch.replace(/\D/g, '').slice(0, 15) : undefined}
+          {...prefillFrom(patientSearch)}
           onSuccess={patient => {
             setSelectedPatient(patient)
             setPatientSearch('')

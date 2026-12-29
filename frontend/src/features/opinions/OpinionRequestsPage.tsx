@@ -7,6 +7,7 @@ import { opinionService, type OpinionCase, type OpinionText } from '@/services/o
 import { errorText, useRefreshOpinions } from './opinionHelpers'
 import { ReasonAction, UrgentBadge } from './shared'
 import ListState from '@/components/shared/ListState'
+import PageHeader from '@/components/shared/PageHeader'
 
 const VITALS: [string, string, string][] = [
   ['pulse', 'Pulse', '/min'], ['spo2', 'SpO₂', '%'], ['temperature', 'Temp', '°C'], ['respiratory_rate', 'Resp. rate', '/min'],
@@ -184,7 +185,7 @@ export default function OpinionRequestsPage() {
   return (
     <div className="flex flex-col gap-6 p-6 lg:flex-row">
       <div className="w-full shrink-0 space-y-4 lg:w-80">
-        <h1 className="text-xl font-semibold text-gray-900">Opinion requests</h1>
+        <PageHeader title="Opinion requests" />
         {isError && <ListState list={list} isEmpty={items.length === 0} empty={null} />}
         {groups.map(({ title, rows }, i) => (i === 0 || rows.length > 0) && (
           <section key={title} aria-label={title} className="overflow-hidden rounded-xl border border-gray-200 bg-white">
@@ -196,6 +197,7 @@ export default function OpinionRequestsPage() {
                   <button type="button" onClick={() => open(o.id)} aria-current={selected === o.id}
                     className={`block w-full px-4 py-3 text-left text-sm hover:bg-gray-50 ${selected === o.id ? 'bg-blue-50' : ''}`}>
                     <span className="flex flex-wrap items-center gap-2"><span className="font-medium text-gray-900">{o.patient_name}</span><UrgentBadge urgency={o.urgency} /></span>
+                    <span className="block text-xs font-medium text-gray-600">{o.uhid}</span>
                     <span className="block text-xs text-gray-600">From Dr. {o.from_doctor_name}{o.to_doctor_id ? '' : ' · to your department'}</span>
                     <span className="block text-xs text-gray-600">{o.status !== 'ANSWERED' ? 'To answer' : o.visit_needed ? 'You asked to see the patient' : 'Answered'}</span>
                   </button>

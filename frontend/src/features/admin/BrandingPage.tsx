@@ -11,12 +11,14 @@ import PatientScreenSettingsCard from './PatientScreenSettingsCard'
 import PrivacyNoticeCard from './PrivacyNoticeCard'
 import CertificateTemplatesCard from './CertificateTemplatesCard'
 import VitalFlagRangesCard from './VitalFlagRangesCard'
+import VitalRequirementsCard from './VitalRequirementsCard'
 import CriticalLabLimitsCard from './CriticalLabLimitsCard'
 import LabVerificationCard from './LabVerificationCard'
 import UhidSettingsCard from './UhidSettingsCard'
 import { Check, Palette, UploadCloud } from 'lucide-react'
 import { tenantService } from '@/services/tenantService'
 import { generateSuggestedPalettes, hslToCssValue, hexToHslColor, type SuggestedPalette } from '@/lib/colorTheme'
+import PageHeader from '@/components/shared/PageHeader'
 
 const DEFAULT_PRIMARY = '#2563eb'
 const DEFAULT_SECONDARY = '#eff6ff'
@@ -102,10 +104,7 @@ export default function BrandingPage() {
 
   return (
     <div className="p-6 space-y-6 max-w-4xl">
-      <div>
-        <h1 className="text-2xl font-bold text-gray-900">Hospital Branding</h1>
-        <p className="text-sm text-gray-500 mt-1">Your logo and colors apply across the app for every staff account at your hospital.</p>
-      </div>
+      <PageHeader title="Hospital Branding" note="Your logo and colors apply across the app for every staff account at your hospital." />
 
       <section className="bg-white border border-gray-200 rounded-xl p-5 space-y-4">
         <h2 className="font-semibold text-gray-900">Logo</h2>
@@ -182,6 +181,7 @@ export default function BrandingPage() {
       <OpinionFeesCard />
       <PrivacyNoticeCard />
       <CertificateTemplatesCard />
+      <VitalRequirementsCard />
       <VitalFlagRangesCard />
       <CriticalLabLimitsCard />
       <LabVerificationCard />

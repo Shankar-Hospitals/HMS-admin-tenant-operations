@@ -15,6 +15,7 @@ from fastapi import APIRouter, Depends, HTTPException, Query, status
 from sqlalchemy import and_, or_, select, text
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.core import roles as user_roles
 from app.api.dependencies import get_facility_id
 from app.core.dependencies import require_feature, require_role
 from app.db.engine import get_session
@@ -52,7 +53,7 @@ def _values(row: NurseRoster) -> dict:
 
 async def _validate_active_nurse_in_tenant(user_id: uuid.UUID, current_user: dict, session: AsyncSession) -> User:
     user = await session.get(User, user_id)
-    if not user or not user.is_active or user.role != "nurse":
+    if not user or not user.is_active or not user_roles.user_holds(user, "nurse"):
         raise HTTPException(status_code=422, detail="user_id must reference an active nurse")
     if str(user.tenant_id) != str(current_user.get("tenant_id")):
         # Cross-tenant nurse IDs are denied without confirming/denying existence.
@@ -162,7 +163,7 @@ async def list_roster(
         filters.append(NurseRoster.shift == shift)
     if not include_inactive:
         filters.append(NurseRoster.is_active == True)  # noqa: E712
-    if current_user.get("role") == "nurse":
+    if user_roles.confined_to(current_user, "nurse"):
         # A Nurse may only ever see their own roster — including entries where
         # they are recorded as the substitute.
         own_id = uuid.UUID(current_user["sub"])

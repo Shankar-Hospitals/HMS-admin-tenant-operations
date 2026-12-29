@@ -2,7 +2,7 @@ from typing import Optional
 import uuid
 from datetime import date, datetime
 
-from sqlalchemy import Boolean, Date, DateTime, ForeignKey, Integer, Sequence, String, Text
+from sqlalchemy import Boolean, Date, DateTime, ForeignKey, Integer, Sequence, String, Text, text
 from sqlalchemy.orm import Mapped, mapped_column
 
 from app.db.base import Base, TimestampMixin
@@ -18,8 +18,9 @@ class Patient(Base, TimestampMixin):
     id: Mapped[uuid.UUID] = mapped_column(primary_key=True, default=uuid.uuid4)
     uhid: Mapped[str] = mapped_column(String(20), unique=True, nullable=False, index=True)
     first_name: Mapped[str] = mapped_column(String(100), nullable=False)
-    last_name: Mapped[str] = mapped_column(String(100), nullable=False)
+    last_name: Mapped[str] = mapped_column(String(100), nullable=False)  # "" for a patient with one name (HMS-R036)
     dob: Mapped[Optional[date]] = mapped_column(Date)
+    dob_estimated: Mapped[bool] = mapped_column(Boolean, default=False, server_default=text("false"), nullable=False)  # HMS-R036: from an age
     age: Mapped[Optional[int]] = mapped_column(Integer)
     gender: Mapped[str] = mapped_column(String(10), nullable=False)  # male | female | other
     phone: Mapped[str] = mapped_column(String(15), nullable=False, index=True)

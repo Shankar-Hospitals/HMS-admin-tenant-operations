@@ -6,8 +6,8 @@
  * Row 3: Department performance table (all-time)
  * Row 4: Today's OPD summary + Appointments breakdown
  */
+import { useHasRole } from '@/lib/roles'
 import { useState } from 'react'
-import { useAuthStore } from '@/features/auth/authStore'
 import { PatientMessagesToday } from './PatientMessagesCard'
 import { SetupNotice } from './SetupChecklistPage'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
@@ -15,6 +15,9 @@ import apiClient from '@/services/apiClient'
 import { tenantService } from '@/services/tenantService'
 import { CopyButton } from '@/components/shared/CopyButton'
 import { useViewOnly } from '@/hooks/useViewOnly'
+import ConfirmDialog from '@/components/shared/ConfirmDialog'
+import ListTable from '@/components/shared/ListTable'
+import PageHeader from '@/components/shared/PageHeader'
 
 interface StaffRole { role: string; count: number }
 interface DeptStat { name: string; total: number; completed: number; in_progress: number }
@@ -114,9 +117,11 @@ function DisplayBoardCard() {
     queryFn: () => tenantService.getDisplayToken(),
   })
 
+  const [asking, setAsking] = useState(false)
   const { mutate: rotate, isPending: rotating } = useMutation({
     meta: { failed: 'The display link was not changed.' },
     mutationFn: () => tenantService.rotateDisplayToken(),
+    onSettled: () => setAsking(false),
     onSuccess: () => qc.invalidateQueries({ queryKey: ['display-token'] }),
   })
 
@@ -132,7 +137,7 @@ function DisplayBoardCard() {
         <div className="h-10 bg-gray-100 rounded-lg animate-pulse" />
       ) : (
         <div className="flex flex-col sm:flex-row gap-3 sm:items-center">
-          <input
+          <input aria-label="Token display address"
             readOnly
             value={fullUrl}
             className="flex-1 border border-gray-300 rounded-lg px-3 py-2 text-xs text-gray-600 bg-gray-50"
@@ -144,9 +149,7 @@ function DisplayBoardCard() {
               className="px-3 py-2 rounded-lg border border-gray-300 text-xs font-medium text-gray-700 hover:bg-gray-50"
             />
             <button
-              onClick={() => {
-                if (confirm('Rotating will immediately disconnect any TV boards using the current URL. Continue?')) rotate()
-              }}
+              onClick={() => setAsking(true)}
               disabled={rotating}
               className="px-3 py-2 rounded-lg border border-red-200 text-xs font-medium text-red-700 hover:bg-red-50 disabled:opacity-60"
             >
@@ -158,13 +161,18 @@ function DisplayBoardCard() {
       <p className="text-xs text-gray-400 mt-2">
         Open this URL on the waiting-area TV/display board. Rotating immediately revokes the old link.
       </p>
+      {asking && (
+        <ConfirmDialog title="Change the display link?" confirmLabel="Change the link" danger pending={rotating} onConfirm={() => rotate()} onClose={() => setAsking(false)}>
+          Every TV board that uses the current address stops at once and needs the new one.
+        </ConfirmDialog>
+      )}
     </div>
   )
 }
 
 export default function AdminDashboard() {
   const viewOnly = useViewOnly()
-  const role = useAuthStore(state => state.user?.role)
+  const isAdmin = useHasRole('hospital_admin')
   const [indentPeriod, setIndentPeriod] = useState<'week' | 'month' | 'year'>('month')
 
   const { data: s, isLoading, dataUpdatedAt } = useQuery<AdminStats>({
@@ -215,10 +223,7 @@ export default function AdminDashboard() {
     <div className="p-6 space-y-6">
       {/* Header */}
       <div className="flex items-start justify-between">
-        <div>
-          <h1 className="text-2xl font-bold text-gray-900">Command Center</h1>
-          <p className="text-sm text-gray-500 mt-0.5">{todayLabel}</p>
-        </div>
+        <PageHeader title="Command Center" note={<>{todayLabel}</>} />
         {lastRefresh && (
           <span className="text-xs text-gray-400 mt-1">Last updated {lastRefresh} · auto-refreshes every 60s</span>
         )}
@@ -287,8 +292,8 @@ export default function AdminDashboard() {
       </div>
 
       {/* HMS-R023: only the hospital admin may read these */}
-      {role === 'hospital_admin' && <SetupNotice />}
-      {role === 'hospital_admin' && <PatientMessagesToday />}
+      {isAdmin && <SetupNotice />}
+      {isAdmin && <PatientMessagesToday />}
 
       {/* Row 2: Service status panels (Billing only for roles that may see money) */}
       <div className={`grid grid-cols-1 gap-4 ${showMoney ? 'md:grid-cols-3' : 'md:grid-cols-2'}`}>
@@ -420,8 +425,8 @@ export default function AdminDashboard() {
           <span className="text-sm font-semibold text-gray-700">Department Performance</span>
           <span className="text-xs text-gray-400">All-time visits</span>
         </div>
-        <div className="overflow-x-auto">
-          <table className="w-full text-sm">
+        <div>
+          <ListTable className="w-full text-sm">
             <thead>
               <tr className="bg-gray-50">
                 <th className="px-5 py-2.5 text-left text-xs font-semibold text-gray-500 uppercase tracking-wide">Department</th>
@@ -459,7 +464,7 @@ export default function AdminDashboard() {
                 )
               })}
             </tbody>
-          </table>
+          </ListTable>
         </div>
       </div>
 

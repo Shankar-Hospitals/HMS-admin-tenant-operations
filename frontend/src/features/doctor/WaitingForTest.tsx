@@ -1,6 +1,7 @@
 /** A-61: a patient sent for an ECG, lab test or other test mid-consultation. */
 import { useState } from 'react'
 import type { Visit } from '@/types/common'
+import { PatientIdentityLine } from '@/components/shared/PatientHeader'
 
 function minutesSince(iso: string) {
   return Math.max(0, Math.floor((Date.now() - new Date(iso).getTime()) / 60_000))
@@ -36,6 +37,7 @@ export function WaitingForTestList({ visits, selectedId, onOpen, onCallBackIn }:
                 <span className="text-xs bg-emerald-100 text-emerald-800 px-2 py-0.5 rounded-full font-semibold">Back</span>
               )}
             </div>
+            <PatientIdentityLine patient={visit} />
             {wait.note && <p className="text-xs text-gray-600">{wait.note}</p>}
             {wait.tests.map((test, i) => (
               <p key={i} className="text-xs text-gray-600">{test.name}: {test.done ? 'finished' : 'pending'}</p>

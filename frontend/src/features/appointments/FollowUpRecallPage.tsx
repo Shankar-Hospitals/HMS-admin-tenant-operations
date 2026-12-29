@@ -3,6 +3,7 @@ import { useMemo, useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { followUpRecallService, type RecallItem, type RecallStatus } from '@/services/followUpRecallService'
 import ListState from '@/components/shared/ListState'
+import PageHeader from '@/components/shared/PageHeader'
 
 const inputCls = 'rounded border border-gray-300 px-2 py-1 text-sm'
 const LABELS: Record<RecallStatus, string> = { NO_ANSWER: 'No answer', CALLED: 'Called', BOOKED: 'Booked', DECLINED: 'Declined' }
@@ -60,11 +61,7 @@ export default function FollowUpRecallPage() {
   const rows = doctor ? data.filter(r => r.doctor_name === doctor) : data
   return (
     <div className="max-w-4xl space-y-4 p-6">
-      <div>
-        <h1 className="text-2xl font-semibold text-gray-900">Follow-up recall</h1>
-        <p className="text-sm text-gray-500">Patients whose follow-up date has passed and who have not come back or booked.
-          Booked and declined drop off the list.</p>
-      </div>
+      <PageHeader title="Follow-up recall" note="Patients whose follow-up date has passed and who have not come back or booked. Booked and declined drop off the list." />
       <div className="flex flex-wrap items-center gap-3 text-sm">
         <label className="flex items-center gap-1">Due since
           <input aria-label="Due since" type="date" value={dateFrom} onChange={e => setDateFrom(e.target.value)} className={inputCls} />

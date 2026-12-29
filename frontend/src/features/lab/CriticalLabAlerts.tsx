@@ -3,6 +3,7 @@
  * A doctor sees their own patients', and a colleague's once nobody has answered; so does the hospital admin.
  * The lab sees all of them and records who was told by phone.
  */
+import { useHasRole } from '@/lib/roles'
 import { useCallback, useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { AlertTriangle } from 'lucide-react'
@@ -15,9 +16,9 @@ import { criticalText } from './criticalText'
 const ROLES = ['doctor', 'lab_technician', 'hospital_admin']
 
 export default function CriticalLabAlerts() {
-  const role = useAuthStore(s => s.user?.role)
+  const allowed = useHasRole(...ROLES)
   const hasLab = useAuthStore(s => s.hasFeature('lab'))
-  return role && ROLES.includes(role) && hasLab ? <AlertList /> : null
+  return allowed && hasLab ? <AlertList /> : null
 }
 
 function AlertList() {

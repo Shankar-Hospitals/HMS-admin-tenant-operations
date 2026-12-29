@@ -48,7 +48,7 @@ describe('LabPage', () => {
   it('opens result entry and submits values through the dedicated result endpoint', async () => {
     renderPage()
     fireEvent.click(await screen.findByRole('button', { name: 'Enter Results' }))
-    expect(await screen.findByRole('heading', { name: 'Enter Lab Results' })).toBeInTheDocument()
+    expect(await screen.findByRole('heading', { name: /^Enter Lab Results/ })).toBeInTheDocument()
     fireEvent.change(screen.getByPlaceholderText('Enter value…'), { target: { value: '15.2' } })
     fireEvent.change(screen.getByPlaceholderText(/Observations/), { target: { value: 'Repeat confirmed' } })
     fireEvent.click(screen.getByRole('button', { name: 'Save Results' }))

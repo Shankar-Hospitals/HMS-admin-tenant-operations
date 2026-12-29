@@ -5,6 +5,7 @@
 import { useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { translationService, type TranslationKind } from '@/services/translationService'
+import ListTable from '@/components/shared/ListTable'
 
 const KIND_LABELS: Record<TranslationKind, string> = {
   frequency: 'Frequency', timing: 'Timing', route: 'Route', label: 'Words and heading', medicine: 'Medicines',
@@ -71,7 +72,7 @@ export default function PrescriptionLanguageCard() {
               <h3 className="text-sm font-medium text-gray-800">{KIND_LABELS[kind]}
                 {catalogue.missing[kind]?.length ? <span className="ml-2 text-xs text-amber-700">{catalogue.missing[kind]!.length} not translated</span> : null}
               </h3>
-              <table className="w-full text-sm">
+              <ListTable cards={false} className="w-full text-sm">
                 <tbody>
                   {catalogue.standard_keys.filter(k => k.kind === kind).map(k => {
                     const id = `${k.kind}:${k.source_key}`
@@ -90,7 +91,7 @@ export default function PrescriptionLanguageCard() {
                     )
                   })}
                 </tbody>
-              </table>
+              </ListTable>
             </div>
           ))}
           <div>

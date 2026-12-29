@@ -238,7 +238,7 @@ export default function PosScreen() {
   }
 
   return (
-    <div className="min-h-screen bg-gray-950 text-white flex flex-col items-center justify-center select-none">
+    <div className="min-h-screen on-dark bg-gray-950 text-white flex flex-col items-center justify-center select-none">
       {/* Status dot */}
       <div className="absolute top-4 right-4 flex items-center gap-2 text-xs text-gray-500">
         <span
@@ -327,7 +327,7 @@ function PairingForm({ onPaired }: { onPaired: (credential: string) => void }) {
   const valid = isKioskCredential(trimmed)
 
   return (
-    <div className="min-h-screen bg-gray-950 text-white flex flex-col items-center justify-center px-8">
+    <div className="min-h-screen on-dark bg-gray-950 text-white flex flex-col items-center justify-center px-8">
       <form
         className="w-full max-w-md space-y-4"
         onSubmit={(e) => {

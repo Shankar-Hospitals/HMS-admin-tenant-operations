@@ -18,6 +18,10 @@ import { criticalText, flagLabel } from './criticalText'
 import ListState from '@/components/shared/ListState'
 import LabReportButton from '@/components/shared/LabReportButton'
 import RejectSampleDialog from './RejectSampleDialog'
+import PatientHeader, { PatientIdentityLine } from '@/components/shared/PatientHeader'
+import StatusBadge from '@/components/shared/StatusBadge'
+import Dialog from '@/components/shared/Dialog'
+import PageHeader from '@/components/shared/PageHeader'
 
 const STATUS_FLOW: Record<string, { next: string; label: string; color: string } | null> = {
   ordered:          { next: 'sample_pending',   label: 'Await Sample',     color: 'blue' },
@@ -28,17 +32,6 @@ const STATUS_FLOW: Record<string, { next: string; label: string; color: string }
   verified:         { next: 'completed',         label: 'Complete Order',   color: 'green' },
   completed:        null,
   rejected:         { next: 'sample_pending',    label: 'Take new sample',  color: 'blue' },
-}
-
-const STATUS_BADGE: Record<string, string> = {
-  ordered:          'bg-gray-100 text-gray-600',
-  sample_pending:   'bg-gray-100 text-gray-600',
-  sample_collected: 'bg-blue-100 text-blue-700',
-  processing:       'bg-purple-100 text-purple-700',
-  result_ready:     'bg-green-100 text-green-700',
-  verified:         'bg-green-100 text-green-700',
-  completed:        'bg-green-100 text-green-700',
-  rejected:         'bg-red-100 text-red-600',
 }
 
 export default function LabPage() {
@@ -139,12 +132,7 @@ export default function LabPage() {
 
   return (
     <div className="p-6 space-y-6">
-      <div>
-        <h1 className="text-2xl font-semibold text-gray-900">Laboratory Orders</h1>
-        <p className="text-sm text-gray-500 mt-0.5">
-          {active.length - rejected.length} active · {resulted.length} resulted · {rejected.length} to take again
-        </p>
-      </div>
+      <PageHeader title="Laboratory Orders" note={<>{active.length - rejected.length} active · {resulted.length} resulted · {rejected.length} to take again</>} />
 
       {verifyError && !toConfirm && (
         <p role="alert" className="text-sm text-red-700">{errorMessage(verifyError, 'The results could not be verified. Try again.')}</p>
@@ -185,9 +173,9 @@ export default function LabPage() {
       {rejecting && <RejectSampleDialog order={rejecting} onClose={() => setRejecting(null)} />}
 
       {toConfirm && (
-        <div className="fixed inset-0 !mt-0 bg-black/40 z-50 flex items-center justify-center p-4">
-          <div role="alertdialog" aria-modal="true" aria-labelledby="confirm-critical" className="bg-white rounded-2xl shadow-xl w-full max-w-lg p-5 space-y-4">
-            <h2 id="confirm-critical" className="font-semibold text-red-800">Critical result for {toConfirm.order.patient_name || 'this patient'}</h2>
+        <Dialog alert label="Confirm critical values" onClose={() => setToConfirm(null)} className="bg-white rounded-2xl shadow-xl w-full max-w-lg p-5 space-y-4">
+            <h2 className="font-semibold text-red-800">Critical result for {toConfirm.order.patient_name || 'this patient'}</h2>
+            <PatientIdentityLine patient={toConfirm.order} />
             <ul className="space-y-1 text-sm font-medium text-gray-900">
               {toConfirm.critical.map(value => <li key={value.key}>{criticalText(value)}</li>)}
             </ul>
@@ -202,33 +190,31 @@ export default function LabPage() {
                 {verifying ? 'Saving…' : 'Values are correct, verify'}
               </button>
             </div>
-          </div>
-        </div>
+        </Dialog>
       )}
 
       {/* Enter Results Modal */}
       {enterResultsFor && (
-        <div className="fixed inset-0 bg-black/40 z-50 flex items-center justify-center p-4" onClick={() => setEnterResultsFor(null)}>
-          <div className="bg-white rounded-2xl shadow-xl w-full max-w-2xl max-h-[90vh] flex flex-col" onClick={e => e.stopPropagation()}>
+        <Dialog label="Enter lab results" onClose={() => setEnterResultsFor(null)} closeOnBackdrop className="bg-white rounded-2xl shadow-xl w-full max-w-2xl max-h-[90vh] flex flex-col">
             {/* Header */}
             <div className="p-5 border-b border-gray-100 flex items-center justify-between shrink-0">
               <div>
-                <h2 className="font-semibold text-gray-900">Enter Lab Results</h2>
+                <PatientHeader patient={enterResultsFor} as="h2" title="Enter Lab Results" />
                 <p className="text-xs text-gray-500 mt-0.5">
-                  {enterResultsFor.patient_name} · {enterResultsFor.doctor_name ? `Dr. ${enterResultsFor.doctor_name}` : ''}
+                  {enterResultsFor.doctor_name ? `Dr. ${enterResultsFor.doctor_name}` : ''}
                 </p>
               </div>
-              <button onClick={() => setEnterResultsFor(null)} className="text-gray-400 hover:text-gray-600 text-xl leading-none">×</button>
+              <button aria-label="Close" onClick={() => setEnterResultsFor(null)} className="text-gray-400 hover:text-gray-600 text-xl leading-none">×</button>
             </div>
 
             {/* Body */}
             <div className="p-5 space-y-5 overflow-y-auto flex-1">
               {/* Lab Notes */}
               <div>
-                <label className="text-xs font-semibold text-gray-500 uppercase tracking-wide mb-1.5 block">
+                <label htmlFor="lab-lab-notes-optional" className="text-xs font-semibold text-gray-500 uppercase tracking-wide mb-1.5 block">
                   Lab Notes <span className="normal-case font-normal text-gray-400">(optional)</span>
                 </label>
-                <textarea
+                <textarea id="lab-lab-notes-optional"
                   value={labNotes}
                   onChange={e => setLabNotes(e.target.value)}
                   rows={3}
@@ -239,14 +225,14 @@ export default function LabPage() {
 
               {/* Per-test results */}
               <div>
-                <label className="text-xs font-semibold text-gray-500 uppercase tracking-wide mb-1.5 block">
+                <label htmlFor="lab-results-optional" className="text-xs font-semibold text-gray-500 uppercase tracking-wide mb-1.5 block">
                   Results <span className="normal-case font-normal text-gray-400">(optional)</span>
                 </label>
                 <div className="space-y-2">
                   {Object.keys(testResults).map(test => (
                     <div key={test} className="flex items-center gap-3">
                       <span className="text-sm text-gray-700 w-1/3 truncate">{test}</span>
-                      <input
+                      <input id="lab-results-optional"
                         value={testResults[test]}
                         onChange={e => setTestResults(p => ({ ...p, [test]: e.target.value }))}
                         placeholder="Enter value…"
@@ -282,7 +268,7 @@ export default function LabPage() {
                     Click to select file
                   </button>
                 )}
-                <input
+                <input aria-label="Report file"
                   ref={fileRef}
                   type="file"
                   accept=".pdf,.jpg,.jpeg,.png"
@@ -306,8 +292,7 @@ export default function LabPage() {
                 {submitting ? 'Saving…' : 'Save Results'}
               </button>
             </div>
-          </div>
-        </div>
+        </Dialog>
       )}
     </div>
   )
@@ -417,10 +402,9 @@ function LabOrderCard({
         <div className="flex-1">
           <div className="flex items-center gap-2 mb-1">
             <p className="font-semibold text-gray-900">{order.patient_name || 'Patient'}</p>
-            <span className={`px-2 py-0.5 rounded-full text-xs font-medium ${STATUS_BADGE[order.status] || ''}`}>
-              {order.status.replace(/_/g, ' ')}
-            </span>
+            <StatusBadge kind="lab" status={order.status} />
           </div>
+          <PatientIdentityLine patient={order} />
           <p className="text-xs text-gray-400">
             {order.doctor_name ? `Dr. ${order.doctor_name}` : ''} · {new Date(order.ordered_at).toLocaleTimeString()}
           </p>

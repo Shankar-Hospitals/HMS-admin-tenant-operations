@@ -4,6 +4,8 @@ from typing import Literal, Optional
 
 from pydantic import BaseModel, Field, field_validator
 
+from app.schemas.patient_identity import PatientIdentity
+
 
 AppointmentStatusLiteral = Literal[
     "held", "scheduled", "confirmed", "checked_in", "completed", "cancelled", "no_show"
@@ -66,7 +68,7 @@ class AppointmentStatusUpdate(BaseModel):
     status: AppointmentStatusLiteral
 
 
-class AppointmentRead(BaseModel):
+class AppointmentRead(PatientIdentity):
     id: uuid.UUID
     patient_id: uuid.UUID
     doctor_id: uuid.UUID

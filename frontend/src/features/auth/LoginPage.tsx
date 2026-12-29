@@ -1,29 +1,29 @@
-import { useState } from 'react'
-import { useForm } from 'react-hook-form'
-import { zodFormResolver } from '@/lib/zodFormResolver'
-import { z } from 'zod'
+import { useState, type FormEvent } from 'react'
 import { Eye, EyeOff } from 'lucide-react'
 import { useLogin } from './useLogin'
 import { loginErrorMessage } from './loginError'
 
-const schema = z.object({
-  login_id: z.string().min(1, 'Enter your email or username'),
-  password: z.string().min(6, 'Password must be at least 6 characters'),
-})
-
-type FormValues = z.infer<typeof schema>
-
+// No form library: this is the first screen, and the libraries are a quarter of what it would have to load (HMS-R041).
 export default function LoginPage() {
   const { mutate: login, isPending, error } = useLogin()
   const [passwordVisible, setPasswordVisible] = useState(false)
 
-  const {
-    register,
-    handleSubmit,
-    formState: { errors },
-  } = useForm<FormValues>({ resolver: zodFormResolver(schema) })
+  const [values, setValues] = useState({ login_id: '', password: '' })
+  const [submitted, setSubmitted] = useState(false)
+  const errors = submitted ? {
+    login_id: values.login_id ? '' : 'Enter your email or username',
+    password: values.password.length >= 6 ? '' : 'Password must be at least 6 characters',
+  } : { login_id: '', password: '' }
 
-  const onSubmit = (values: FormValues) => login(values)
+  const onSubmit = (event: FormEvent<HTMLFormElement>) => {
+    event.preventDefault()
+    setSubmitted(true)
+    // Read from the form: a browser that fills in a saved password does not always tell React.
+    const form = new FormData(event.currentTarget)
+    const typed = { login_id: String(form.get('login_id') ?? ''), password: String(form.get('password') ?? '') }
+    setValues(typed)
+    if (typed.login_id && typed.password.length >= 6) login(typed)
+  }
 
   return (
     <div className="min-h-screen flex items-center justify-center bg-gray-50">
@@ -42,32 +42,38 @@ export default function LoginPage() {
 
         {/* Card */}
         <div className="bg-white rounded-2xl shadow-sm border border-gray-200 p-8">
-          <form onSubmit={handleSubmit(onSubmit)} className="space-y-5" noValidate>
+          <form onSubmit={onSubmit} className="space-y-5" noValidate>
             {/* Email or Username */}
             <div>
-              <label className="block text-sm font-medium text-gray-700 mb-1.5">
+              <label htmlFor="login-email-or-username" className="block text-sm font-medium text-gray-700 mb-1.5">
                 Email or Username
               </label>
-              <input
-                {...register('login_id')}
+              <input id="login-email-or-username"
+                name="login_id"
+                value={values.login_id}
+                onChange={e => setValues(v => ({ ...v, login_id: e.target.value }))}
+                aria-invalid={!!errors.login_id}
                 type="text"
                 autoComplete="username"
                 className="w-full px-3.5 py-2.5 rounded-lg border border-gray-300 text-sm focus:outline-none focus:ring-2 focus:ring-primary focus:border-primary transition"
                 placeholder="you@hospital.in or your username"
               />
               {errors.login_id && (
-                <p className="mt-1 text-xs text-red-600">{errors.login_id.message}</p>
+                <p className="mt-1 text-xs text-red-600">{errors.login_id}</p>
               )}
             </div>
 
             {/* Password */}
             <div>
-              <label className="block text-sm font-medium text-gray-700 mb-1.5">
+              <label htmlFor="login-password" className="block text-sm font-medium text-gray-700 mb-1.5">
                 Password
               </label>
               <div className="relative">
-                <input
-                  {...register('password')}
+                <input id="login-password"
+                  name="password"
+                  value={values.password}
+                  onChange={e => setValues(v => ({ ...v, password: e.target.value }))}
+                  aria-invalid={!!errors.password}
                   type={passwordVisible ? 'text' : 'password'}
                   autoComplete="current-password"
                   className="w-full px-3.5 py-2.5 pr-11 rounded-lg border border-gray-300 text-sm focus:outline-none focus:ring-2 focus:ring-primary focus:border-primary transition"
@@ -84,7 +90,7 @@ export default function LoginPage() {
                 </button>
               </div>
               {errors.password && (
-                <p className="mt-1 text-xs text-red-600">{errors.password.message}</p>
+                <p className="mt-1 text-xs text-red-600">{errors.password}</p>
               )}
             </div>
 

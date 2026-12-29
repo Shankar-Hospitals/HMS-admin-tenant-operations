@@ -1,3 +1,4 @@
+import { rolesOf } from '@/lib/roles'
 import { useEffect, useRef } from 'react'
 import { useAuthStore } from '@/features/auth/authStore'
 import { canSubscribe } from './wsChannels'
@@ -85,6 +86,7 @@ function closeIfIdle(key: string) {
  */
 export function useWebSocket(channel: string, onMessage: MessageHandler) {
   const { accessToken, user } = useAuthStore()
+  const allowed = canSubscribe(rolesOf(user), channel)
   // Keep a stable ref to the latest handler so we can update it without
   // re-subscribing (avoids tearing down the shared WS on every render).
   const handlerRef = useRef<MessageHandler>(onMessage)
@@ -92,7 +94,7 @@ export function useWebSocket(channel: string, onMessage: MessageHandler) {
 
   useEffect(() => {
     if (!accessToken || !user?.tenantSchema) return
-    if (!canSubscribe(user.role, channel)) return
+    if (!allowed) return
 
     const protocol = window.location.protocol === 'https:' ? 'wss' : 'ws'
     const url = `${protocol}://${window.location.host}/ws/${user.tenantSchema}/${channel}?token=${accessToken}`
@@ -111,7 +113,7 @@ export function useWebSocket(channel: string, onMessage: MessageHandler) {
       // Delay idle-close slightly so a page transition doesn't thrash the socket
       setTimeout(() => closeIfIdle(key), 500)
     }
-  }, [accessToken, user?.tenantSchema, user?.role, channel])
+  }, [accessToken, user?.tenantSchema, allowed, channel])
   // NOTE: onMessage is intentionally excluded — we read it via ref instead
 }
 

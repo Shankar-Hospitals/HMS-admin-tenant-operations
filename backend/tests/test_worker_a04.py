@@ -282,12 +282,15 @@ def test_expired_lease_is_reclaimed_and_stale_worker_cannot_overwrite(schema):
         [event_id] = await _insert_events(schema, 1)
         pool_a, pool_b = _Pool(), _Pool()
         registry = HandlerRegistry()
-        a = _consumer(pool_a, registry, lease_seconds=1)
+        a = _consumer(pool_a, registry, lease_seconds=300)
         b = _consumer(pool_b, registry, lease_seconds=300)
         try:
             [claimed_by_a] = await a.claim(schema)
             assert await b.claim(schema) == []          # lease still held by A
-            await asyncio.sleep(1.2)                    # A "crashes"; lease expires
+            # A "crashes"; its lease expires. Set in the database: a one-second lease ran out by itself on a slow machine.
+            async with pool_b.factory() as session:
+                await session.execute(text(f'UPDATE "{schema}".outbox_events SET available_at = now() - interval \'1 second\''))
+                await session.commit()
             [claimed_by_b] = await b.claim(schema)
             assert claimed_by_b.attempts == 2
             # A wakes up and reports failure: must not touch B's claim

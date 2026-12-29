@@ -6,6 +6,7 @@ from pydantic import BaseModel, StringConstraints, model_validator
 from typing_extensions import Annotated
 
 from app.schemas.lab_critical import CriticalAlertSummary
+from app.schemas.patient_identity import PatientIdentity
 
 
 class LabTestItem(BaseModel):
@@ -21,7 +22,7 @@ class LabOrderCreate(BaseModel):
     tests: List[LabTestItem]
 
 
-class LabOrderRead(BaseModel):
+class LabOrderRead(PatientIdentity):
     id: uuid.UUID
     visit_id: uuid.UUID
     facility_id: Optional[uuid.UUID] = None
@@ -84,6 +85,7 @@ class NurseLabOrderRead(BaseModel):
     id: uuid.UUID
     patient_id: uuid.UUID
     patient_name: str
+    uhid: Optional[str] = None  # no age or sex: decision CD-RA-03
     visit_id: uuid.UUID
     appointment_id: Optional[uuid.UUID] = None
     doctor_name: Optional[str] = None
@@ -99,6 +101,7 @@ class ReceptionLabOrderRead(BaseModel):
     id: uuid.UUID
     patient_id: uuid.UUID
     patient_name: str
+    uhid: Optional[str] = None  # no age or sex: decision CD-RA-03
     visit_id: uuid.UUID
     appointment_id: Optional[uuid.UUID] = None
     test_names: list[str]

@@ -6,6 +6,8 @@ interface AuthUser {
   email: string
   fullName: string
   role: string
+  /** HMS-R069: further roles next to the main one. Read them through src/lib/roles.ts. */
+  extraRoles?: string[]
   tenantSchema: string
   hospitalName: string
   mustChangePassword: boolean
@@ -72,6 +74,7 @@ export const useAuthStore = create<AuthState>()(
             email: '',
             fullName: (payload.full_name as string) ?? '',
             role: (payload.role as string) ?? '',
+            extraRoles: Array.isArray(payload.extra_roles) ? (payload.extra_roles as string[]) : [],
             tenantSchema: (payload.tenant_schema as string) ?? '',
             hospitalName: (payload.hospital_name as string) ?? '',
             mustChangePassword: Boolean(payload.must_change_password),

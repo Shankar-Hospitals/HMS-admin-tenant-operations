@@ -15,6 +15,6 @@ export const STAFF_CHANNEL_ROLES: Record<string, readonly string[]> = {
   'pos:payment': ['hospital_admin', 'receptionist', 'billing_officer'],
 }
 
-export function canSubscribe(role: string | undefined | null, channel: string): boolean {
-  return Boolean(role) && (STAFF_CHANNEL_ROLES[channel] ?? []).includes(role as string)
+export function canSubscribe(roles: string | readonly string[], channel: string): boolean {
+  return [roles].flat().some(role => (STAFF_CHANNEL_ROLES[channel] ?? []).includes(role))
 }

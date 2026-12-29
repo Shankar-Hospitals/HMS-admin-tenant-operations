@@ -2,6 +2,8 @@ import { useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { masterDataService } from '@/services/masterDataService'
 import apiClient from '@/services/apiClient'
+import ListTable from '@/components/shared/ListTable'
+import PageHeader from '@/components/shared/PageHeader'
 
 type Tab = 'locations' | 'suppliers' | 'generic-medicines' | 'dosage-forms' | 'routes' | 'manufacturers' | 'medicine-products' | 'formulary'
 type FormValue = string | boolean
@@ -118,10 +120,7 @@ export default function PharmacyAdminPage() {
     <div className="p-6 space-y-5">
       <div>
         <div className="flex items-center justify-between gap-4">
-          <div>
-            <h1 className="text-2xl font-bold text-gray-900">Pharmacy Master Data</h1>
-            <p className="text-sm text-gray-500 mt-1">Set up pharmacy locations, medicines, products, and formulary records.</p>
-          </div>
+          <PageHeader title="Pharmacy Master Data" note="Set up pharmacy locations, medicines, products, and formulary records." />
           <a href="/admin/pharmacy/purchase-orders" className="px-3 py-2 rounded-lg border border-primary text-primary text-sm font-medium hover:bg-primary/5 whitespace-nowrap">
             Purchase Orders
           </a>
@@ -134,12 +133,12 @@ export default function PharmacyAdminPage() {
       <div className="grid grid-cols-1 xl:grid-cols-[minmax(0,1fr)_360px] gap-5 items-start">
         <section className="bg-white border border-gray-200 rounded-xl overflow-hidden">
           <div className="p-4 border-b border-gray-200 flex gap-3">
-            <input value={query} onChange={event => setQuery(event.target.value)} placeholder="Search records" className="flex-1 border border-gray-300 rounded-lg px-3 py-2 text-sm" />
+            <input aria-label="Search records" value={query} onChange={event => setQuery(event.target.value)} placeholder="Search records" className="flex-1 border border-gray-300 rounded-lg px-3 py-2 text-sm" />
             <button type="button" onClick={() => { setForm({}); setEditingId(null) }} className="px-3 py-2 rounded-lg bg-primary text-white text-sm">New</button>
           </div>
           {isLoading && <p className="p-5 text-sm text-gray-500">Loading records…</p>}
           {isError && <p className="p-5 text-sm text-red-600">Could not load records.</p>}
-          {!isLoading && !isError && <div className="overflow-x-auto"><table className="w-full text-sm"><thead className="bg-gray-50 text-left text-xs uppercase text-gray-500"><tr><th className="px-4 py-3">Record</th><th className="px-4 py-3">Status</th><th className="px-4 py-3 text-right">Actions</th></tr></thead><tbody className="divide-y divide-gray-100">{data.map(item => <tr key={String(item.id)}><td className="px-4 py-3"><div className="font-medium text-gray-900">{displayValue(item.location_name ?? item.supplier_name ?? item.name ?? item.brand_name ?? item.code ?? item.medicine_product_id)}</div><div className="text-xs text-gray-500">{displayValue(item.location_code ?? item.supplier_code ?? item.code ?? item.department_id)}</div></td><td className="px-4 py-3">{item.active === false || item.is_active === false ? <span className="text-gray-400">Inactive</span> : <span className="text-emerald-700">Active</span>}</td><td className="px-4 py-3 text-right space-x-2">{tab !== 'locations' && <><button type="button" onClick={() => beginEdit(item)} className="text-primary hover:underline">Edit</button>{item.is_active !== false && <button type="button" onClick={() => deactivateMutation.mutate(String(item.id))} className="text-red-600 hover:underline">Deactivate</button>}</>}</td></tr>)}</tbody></table>{data.length === 0 && <p className="p-5 text-sm text-gray-500">{tab === 'locations' ? 'No pharmacy location exists. Create the first location to establish facility context.' : 'No records found.'}</p>}</div>}
+          {!isLoading && !isError && <div><ListTable actions className="w-full text-sm"><thead className="bg-gray-50 text-left text-xs uppercase text-gray-500"><tr><th className="px-4 py-3">Record</th><th className="px-4 py-3">Status</th><th className="px-4 py-3 text-right">Actions</th></tr></thead><tbody className="divide-y divide-gray-100">{data.map(item => <tr key={String(item.id)}><td className="px-4 py-3"><div className="font-medium text-gray-900">{displayValue(item.location_name ?? item.supplier_name ?? item.name ?? item.brand_name ?? item.code ?? item.medicine_product_id)}</div><div className="text-xs text-gray-500">{displayValue(item.location_code ?? item.supplier_code ?? item.code ?? item.department_id)}</div></td><td className="px-4 py-3">{item.active === false || item.is_active === false ? <span className="text-gray-400">Inactive</span> : <span className="text-emerald-700">Active</span>}</td><td className="px-4 py-3 text-right space-x-2">{tab !== 'locations' && <><button type="button" onClick={() => beginEdit(item)} className="text-primary hover:underline">Edit</button>{item.is_active !== false && <button type="button" onClick={() => deactivateMutation.mutate(String(item.id))} className="text-red-600 hover:underline">Deactivate</button>}</>}</td></tr>)}</tbody></ListTable>{data.length === 0 && <p className="p-5 text-sm text-gray-500">{tab === 'locations' ? 'No pharmacy location exists. Create the first location to establish facility context.' : 'No records found.'}</p>}</div>}
         </section>
         <section className="bg-white border border-gray-200 rounded-xl p-5">
           <h2 className="font-semibold text-gray-900">{editingId ? 'Edit record' : 'Add record'}</h2>

@@ -15,8 +15,8 @@ from app.db.engine import get_session
 from app.models.tenant.patient import Patient
 from app.models.tenant.visit import Visit, VisitStatus
 from app.models.tenant.vitals import Vitals
-from app.schemas.vitals import VitalFlagRanges, VitalsCreate, VitalsRead
-from app.services import hospital_settings, vital_flags
+from app.schemas.vitals import VitalFlagRanges, VitalLevels, VitalRules, VitalsCreate, VitalsRead
+from app.services import hospital_settings, vital_flags, vital_requirements
 from app.services.outbox import EventType, emit_event
 from app.services.audit_service import get_audit_request_context, record_audit
 from app.services.visit_workflow import VisitTransitionSource, VisitWorkflowService
@@ -65,6 +65,41 @@ async def set_flag_ranges(payload: VitalFlagRanges, session: AsyncSession = Depe
     return {"ranges": vital_flags.merge(overrides)}
 
 
+@router.get("/requirements", response_model=VitalRules)
+async def get_requirements(session: AsyncSession = Depends(get_session),
+                           _: dict = Depends(require_role("hospital_admin"))):
+    """HMS-R037: the hospital's rules; none means that every vital is required."""
+    return {"rules": await vital_requirements.get_rules(session)}
+
+
+@router.put("/requirements", response_model=VitalRules)
+async def set_requirements(payload: VitalRules, session: AsyncSession = Depends(get_session),
+                           current_user: dict = Depends(require_role("hospital_admin"))):
+    """HMS-R037: replace the hospital's rules."""
+    rules = payload.model_dump(mode="json")["rules"]
+    try:
+        await vital_requirements.validate(session, rules)
+    except vital_requirements.RuleError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+    old = await vital_requirements.get_rules(session)
+    await hospital_settings.set_setting(session, vital_requirements.SETTING_KEY, rules,
+                                        updated_by=uuid.UUID(current_user["sub"]))
+    record_audit(session, current_user=current_user, action="UPDATE", resource_type="vital_requirements",
+                 resource_id=vital_requirements.SETTING_KEY, old_value={"rules": old}, new_value={"rules": rules})
+    await session.commit()
+    return {"rules": rules}
+
+
+@router.get("/requirements/{visit_id}", response_model=VitalLevels)
+async def get_visit_requirements(visit_id: uuid.UUID, session: AsyncSession = Depends(get_session),
+                                 _: dict = Depends(require_role("nurse", "doctor", "hospital_admin"))):
+    """HMS-R037: what the form of this visit asks for, by its department and the patient's age."""
+    visit = await session.get(Visit, visit_id)
+    if not visit:
+        raise HTTPException(status_code=404, detail="Visit not found")
+    return {"levels": await vital_requirements.levels_for_visit(session, visit, await session.get(Patient, visit.patient_id))}
+
+
 @router.post("", response_model=VitalsRead, status_code=status.HTTP_201_CREATED)
 async def record_vitals(
     payload: VitalsCreate,
@@ -98,6 +133,14 @@ async def record_vitals(
             detail="Pre-vitals have already been completed for this visit and cannot be re-submitted.",
         )
 
+    patient = await session.get(Patient, visit.patient_id)
+    if payload.status == "completed":
+        still = vital_requirements.missing(payload, await vital_requirements.levels_for_visit(session, visit, patient))
+        if still:
+            raise HTTPException(status_code=422, detail="Still needed before the patient goes to the doctor: "
+                                f"{', '.join(still)}. Enter each one, or say why a measurement was not taken.")
+    not_taken = vital_requirements.reasons_to_keep(payload)
+
     if visit.status == VisitStatus.WAITING_FOR_NURSE.value:
         try:
             await VisitWorkflowService.transition(
@@ -110,8 +153,6 @@ async def record_vitals(
         except ValueError as exc:
             raise HTTPException(status_code=400, detail=str(exc)) from exc
 
-    patient = await session.get(Patient, visit.patient_id)
-
     bmi_value: float | None = None
     if payload.weight and payload.height and payload.height > 0:
         height_m = payload.height / 100
@@ -120,7 +161,7 @@ async def record_vitals(
     now = datetime.now(timezone.utc)
     was_draft_before = existing is not None
     old_snapshot = (
-        {f: getattr(existing, f) for f in _VITALS_FIELDS} | {"status": existing.status}
+        {f: getattr(existing, f) for f in _VITALS_FIELDS} | {"status": existing.status, "not_taken": existing.not_taken}
         if existing else None
     )
 
@@ -129,6 +170,7 @@ async def record_vitals(
         for field in _VITALS_FIELDS:
             setattr(vitals, field, getattr(payload, field))
         vitals.bmi = bmi_value
+        vitals.not_taken = not_taken
         vitals.status = payload.status
         vitals.recorded_by_user_id = uuid.UUID(current_user["sub"])
         if vitals.started_at is None:
@@ -141,6 +183,7 @@ async def record_vitals(
             uhid=patient.uhid if patient else None,
             **{f: getattr(payload, f) for f in _VITALS_FIELDS},
             bmi=bmi_value,
+            not_taken=not_taken,
             status=payload.status,
             recorded_by_user_id=uuid.UUID(current_user["sub"]),
             started_at=now,
@@ -180,7 +223,8 @@ async def record_vitals(
             patient_id=visit.patient_id,
             visit_id=visit.id,
             old_value=old_snapshot,
-            new_value={f: getattr(vitals, f) for f in _VITALS_FIELDS} | {"status": vitals.status, "bmi": vitals.bmi},
+            new_value={f: getattr(vitals, f) for f in _VITALS_FIELDS} | {
+                "status": vitals.status, "bmi": vitals.bmi, "not_taken": vitals.not_taken},
             reason="draft updated" if was_draft_before else "vitals created",
         )
         await session.commit()

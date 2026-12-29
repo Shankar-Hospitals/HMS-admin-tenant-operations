@@ -43,7 +43,8 @@ apiClient.interceptors.response.use(
   async (error) => {
     noteFailure(error)
     const originalRequest = error.config
-    if (error.response?.status === 401 && !originalRequest._retry) {
+    // A wrong password is not an ended session: the sign-in page says so itself.
+    if (error.response?.status === 401 && !originalRequest._retry && originalRequest.url !== '/auth/login') {
       originalRequest._retry = true
       const { refreshToken, markSessionExpired } = useAuthStore.getState()
       if (!refreshToken) {

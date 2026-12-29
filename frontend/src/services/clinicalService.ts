@@ -112,6 +112,8 @@ export type BillState = 'unpaid' | 'part_paid' | 'paid'
 
 /** A row of the billing home (HMS-R009). `no_bill`: a visit of today that nobody has billed yet. Money is text, as sent. */
 export interface BillingWorkItem {
+  patient_age?: string | null
+  patient_gender?: string | null
   id: string
   visit_id: string
   patient_name: string
@@ -281,11 +283,12 @@ export const userService = {
     username?: string
     full_name: string
     role: string
+    extra_roles?: string[]
     gender: string
     send_via: string
   }) => apiClient.post<import('@/types/common').StaffUser & { temp_password: string; delivery_status: DeliveryStatus }>('/users', data).then(r => r.data),
 
-  update: (id: string, data: { full_name?: string; is_active?: boolean }) =>
+  update: (id: string, data: { full_name?: string; is_active?: boolean; extra_roles?: string[] }) =>
     apiClient.patch<import('@/types/common').StaffUser>(`/users/${id}`, data).then(r => r.data),
 
   /** The new password comes back once, for the admin to hand over when the message was not sent (HMS-R023). */

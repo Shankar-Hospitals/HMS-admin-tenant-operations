@@ -18,6 +18,9 @@ import type { Invoice } from '@/types/common'
 import BillingHome from './BillingHome'
 import { ProceduresToBill } from '@/features/procedures/ProcedurePanels'
 import OpinionDesk from '@/features/opinions/OpinionDesk'
+import PatientHeader from '@/components/shared/PatientHeader'
+import StatusBadge from '@/components/shared/StatusBadge'
+import PageHeader from '@/components/shared/PageHeader'
 
 const PAYMENT_METHODS = [
   { value: 'cash', label: 'Cash', icon: '💵' },
@@ -163,14 +166,14 @@ function VisitBilling({ visitId }: { visitId: string }) {
   return (
     <div className="p-6 max-w-3xl space-y-6">
       <div className="flex items-center justify-between">
-        <div>
-          <h1 className="text-2xl font-semibold text-gray-900">Billing</h1>
-          {visit && <p className="text-sm text-gray-500 mt-0.5">Patient: <strong>{visit.patient_name}</strong></p>}
+        <div className="min-w-0 space-y-2">
+          <PageHeader title="Billing" />
+          {visit && <PatientHeader patient={visit} as="h2" />}
         </div>
         {step === 'paid' && (
-          <button onClick={() => navigate(returnTo === 'queue' ? '/queue' : returnTo === 'nurse' ? '/nurse' : '/billing')}
+          <button onClick={() => navigate(returnTo === 'queue' ? '/queue' : '/billing')}
             className="bg-green-600 text-white px-4 py-2 rounded-lg text-sm font-medium hover:bg-green-700">
-            {returnTo === 'queue' ? 'Back to Queue' : returnTo === 'nurse' ? 'Back to Nurse Station' : 'New Billing'}
+            {returnTo === 'queue' ? 'Back to Queue' : 'New Billing'}
           </button>
         )}
       </div>
@@ -199,8 +202,6 @@ function VisitBilling({ visitId }: { visitId: string }) {
           <p className="text-xs text-green-600">
             {returnTo === 'queue'
               ? 'Patient added to nurse queue.'
-              : returnTo === 'nurse'
-              ? 'Additional charges billed.'
               : 'Visit closed. Patient discharge complete.'}
           </p>
         </div>
@@ -216,7 +217,7 @@ function VisitBilling({ visitId }: { visitId: string }) {
             <div className="bg-white rounded-xl border border-gray-200 p-5 space-y-2">
               <div className="flex items-center justify-between">
                 <h2 className="text-sm font-semibold text-gray-700">Already on this visit&apos;s bill</h2>
-                <span className="text-xs text-gray-500 capitalize">{openBill.status.replace('_', ' ')}</span>
+                <StatusBadge kind="bill" status={openBill.status} />
               </div>
               {openBill.line_items?.map((li, i) => (
                 <SumRow key={i} label={li.description} value={`₹${Number(li.amount).toFixed(2)}`} />
@@ -241,7 +242,7 @@ function VisitBilling({ visitId }: { visitId: string }) {
                 const isFixedFee = i === 0 && consultationFeeFixed && !billHasConsultation
                 return (
                   <div key={i} className={`flex items-center gap-3 px-5 py-3 ${isFixedFee ? 'bg-blue-50/50' : ''}`}>
-                    <input
+                    <input aria-label={`Service, line ${i + 1}`}
                       value={row.description}
                       onChange={e => updateRow(i, 'description', e.target.value)}
                       readOnly={isFixedFee}
@@ -250,7 +251,7 @@ function VisitBilling({ visitId }: { visitId: string }) {
                     />
                     <div className="relative w-32">
                       <span className="absolute left-3 top-1/2 -translate-y-1/2 text-gray-400 text-sm">₹</span>
-                      <input
+                      <input aria-label={`Amount, line ${i + 1}`}
                         value={row.amount}
                         onChange={e => updateRow(i, 'amount', e.target.value)}
                         readOnly={isFixedFee}
@@ -263,7 +264,7 @@ function VisitBilling({ visitId }: { visitId: string }) {
                     {isFixedFee ? (
                       <span title="Set by doctor's profile" className="text-blue-400 text-xs select-none w-4">🔒</span>
                     ) : lineItems.length > 1 ? (
-                      <button onClick={() => removeRow(i)} className="text-gray-400 hover:text-red-500">
+                      <button aria-label={`Remove line ${i + 1}`} onClick={() => removeRow(i)} className="text-gray-400 hover:text-red-500">
                         <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                           <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M6 18L18 6M6 6l12 12" />
                         </svg>
@@ -278,8 +279,8 @@ function VisitBilling({ visitId }: { visitId: string }) {
             <div className="px-5 py-4 bg-gray-50 border-t border-gray-200 space-y-2">
               <SumRow label="Subtotal" value={`₹${subtotal.toFixed(2)}`} />
               <div className="flex items-center justify-between">
-                <label className="text-sm text-gray-500">Discount (₹)</label>
-                <input value={discount} onChange={e => setDiscount(e.target.value)} type="number" min="0"
+                <label htmlFor="billing-discount" className="text-sm text-gray-500">Discount (₹)</label>
+                <input id="billing-discount" value={discount} onChange={e => setDiscount(e.target.value)} type="number" min="0"
                   className="w-28 text-right border border-gray-300 rounded-lg px-3 py-1.5 text-sm focus:outline-none focus:ring-2 focus:ring-primary/30" />
               </div>
               <p className="text-xs text-gray-400">GST is worked out per line from the service tariff when the charges are added.</p>

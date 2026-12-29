@@ -21,6 +21,14 @@ describe('sign-in and password forms say why they did not submit', () => {
     expect(login).not.toHaveBeenCalled()
   })
 
+  it('login sends what was typed', () => {
+    render(<MemoryRouter><LoginPage /></MemoryRouter>)
+    fireEvent.change(screen.getByLabelText('Email or Username'), { target: { value: 'desk' } })
+    fireEvent.change(screen.getByLabelText('Password'), { target: { value: 'secret-1' } })
+    fireEvent.submit(document.querySelector('form')!)
+    expect(login).toHaveBeenCalledWith({ login_id: 'desk', password: 'secret-1' })
+  })
+
   it('change password', async () => {
     render(<MemoryRouter><ChangePasswordPage /></MemoryRouter>)
     const fill = (name: string, value: string) =>

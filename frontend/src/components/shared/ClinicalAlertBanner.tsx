@@ -8,7 +8,7 @@ import { patientClinicalService, type AllergySeverity, type AllergyType } from '
  */
 export default function ClinicalAlertBanner({ patientId, canEdit = false }: { patientId?: string; canEdit?: boolean }) {
   const qc = useQueryClient()
-  const { data } = useQuery({
+  const { data, isError } = useQuery({
     queryKey: ['patient-banner', patientId],
     queryFn: () => patientClinicalService.banner(patientId!),
     enabled: !!patientId,
@@ -30,10 +30,13 @@ export default function ClinicalAlertBanner({ patientId, canEdit = false }: { pa
     },
   })
 
+  // Silence would read as "no allergies".
+  if (patientId && isError && !data) {
+    return <p role="alert" className="rounded-lg border border-red-300 bg-red-50 px-4 py-3 text-sm text-red-900">Allergies could not be loaded. Ask the patient, and reload the page.</p>
+  }
   if (!patientId || !data) return null
   const { allergies, alerts, known_no_allergies: nka } = data
   const hasWarnings = allergies.length > 0 || alerts.length > 0
-  if (!hasWarnings && !canEdit && !nka) return null
 
   return (
     <div className={`rounded-lg border px-4 py-3 ${hasWarnings ? 'border-red-300 bg-red-50 text-red-900' : 'border-gray-200 bg-gray-50 text-gray-700'}`}
@@ -52,9 +55,9 @@ export default function ClinicalAlertBanner({ patientId, canEdit = false }: { pa
         </div>
       ) : nka ? (
         <p className="text-sm">No known allergies</p>
-      ) : canEdit ? (
+      ) : (
         <p className="text-sm">No allergies recorded</p>
-      ) : null}
+      )}
       {alerts.length > 0 && (
         <ul className="mt-1 space-y-1 text-sm">
           {alerts.map(alert => (

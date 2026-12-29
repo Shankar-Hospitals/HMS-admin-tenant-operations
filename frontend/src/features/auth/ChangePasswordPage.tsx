@@ -102,11 +102,7 @@ export default function ChangePasswordPage() {
                     Change Again
                   </button>
                   <button
-                    onClick={() => {
-                      const role = useAuthStore.getState().user?.role ?? ''
-                      const target = role === 'doctor' ? '/doctor/consultation' : role === 'nurse' ? '/nurse/vitals' : role === 'pharmacist' ? '/pharmacy' : role === 'lab_technician' ? '/lab' : '/dashboard'
-                      navigate(target, { replace: true })
-                    }}
+                    onClick={() => navigate('/dashboard', { replace: true })}
                     className="flex-1 px-4 py-2 bg-primary text-white rounded-lg text-sm font-medium hover:bg-primary/90"
                   >
                     Continue
@@ -117,11 +113,11 @@ export default function ChangePasswordPage() {
               <form onSubmit={handleSubmit(onSubmit)} className="space-y-4">
                 {/* Current password */}
                 <div className="space-y-1">
-                  <label className="block text-sm font-medium text-gray-700">
+                  <label htmlFor="change-password-current-password" className="block text-sm font-medium text-gray-700">
                     Current Password
                   </label>
                   <div className="relative">
-                    <input
+                    <input id="change-password-current-password"
                       {...register('current_password')}
                       type={visibleFields.current_password ? 'text' : 'password'}
                       autoComplete="current-password"
@@ -141,9 +137,9 @@ export default function ChangePasswordPage() {
 
                 {/* New password */}
                 <div className="space-y-1">
-                  <label className="block text-sm font-medium text-gray-700">New Password</label>
+                  <label htmlFor="change-password-new-password" className="block text-sm font-medium text-gray-700">New Password</label>
                   <div className="relative">
-                    <input
+                    <input id="change-password-new-password"
                       {...register('new_password')}
                       type={visibleFields.new_password ? 'text' : 'password'}
                       autoComplete="new-password"
@@ -161,11 +157,11 @@ export default function ChangePasswordPage() {
 
                 {/* Confirm password */}
                 <div className="space-y-1">
-                  <label className="block text-sm font-medium text-gray-700">
+                  <label htmlFor="change-password-confirm-new-password" className="block text-sm font-medium text-gray-700">
                     Confirm New Password
                   </label>
                   <div className="relative">
-                    <input
+                    <input id="change-password-confirm-new-password"
                       {...register('confirm_password')}
                       type={visibleFields.confirm_password ? 'text' : 'password'}
                       autoComplete="new-password"

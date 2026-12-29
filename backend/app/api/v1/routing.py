@@ -6,6 +6,7 @@ from fastapi import APIRouter, Depends, HTTPException, Query, Response
 from sqlalchemy import case, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.core import roles as user_roles
 from app.core.dependencies import require_role
 from app.api.dependencies import get_facility_id
 from app.db.engine import get_session
@@ -73,10 +74,12 @@ async def list_route_steps(
     own steps, also of patients still on their way; a doctor sees their own patients."""
     role = current_user.get("role")
     q = (q or "").strip()
-    owned = {role_: destination_ for destination_, role_ in DESTINATION_ROLES.items()}.get(role)
+    # Only department roles: their own steps. With reception, nurse or manager among the roles: everything.
+    owned = ([d for d, r in DESTINATION_ROLES.items() if user_roles.holds(current_user, r)]
+             if user_roles.confined_to(current_user, *DESTINATION_ROLES.values()) else [])
     stmt = select(PatientRouteStep).join(PatientRoute, PatientRoute.id == PatientRouteStep.route_id).where(PatientRoute.facility_id == facility_id)
     if owned:
-        stmt = stmt.where(PatientRouteStep.destination == owned)
+        stmt = stmt.where(PatientRouteStep.destination.in_(owned))
     if destination:
         stmt = stmt.where(PatientRouteStep.destination == destination.upper())
     if status:
@@ -106,10 +109,10 @@ async def list_route_steps(
         stmt = stmt.where(PatientRouteStep.created_at >= start)
         order = (PatientRouteStep.presentation_deadline_at,)
     steps = await worklist.fetch(session, stmt, order_by=order, key=PatientRouteStep.id, page=page, page_size=page_size, response=response)
-    return await _work_items(session, steps, role)
+    return await _work_items(session, steps, user_roles.held(current_user))
 
 
-async def _work_items(session: AsyncSession, steps: list[PatientRouteStep], role: str | None) -> list[PatientRouteWorkItem]:
+async def _work_items(session: AsyncSession, steps: list[PatientRouteStep], roles: list[str]) -> list[PatientRouteWorkItem]:
     routes = await worklist.load(session, PatientRoute, (s.route_id for s in steps))
     patients = await worklist.load(session, Patient, (r.patient_id for r in routes.values()))
     visits = await worklist.load(session, Visit, (s.visit_id for s in steps))
@@ -121,11 +124,11 @@ async def _work_items(session: AsyncSession, steps: list[PatientRouteStep], role
         item = PatientRouteWorkItem.model_validate(step)
         route, visit = routes[step.route_id], visits[step.visit_id]
         patient, doctor = patients[route.patient_id], doctors.get(visit.doctor_id)
-        item.patient_name = f"{patient.first_name} {patient.last_name}"
+        item.patient_name = f"{patient.first_name} {patient.last_name}".strip()
         item.uhid = patient.uhid
         item.token_no = tokens.get(step.visit_id)
         item.doctor_name = doctor.full_name if doctor else None
-        item.actions = allowed_actions(role, step.destination, step.status)
+        item.actions = allowed_actions(roles, step.destination, step.status)
         items.append(item)
     return items
 

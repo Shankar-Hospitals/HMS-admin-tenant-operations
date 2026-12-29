@@ -47,4 +47,13 @@ describe('renewing a session (HMS-R025)', () => {
     await expect(apiClient.get('/list')).rejects.toBeInstanceOf(AxiosError)
     expect(useAuthStore.getState()).toMatchObject({ accessToken: null, sessionExpired: false })
   })
+
+  it('a wrong password on the sign-in page is not an ended session (HMS-R069)', async () => {
+    for (const tokens of [{ accessToken: null, refreshToken: null }, { accessToken: 'old', refreshToken: 'r1' }]) {
+      useAuthStore.setState(tokens)
+      await expect(apiClient.post('/auth/login', {})).rejects.toBeInstanceOf(AxiosError)
+      expect(useAuthStore.getState()).toMatchObject({ ...tokens, sessionExpired: false })
+    }
+    expect(refresh).not.toHaveBeenCalled()
+  })
 })
