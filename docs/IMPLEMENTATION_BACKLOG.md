@@ -1053,6 +1053,11 @@ are no longer offered Indents, which the server always refused them. An address 
 silently opening the home page. A test fails when two routes share an address or when a menu item, home or link leads
 nowhere.
 
+### [x] HMS-R041 Load screens faster
+Each screen's code is fetched when it is first opened. The scripts needed to sign in went from about 1,350 kB to 385 kB
+before compression, and the build fails above 400 kB. The sign-in form no longer needs the form libraries. If a screen's
+file is gone because HMS was updated while the tab was open, the page says so and offers a reload.
+
 ### [ ] HMS-R069 One login, several roles
 Approved 29 Dec, after the planned Release 1 tasks. See the review backlog.
 

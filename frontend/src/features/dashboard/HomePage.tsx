@@ -1,10 +1,12 @@
 /** HMS-R038: "/dashboard" takes each role to its own work. */
 import { Navigate } from 'react-router-dom'
 import { useAuthStore } from '@/features/auth/authStore'
-import AdminDashboard from '@/features/admin/AdminDashboard'
 import { usePharmacyCapabilities } from '@/hooks/usePharmacyCapabilities'
 import { homePath } from '@/lib/home'
+import { lazyPage } from '@/lib/lazyPage'
 import { P34_PERMISSIONS } from '@/services/pharmacyDashboardService'
+
+const AdminDashboard = lazyPage(() => import('@/features/admin/AdminDashboard'))
 
 export default function HomePage() {
   const role = useAuthStore(s => s.user?.role ?? '')

@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react'
+import { Suspense, useEffect, useRef, useState } from 'react'
 import { Outlet, useLocation, useNavigate } from 'react-router-dom'
 import { Menu } from 'lucide-react'
 import { useAuthStore } from '@/features/auth/authStore'
@@ -6,6 +6,7 @@ import { useTenantBranding } from '@/hooks/useTenantBranding'
 import { mayLeave } from '@/lib/leaveGuard'
 import CriticalLabAlerts from '@/features/lab/CriticalLabAlerts'
 import { ConnectionBanner, WriteErrorNotice } from './FailureNotices'
+import { PageLoading } from './PageLoading'
 import Sidebar from './Sidebar'
 import hospitalLogo from '../../../logo/hospital-logo-design-vector-medical-cross_53876-136743.avif'
 
@@ -144,7 +145,7 @@ export default function AppLayout() {
 
         {/* Page content */}
         <div className="flex-1 overflow-y-auto">
-          <Outlet />
+          <Suspense fallback={<PageLoading />}><Outlet /></Suspense>
         </div>
       </main>
     </div>

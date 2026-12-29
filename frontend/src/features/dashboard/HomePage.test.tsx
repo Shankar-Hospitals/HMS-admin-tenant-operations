@@ -1,3 +1,4 @@
+import { Suspense } from 'react'
 import { cleanup, render, screen } from '@testing-library/react'
 import { MemoryRouter, Route, Routes, useLocation } from 'react-router-dom'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
@@ -12,7 +13,7 @@ const ALL = ['opd_queue', 'appointments', 'vitals', 'pharmacy', 'lab', 'billing'
 const Where = () => { const { pathname, search } = useLocation(); return <p data-testid="at">{pathname + search}</p> }
 function open(role: string, features = ALL) {
   useAuthStore.setState({ user: { role } as never, features })
-  render(<MemoryRouter initialEntries={['/dashboard']}><Routes><Route path="/dashboard" element={<HomePage />} /><Route path="*" element={<Where />} /></Routes></MemoryRouter>)
+  render(<Suspense fallback={null}><MemoryRouter initialEntries={['/dashboard']}><Routes><Route path="/dashboard" element={<HomePage />} /><Route path="*" element={<Where />} /></Routes></MemoryRouter></Suspense>)
 }
 
 beforeEach(() => vi.mocked(usePharmacyCapabilities).mockReturnValue({ isLoading: false, hasPermission: () => true } as never))
@@ -41,9 +42,9 @@ it('store manager without the stock permission goes to indents, not round in cir
   expect(screen.getByTestId('at')).toHaveTextContent('/indent')
 })
 
-it.each(['hospital_admin', 'operations_manager'])('%s keeps the dashboard', role => {
+it.each(['hospital_admin', 'operations_manager'])('%s keeps the dashboard', async role => {
   open(role)
-  expect(screen.getByText('admin dashboard')).toBeInTheDocument()
+  expect(await screen.findByText('admin dashboard')).toBeInTheDocument()
 })
 
 it('says so when a role has no screens', () => {

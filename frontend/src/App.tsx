@@ -1,61 +1,66 @@
+import { Suspense } from 'react'
 import { createBrowserRouter, RouterProvider, Routes, Route, Navigate, useNavigate } from 'react-router-dom'
 import ProtectedRoute from '@/components/shared/ProtectedRoute'
 import NotFoundPage from '@/components/shared/NotFoundPage'
 import RoleGuard from '@/components/shared/RoleGuard'
 import FeatureGuard from '@/components/shared/FeatureGuard'
-import AppLayout from '@/components/shared/Layout'
 import LoginPage from '@/features/auth/LoginPage'
-import PatientsPage from '@/features/patients/PatientsPage'
-import QueuePage from '@/features/queue/QueuePage'
-import TokenDisplayPage from '@/features/queue/TokenDisplayPage'
-import NurseVitalsPage from '@/features/nurse/NurseVitalsPage'
-import RosterPage from '@/features/nurse/RosterPage'
-import ConsultationPage from '@/features/doctor/ConsultationPage'
-import PrescriptionPage from '@/features/doctor/PrescriptionPage'
-import LabResultsPage from '@/features/doctor/LabResultsPage'
-import OpinionRequestsPage from '@/features/opinions/OpinionRequestsPage'
-import BillingPage from '@/features/billing/BillingPage'
-import BillingApprovalsPage from '@/features/billing/BillingApprovalsPage'
-import CashShiftPage from '@/features/billing/CashShiftPage'
-import MisReportsPage from '@/features/reports/MisReportsPage'
-import ClinicalReportsPage from '@/features/reports/ClinicalReportsPage'
-import PosScreen from '@/features/billing/PosScreen'
-import DoctorsAdminPage from '@/features/admin/DoctorsAdminPage'
-import DoctorSchedulesPage from '@/features/admin/DoctorSchedulesPage'
-import UsersAdminPage from '@/features/admin/UsersAdminPage'
-import BrandingPage from '@/features/admin/BrandingPage'
-import SetupChecklistPage from '@/features/admin/SetupChecklistPage'
-import NurseRosterAdminPage from '@/features/admin/NurseRosterAdminPage'
-import IntegrationsAdminPage from '@/features/admin/IntegrationsAdminPage'
-import NotificationTemplatesPage from '@/features/admin/NotificationTemplatesPage'
-import PatientMergePage from '@/features/admin/PatientMergePage'
-import DisruptionsPage from '@/features/appointments/DisruptionsPage'
-import AppointmentsPage from '@/features/appointments/AppointmentsPage'
-import FollowUpRecallPage from '@/features/appointments/FollowUpRecallPage'
-import RegisterVisitPage from '@/features/reception/RegisterVisitPage'
-import ChangePasswordPage from '@/features/auth/ChangePasswordPage'
-import PharmacyPage from '@/features/pharmacy/PharmacyPage'
-import RetailSalePage from '@/features/pharmacy/RetailSalePage'
-import PurchaseOrderPage from '@/features/pharmacy/PurchaseOrderPage'
-import GoodsReceiptPage from '@/features/pharmacy/GoodsReceiptPage'
-import PatientReturnsPage from '@/features/pharmacy/PatientReturnsPage'
-import SupplierReturnsPage from '@/features/pharmacy/SupplierReturnsPage'
-import QuarantinePage from '@/features/pharmacy/QuarantinePage'
-import P32OperationsPage from '@/features/pharmacy/P32OperationsPage'
-import InventoryCountPage from '@/features/pharmacy/InventoryCountPage'
-import PharmacyDashboardPage from '@/features/pharmacy/PharmacyDashboardPage'
-import LabPage from '@/features/lab/LabPage'
 import HomePage from '@/features/dashboard/HomePage'
-import TenantsPage from '@/features/super_admin/TenantsPage'
-import RequisitionsPage from '@/features/requisitions/RequisitionsPage'
-import PharmacyAdminPage from '@/features/admin/PharmacyAdminPage'
-import PatientPicturesPage from '@/features/patient-screen/PatientPicturesPage'
-import PatientRoutingPage from '@/features/routing/PatientRoutingPage'
 
 import { useAuthStore } from '@/features/auth/authStore'
 import TenantBranding from '@/components/shared/TenantBranding'
+import { lazyPage } from '@/lib/lazyPage'
+import { PageLoading } from '@/components/shared/PageLoading'
 import PermissionGuard from '@/components/shared/PermissionGuard'
 import { P34_PERMISSIONS } from '@/services/pharmacyDashboardService'
+
+// Fetched when first opened (HMS-R041). The menu and the frame are not needed to sign in.
+const AppLayout = lazyPage(() => import('@/components/shared/Layout'))
+const PatientsPage = lazyPage(() => import('@/features/patients/PatientsPage'))
+const QueuePage = lazyPage(() => import('@/features/queue/QueuePage'))
+const TokenDisplayPage = lazyPage(() => import('@/features/queue/TokenDisplayPage'))
+const NurseVitalsPage = lazyPage(() => import('@/features/nurse/NurseVitalsPage'))
+const RosterPage = lazyPage(() => import('@/features/nurse/RosterPage'))
+const ConsultationPage = lazyPage(() => import('@/features/doctor/ConsultationPage'))
+const PrescriptionPage = lazyPage(() => import('@/features/doctor/PrescriptionPage'))
+const LabResultsPage = lazyPage(() => import('@/features/doctor/LabResultsPage'))
+const OpinionRequestsPage = lazyPage(() => import('@/features/opinions/OpinionRequestsPage'))
+const BillingPage = lazyPage(() => import('@/features/billing/BillingPage'))
+const BillingApprovalsPage = lazyPage(() => import('@/features/billing/BillingApprovalsPage'))
+const CashShiftPage = lazyPage(() => import('@/features/billing/CashShiftPage'))
+const MisReportsPage = lazyPage(() => import('@/features/reports/MisReportsPage'))
+const ClinicalReportsPage = lazyPage(() => import('@/features/reports/ClinicalReportsPage'))
+const PosScreen = lazyPage(() => import('@/features/billing/PosScreen'))
+const DoctorsAdminPage = lazyPage(() => import('@/features/admin/DoctorsAdminPage'))
+const DoctorSchedulesPage = lazyPage(() => import('@/features/admin/DoctorSchedulesPage'))
+const UsersAdminPage = lazyPage(() => import('@/features/admin/UsersAdminPage'))
+const BrandingPage = lazyPage(() => import('@/features/admin/BrandingPage'))
+const SetupChecklistPage = lazyPage(() => import('@/features/admin/SetupChecklistPage'))
+const NurseRosterAdminPage = lazyPage(() => import('@/features/admin/NurseRosterAdminPage'))
+const IntegrationsAdminPage = lazyPage(() => import('@/features/admin/IntegrationsAdminPage'))
+const NotificationTemplatesPage = lazyPage(() => import('@/features/admin/NotificationTemplatesPage'))
+const PatientMergePage = lazyPage(() => import('@/features/admin/PatientMergePage'))
+const DisruptionsPage = lazyPage(() => import('@/features/appointments/DisruptionsPage'))
+const AppointmentsPage = lazyPage(() => import('@/features/appointments/AppointmentsPage'))
+const FollowUpRecallPage = lazyPage(() => import('@/features/appointments/FollowUpRecallPage'))
+const RegisterVisitPage = lazyPage(() => import('@/features/reception/RegisterVisitPage'))
+const ChangePasswordPage = lazyPage(() => import('@/features/auth/ChangePasswordPage'))
+const PharmacyPage = lazyPage(() => import('@/features/pharmacy/PharmacyPage'))
+const RetailSalePage = lazyPage(() => import('@/features/pharmacy/RetailSalePage'))
+const PurchaseOrderPage = lazyPage(() => import('@/features/pharmacy/PurchaseOrderPage'))
+const GoodsReceiptPage = lazyPage(() => import('@/features/pharmacy/GoodsReceiptPage'))
+const PatientReturnsPage = lazyPage(() => import('@/features/pharmacy/PatientReturnsPage'))
+const SupplierReturnsPage = lazyPage(() => import('@/features/pharmacy/SupplierReturnsPage'))
+const QuarantinePage = lazyPage(() => import('@/features/pharmacy/QuarantinePage'))
+const P32OperationsPage = lazyPage(() => import('@/features/pharmacy/P32OperationsPage'))
+const InventoryCountPage = lazyPage(() => import('@/features/pharmacy/InventoryCountPage'))
+const PharmacyDashboardPage = lazyPage(() => import('@/features/pharmacy/PharmacyDashboardPage'))
+const LabPage = lazyPage(() => import('@/features/lab/LabPage'))
+const TenantsPage = lazyPage(() => import('@/features/super_admin/TenantsPage'))
+const RequisitionsPage = lazyPage(() => import('@/features/requisitions/RequisitionsPage'))
+const PharmacyAdminPage = lazyPage(() => import('@/features/admin/PharmacyAdminPage'))
+const PatientPicturesPage = lazyPage(() => import('@/features/patient-screen/PatientPicturesPage'))
+const PatientRoutingPage = lazyPage(() => import('@/features/routing/PatientRoutingPage'))
 
 const ADMIN = ['hospital_admin']
 const DOCTOR = ['doctor', ...ADMIN]
@@ -114,6 +119,7 @@ function AppRoutes() {
     <>
       <TenantBranding />
       <SessionExpiredModal />
+      <Suspense fallback={<PageLoading />}>
       <Routes>
         {/* Public routes */}
         <Route path="/login" element={<LoginPage />} />
@@ -173,6 +179,7 @@ function AppRoutes() {
           </Route>
         </Route>
       </Routes>
+      </Suspense>
     </>
   )
 }
