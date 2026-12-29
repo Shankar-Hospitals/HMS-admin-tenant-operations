@@ -220,7 +220,7 @@ def test_nobody_gives_themselves_a_role(hospital):
         made = await admin("POST", "/users", 201, json={**base, "role": "nurse", "extra_roles": ["receptionist", "nurse"]})
         assert made["extra_roles"] == ["receptionist"]
         # the extra role in the database does nothing for a doctor
-        assert decode_token(doc.tokens["access_token"])["extra_roles"] == []
+        assert "extra_roles" not in decode_token(doc.tokens["access_token"])
         await doc("GET", "/users", 403)
         # a token that claims more than the database gives (an old one, for example) gets only what both have
         claims = {k: v for k, v in decode_token(me.tokens["access_token"]).items() if k not in ("sub", "exp", "iat", "type")}

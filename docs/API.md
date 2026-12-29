@@ -631,7 +631,7 @@ empty unless a hospital admin sets it).
   them all away. `GET /api/v1/users` returns it, and `?role=nurse` finds people by any of their roles.
 - May be combined: receptionist, nurse, billing_officer, hospital_admin, lab_technician, pharmacist, store_manager,
   operations_manager. Not doctor, super_admin, field_staff or patient, neither as main nor as further role → `422`.
-- The access token carries `extra_roles`. A role counts only while the token **and** the database both have it: one taken
+- The access token carries `extra_roles` (left out when there are none). A role counts only while the token **and** the database both have it: one taken
   away stops working with the next request, one given works from the next sign-in or token refresh (within 60 minutes).
   An open live-update connection (WebSocket) keeps its channel until it reconnects. A new main role signs the person out.
 - An endpoint opens when any of the roles is allowed. The request is made with the role that allowed it, the main role
