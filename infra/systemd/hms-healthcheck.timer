@@ -1,10 +1,11 @@
-# Every 5 minutes. Install like hms-backup.timer.
+# Every 2 minutes, so that a fault is reported within 5. Install like hms-backup.timer.
 [Unit]
-Description=HMS health check every 5 minutes
+Description=HMS health check every 2 minutes
 
 [Timer]
 OnBootSec=3min
-OnUnitActiveSec=5min
+OnUnitActiveSec=2min
+AccuracySec=10s
 
 [Install]
 WantedBy=timers.target

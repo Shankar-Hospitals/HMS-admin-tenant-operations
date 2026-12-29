@@ -158,9 +158,14 @@ def test_a_failed_or_late_backup_raises_the_alert(server, tmp_path):
     healthy = tmp_path / "ready"
     healthy.write_text("ok")
 
+    nothing = tmp_path / "ops-check"             # stands in for the look at the queue and the errors (HMS-R027)
+    nothing.write_text("#!/bin/sh\necho '{}'\n")
+    nothing.chmod(0o755)
+
     def health(**changes):
         return subprocess.run([str(HEALTH)], capture_output=True, text=True,
-                              env={**server.env, "HMS_HEALTH_URL": healthy.as_uri(), **changes})
+                              env={**server.env, "HMS_HEALTH_URL": healthy.as_uri(), "HMS_PYTHON": str(nothing),
+                                   "HMS_STATE_DIR": str(tmp_path / "state"), "HMS_DISK_MAX_PERCENT": "101", **changes})
 
     assert health().returncode == 0                                       # no backup folder on this machine
     assert server.backup(FAIL_DUMP="1").returncode != 0

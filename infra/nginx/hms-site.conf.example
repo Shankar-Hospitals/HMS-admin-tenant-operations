@@ -13,7 +13,8 @@ limit_req_zone $binary_remote_addr zone=hms_session:10m rate=10r/s;
 limit_req_zone $binary_remote_addr zone=hms_public:10m rate=5r/s;
 limit_req_zone $binary_remote_addr zone=hms_api:10m rate=60r/s;
 
-# Access-log line without the query string: WebSocket clients pass their token as ?token=...
+# Access-log line without the query string: it can hold a search for a patient (HMS-R027), and WebSocket clients pass
+# their token as ?token=...
 log_format hms_noquery '$remote_addr - $remote_user [$time_local] "$request_method $uri" $status '
                        '$body_bytes_sent "$http_user_agent"';
 
@@ -48,7 +49,7 @@ server {
     add_header Referrer-Policy strict-origin-when-cross-origin always;
 
     client_max_body_size 20M;
-    access_log /var/log/nginx/hms.access.log;
+    access_log /var/log/nginx/hms.access.log hms_noquery;
     error_log  /var/log/nginx/hms.error.log warn;
 
     root /var/www/hms;
@@ -90,7 +91,6 @@ server {
     }
 
     location /ws/ {
-        access_log /var/log/nginx/hms.access.log hms_noquery;
         include /etc/nginx/hms-proxy.conf;
         proxy_http_version 1.1;
         proxy_set_header Upgrade $http_upgrade;

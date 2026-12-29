@@ -12,7 +12,7 @@ Nothing here touches them. `docs/DEPLOYMENT.md` describes the older, optional Do
 | nginx site | its own `server` block for the HMS domain, HTTPS | `infra/nginx/hms-site.conf.example`, `infra/nginx/hms-proxy.conf` |
 | Backup of the database and documents | every 15 minutes, encrypted, kept off the server | `infra/backup/hms-backup.sh`, `infra/systemd/hms-backup.{service,timer}` |
 | Restore, and restore test | clean server, or a disposable database | `infra/backup/hms-restore.sh`, `infra/backup/hms-restore-check.sh` |
-| Health monitoring | every 5 minutes, alert webhook | `infra/monitoring/hms-healthcheck.sh`, `infra/systemd/hms-healthcheck.{service,timer}` |
+| Checks and alerts | every 2 minutes, alert to a named person | `infra/monitoring/hms-healthcheck.sh`, `infra/systemd/hms-healthcheck.{service,timer}` |
 
 Adjust `User=` and the `/app/HMS` paths in the unit files if the server layout differs.
 
@@ -99,7 +99,7 @@ Steps:
    ```
    The service user needs `/var/backups/hms`: `sudo install -d -m 700 -o devuser /var/backups/hms`. `rsync` and
    `gpg` must be installed. The first run encrypts every existing document (about 40 seconds per 10,000).
-   For alerts, create `/etc/hms/monitoring.env` (`chmod 600`) containing `HMS_ALERT_WEBHOOK=https://...`.
+   For alerts, create `/etc/hms/monitoring.env` (`chmod 600`) as section 5 describes.
    Run one backup by hand with `sudo systemctl start hms-backup`, check `journalctl -u hms-backup`, and confirm
    `recent/`, `daily/` and `files/` arrived on the target. Then do the restore test (section 4).
 
@@ -202,19 +202,39 @@ target.
 
 ## 5. Monitoring
 
-- **`/health/ready`** returns 200 when the database, Redis and the worker heartbeat are fine. A 503 names the
-  failing part. `hms-healthcheck.timer` calls it every 5 minutes and posts to `HMS_ALERT_WEBHOOK` on failure.
-  Point an external uptime monitor at `https://<HMS domain>/health/ready` as well, so that a dead server also
-  raises an alert.
-- **Backups**: `hms-healthcheck.sh` also raises the alert when the last complete backup is older than 60 minutes,
-  whether it failed or never ran (`HMS_BACKUP_MAX_AGE_MINUTES`; 0 turns this off). It looks once
-  `/var/backups/hms` exists. `hms-backup.service` exits 1 on a failure, 2 with no off-server target and 3 with no
-  key. Check with `systemctl list-timers hms-*` and `journalctl -u hms-backup`.
-- **Errors**: `journalctl -u hms-api -p err` and `journalctl -u hms-worker -p err`. HMS logs mask phone numbers
-  and never log Aadhaar, OTPs or tokens.
-- **Worker queue**: dead outbox events and stuck notifications. The queries are in `docs/GO_LIVE_RUNBOOK.md`,
-  section 6.
+`hms-healthcheck.timer` runs every 2 minutes and sends one message to a chat (Slack, Teams or Google Chat) when something
+is wrong, again every 30 minutes while it lasts, and once more when it is over (HMS-R027). It reports:
 
+| What | When |
+| --- | --- |
+| HMS, database, Redis or worker is down | `/health/ready` does not return 200 |
+| Backup | the last one failed, or none is complete for 60 minutes. Looks once `/var/backups/hms` exists |
+| Server errors | any, with the kind, the place in the code and the code the user sees |
+| Worker is behind | a job has waited 5 minutes |
+| Jobs given up | a new one, after all retries. Queries: `docs/GO_LIVE_RUNBOOK.md`, section 6 |
+| Patient messages failed | 5 or more in 15 minutes |
+| Disk | 85% full |
+
+Create `/etc/hms/monitoring.env` (`chmod 600`):
+```
+HMS_ALERT_WEBHOOK=https://...        # incoming webhook of the chat; without it only the journal has the alert
+HMS_ALERT_CONTACT=<name of the person on call>
+```
+The other limits are listed at the top of `infra/monitoring/hms_healthcheck.py`. Send a test alert with
+`sudo systemd-run --pipe -p EnvironmentFile=/etc/hms/monitoring.env /app/HMS/infra/monitoring/hms-healthcheck.sh --test`.
+Alerts and logs hold no patient data: an error is written as its kind and its place in the code, without its text,
+because a database error quotes the patient's row. Request lines leave out everything after the question mark.
+
+**Alert drill**, before go-live and after a change here, each within 5 minutes: `sudo systemctl stop hms-worker`, then start
+it again; and make one backup fail by setting `HMS_BACKUP_PUBLIC_KEY` to a file that does not exist, then set it back.
+
+- **Outside check.** Point an external uptime monitor at `https://<HMS domain>/health/ready` as well, because a server
+  that is off cannot send an alert.
+- **Finding an error.** The user's message and the alert give an 8-character code:
+  `journalctl -u hms-api --since today | grep -A40 <code>`. All errors: `journalctl -u hms-api | grep " ERROR "`, and the
+  same with `hms-worker`.
+- **Backup exit codes.** `hms-backup.service` exits 1 on a failure, 2 with no off-server target and 3 with no key.
+  Check with `systemctl list-timers hms-*` and `journalctl -u hms-backup`.
 - **Load**: `scripts/load/morning_rush.py` plays 50 staff with their pages open while patients arrive (HMS-R005).
   It creates made-up patients, so run it only against a test hospital, never against a hospital in use. The top of the
   file explains the settings.

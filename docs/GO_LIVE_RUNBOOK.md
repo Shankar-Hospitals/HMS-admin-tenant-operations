@@ -15,7 +15,9 @@ Deployment model: standalone (systemd services behind nginx, native PostgreSQL a
       and the HMS nginx site `infra/nginx/hms-site.conf.example` with HTTPS for the HMS domain.
 - [ ] **Backups.** `hms-backup.timer` enabled (every 15 minutes), `/etc/hms/backup.env` names the off-server target and
       the public key, the private key is kept off the server in two places, one restore test with documents recorded in `docs/STANDALONE_DEPLOYMENT.md` section 4. The integration master key is backed up separately.
-- [ ] **Monitoring.** `hms-healthcheck.timer` enabled with `HMS_ALERT_WEBHOOK`; an external uptime check on
+- [ ] **Monitoring.** `hms-healthcheck.timer` enabled with `HMS_ALERT_WEBHOOK` and `HMS_ALERT_CONTACT` (the person on
+      call); a test alert arrived (`hms-healthcheck.sh --test`) and the drill in `docs/STANDALONE_DEPLOYMENT.md` section 5
+      is done; an external uptime check on
       `https://<HMS domain>/health/ready`.
 - [ ] **Security settings.** `ENVIRONMENT=production`, `ALLOWED_ORIGINS` lists only the HMS domain; open items in
       `docs/SECURITY_REVIEW_A23.md`.

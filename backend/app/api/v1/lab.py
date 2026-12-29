@@ -372,11 +372,9 @@ async def verify_lab_results(
             patient_id=visit.patient_id if visit else None,
             current_user=current_user,
         )
-    except Exception as exc:
+    except Exception:
         import logging
-        logging.getLogger(__name__).error(
-            f"Failed to create lab invoice for order {order_id}: {exc}", exc_info=True
-        )
+        logging.getLogger(__name__).exception("Failed to create lab invoice for order %s", order_id)
         await session.rollback()
         raise HTTPException(
             status_code=status.HTTP_502_BAD_GATEWAY,

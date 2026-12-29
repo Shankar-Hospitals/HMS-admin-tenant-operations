@@ -1306,3 +1306,9 @@ check the role). Approving a purchase order stays with `hospital_admin`.
 A draft is a separate record (`prescription_drafts`), not a prescription status: no pharmacy, lab, billing or patient view
 reads it. `POST /api/v1/prescriptions` removes it in the same transaction. Completing the consultation returns 409 while
 one exists, so typed medicines are either saved or discarded.
+
+## Request ids and faults (HMS-R027)
+
+Every answer carries `X-Request-ID`; a client may send its own (8 to 64 letters, digits or hyphens). The audit log uses the
+same id. An unexpected fault answers 500 with `{"detail": "...", "request_id": "..."}`; the first 8 characters are the code
+that the user sees and that finds the error in the server's log.

@@ -971,6 +971,12 @@ PyJWT replaces python-jose, which has advisories without a fix. Open sessions st
 workflow `library-audit.yml` checks both lists on every pull request and every Monday. One Pillow advisory has no fixed
 version yet and is excepted there: it concerns ImageMath, which HMS does not use.
 
+### [x] HMS-R027 Errors and alerts reach a named person
+No migration. A check every 2 minutes reports a stopped part, a failed backup, server errors, a slow worker, jobs given up,
+failed patient messages and a full disk to the on-call person's chat. A fault gives the user a code that finds it in the
+log. Logs hold the kind and place of an error, never its text, and no search words, tokens or document links. The server
+needs the webhook, the person's name and the alert drill (`docs/STANDALONE_DEPLOYMENT.md`, section 5).
+
 ### [ ] HMS-R069 One login, several roles
 Approved 29 Dec, after the planned Release 1 tasks. See the review backlog.
 

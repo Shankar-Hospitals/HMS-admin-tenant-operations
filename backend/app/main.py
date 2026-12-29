@@ -7,6 +7,7 @@ from fastapi.responses import JSONResponse
 
 from app.core import health
 from app.core.config import settings
+from app.core.error_log import RequestErrorMiddleware, start_error_log, stop_error_log
 from app.core.secret_store import initialize_secret_store
 from app.core.uploads import PublicUploads, get_uploads_dir
 from app.db.engine import init_db
@@ -24,6 +25,7 @@ logger = logging.getLogger(__name__)
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     # Startup
+    start_error_log("api")
     initialize_secret_store()
     logger.info("=" * 80)
     logger.info("🚀 HOSPITAL API STARTING UP")
@@ -38,6 +40,7 @@ async def lifespan(app: FastAPI):
     await start_redis_subscriber(ws_manager)
     yield
     await stop_redis_subscriber()
+    stop_error_log()
 
 
 def api_docs_settings(environment: str, expose_api_docs: bool) -> dict:
@@ -69,6 +72,9 @@ app.add_middleware(TenantMiddleware)
 
 # Audit log middleware — writes to public.audit_log for every mutating request
 app.add_middleware(AuditLogMiddleware)
+
+# Request id and a safe error log (HMS-R027). Added last, so it is outermost and sees every failure
+app.add_middleware(RequestErrorMiddleware)
 
 # API routes
 app.include_router(api_router, prefix="/api/v1")

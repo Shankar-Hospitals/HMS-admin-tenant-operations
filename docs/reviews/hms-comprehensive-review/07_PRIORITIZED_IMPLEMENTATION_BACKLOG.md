@@ -728,7 +728,7 @@ Priority: P0 must be fixed before the stage it blocks, P1 next, P2 useful, P3 la
 | Risks | Logs must not hold patient data |
 | Rollback | Turn off the exporter |
 | Business approval required | Yes, BD-10 |
-| Status | Proposed, not started |
+| Status | Done, waiting for review; the server needs a chat webhook, the name of the person on call, and the drill |
 
 ### HMS-R028
 

@@ -1,4 +1,4 @@
-# HMS readiness check (A-23). Optional /etc/hms/monitoring.env: HMS_ALERT_WEBHOOK=https://...
+# HMS checks and alerts (A-23, HMS-R027). /etc/hms/monitoring.env holds HMS_ALERT_WEBHOOK and HMS_ALERT_CONTACT.
 [Unit]
 Description=HMS health check
 
@@ -8,3 +8,6 @@ User=devuser
 EnvironmentFile=-/etc/hms/backup.env
 EnvironmentFile=-/etc/hms/monitoring.env
 ExecStart=/app/HMS/infra/monitoring/hms-healthcheck.sh
+# Remembers what was reported already, in /var/lib/hms-monitoring
+StateDirectory=hms-monitoring
+TimeoutStartSec=100
