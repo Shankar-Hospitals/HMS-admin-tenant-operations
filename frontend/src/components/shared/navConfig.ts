@@ -285,6 +285,7 @@ export const NAV_TREE: NavEntry[] = [
         id: 'hospital-branding',
         label: 'Settings',
         items: [
+          { kind: 'link', id: 'setup-checklist', label: 'Setup Checklist', to: '/admin/setup', icon: ClipboardCheck, roles: ADMIN },
           { kind: 'link', id: 'branding', label: 'Logo & Colors', to: '/admin/branding', icon: Palette, roles: ADMIN },
           { kind: 'link', id: 'integrations', label: 'Integrations', to: '/admin/integrations', icon: Settings2, roles: ADMIN },
           { kind: 'link', id: 'message-templates', label: 'Message Templates', to: '/admin/message-templates', icon: MessageSquare, roles: ADMIN },

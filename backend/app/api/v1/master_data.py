@@ -1,6 +1,6 @@
 import uuid
 from fastapi import APIRouter, Depends, HTTPException, Query
-from sqlalchemy import or_, select
+from sqlalchemy import case, func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 from app.core.dependencies import require_permission, require_role
 from app.db.engine import get_session
@@ -924,9 +924,13 @@ async def import_hospital_formulary(
 async def search_icd10(q: str = Query("", max_length=100), limit: int = Query(20, ge=1, le=100), session: AsyncSession = Depends(get_session), _: dict = Depends(require_role("doctor", "hospital_admin"))):
     term = q.strip()
     stmt = select(ICD10Code).where(ICD10Code.is_active == True)  # noqa: E712
+    order = [ICD10Code.code]
     if term:
         stmt = stmt.where(or_(ICD10Code.code.ilike(f"%{term}%"), ICD10Code.description.ilike(f"%{term}%")))
-    rows = (await session.execute(stmt.order_by(ICD10Code.code).limit(limit))).scalars().all()
+        # HMS-R029: the list is long, so what starts with the words typed comes first, then the plainest wording
+        order = [case((ICD10Code.code.ilike(f"{term}%"), 0), (ICD10Code.description.ilike(f"{term}%"), 1), else_=2),
+                 func.length(ICD10Code.description), ICD10Code.code]
+    rows = (await session.execute(stmt.order_by(*order).limit(limit))).scalars().all()
     return rows
 
 

@@ -29,6 +29,7 @@ from app.db.engine import get_session
 from app.models.public.platform_audit_log import PlatformAuditLog
 from app.models.public.tenant_feature import TenantFeature
 from app.models.public.user import Tenant, User
+from app.services.icd10_standard import load_standard_icd10
 from app.services.logo_service import save_tenant_logo
 from app.services.tenant_provisioning import migrate_tenant_schema
 
@@ -584,7 +585,7 @@ async def create_tenant(
     1. Validate & create Tenant record
     2. Create PostgreSQL schema
     3. Seed plan features
-    4. Run alembic upgrade head (provisions schema tables)
+    4. Run alembic upgrade head (provisions schema tables) and load the standard ICD-10 list
     5. Create default hospital_admin user (username=hospitalAdmin, password=securely generated, must change on first login)
     """
     _validate_schema_name(body.schema_name)
@@ -637,13 +638,17 @@ async def create_tenant(
     await _upsert_features(tenant.id, plan_feature_map, session)
 
     # 4. Bring the new tenant schema to the Alembic head (shared with app.scripts.seed)
+    tenant_id = tenant.id   # a rollback below expires the object
     try:
         await migrate_tenant_schema(body.schema_name)
+        await load_standard_icd10(session, body.schema_name)   # HMS-R029
+        await session.commit()
     except Exception as exc:
+        await session.rollback()
         # Best-effort rollback: drop schema + delete tenant + features
         await session.execute(text(f'DROP SCHEMA IF EXISTS "{body.schema_name}" CASCADE'))
-        await session.execute(sa_delete(TenantFeature).where(TenantFeature.tenant_id == tenant.id))
-        stale = await session.get(Tenant, tenant.id)
+        await session.execute(sa_delete(TenantFeature).where(TenantFeature.tenant_id == tenant_id))
+        stale = await session.get(Tenant, tenant_id)
         if stale:
             await session.delete(stale)
         await session.commit()

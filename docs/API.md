@@ -1323,3 +1323,12 @@ must not be in the future. A purchase order or goods receipt without a date gets
   appointments are today's only, without unconfirmed holds. `revenue_today` and `revenue_total` are the money taken less
   refunds, as in the collections report, pharmacy counter included; `invoices_paid_today` are bills fully paid today.
   `lab_resulted` counts `result_ready`, `verified` and `completed`; cancelled lab and pharmacy orders are left out.
+
+## Setup checklist (HMS-R029, hospital_admin only)
+
+- `GET /api/v1/setup-checklist` returns `{ready, items: [{key, state, detail}]}`. `state` is `ready`, `missing` or `not_used`
+  (the feature is switched off for the hospital). Keys: `doctors`, `schedules`, `tariffs`, `icd10`, `formulary`, `stock`,
+  `lab_tests`, `privacy_notice`, `messages`, `payments`. `ready` is true when nothing is missing. It blocks nothing.
+- `POST /api/v1/setup-checklist/icd10` adds the standard diagnosis list and returns `{added}`. Codes the hospital already has
+  keep their wording and stay switched off if they were. A new hospital gets the list when it is created.
+- `GET /api/v1/master-data/icd10?q=` now puts codes and descriptions that start with `q` first, then the shortest wording.

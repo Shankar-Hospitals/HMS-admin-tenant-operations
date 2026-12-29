@@ -10,6 +10,7 @@ from app.api.v1.clinical_reports import router as clinical_reports_router
 from app.api.v1.uhid_settings import router as uhid_settings_router
 from app.api.v1.patient_clinical import allergies_router, follow_ups_router, settings_router
 from app.api.v1.referrals import router as referrals_router
+from app.api.v1.setup_checklist import router as setup_checklist_router
 from app.api.v1.specialist_opinions import router as specialist_opinions_router
 from app.api.v1.feedback import router as feedback_router
 from app.api.v1.consultations import router as consultations_router
@@ -99,6 +100,7 @@ api_router.include_router(clinical_reports_router, prefix="/reports/clinical", t
 api_router.include_router(allergies_router, prefix="/patient-allergies", tags=["patient-allergies"], **_tenant_guard)  # A-17
 api_router.include_router(follow_ups_router, prefix="/follow-ups", tags=["follow-ups"], **_tenant_guard)  # A-17
 api_router.include_router(settings_router, prefix="/settings", tags=["settings"], **_tenant_guard)  # A-17
+api_router.include_router(setup_checklist_router, prefix="/setup-checklist", tags=["settings"], **_tenant_guard)  # HMS-R029
 api_router.include_router(uhid_settings_router, prefix="/settings", tags=["settings"], **_tenant_guard)  # A-21
 api_router.include_router(referrals_router, prefix="/referrals", tags=["referrals"], **_tenant_guard)  # A-18
 api_router.include_router(specialist_opinions_router, prefix="/opinions", tags=["opinions"], **_tenant_guard)  # A-64

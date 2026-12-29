@@ -9,6 +9,7 @@
 import { useState } from 'react'
 import { useAuthStore } from '@/features/auth/authStore'
 import { PatientMessagesToday } from './PatientMessagesCard'
+import { SetupNotice } from './SetupChecklistPage'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import apiClient from '@/services/apiClient'
 import { tenantService } from '@/services/tenantService'
@@ -286,6 +287,7 @@ export default function AdminDashboard() {
       </div>
 
       {/* HMS-R023: only the hospital admin may read these */}
+      {role === 'hospital_admin' && <SetupNotice />}
       {role === 'hospital_admin' && <PatientMessagesToday />}
 
       {/* Row 2: Service status panels (Billing only for roles that may see money) */}
