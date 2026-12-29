@@ -860,7 +860,13 @@ emits the outbox event `notification.reply_received` (IDs and the button code on
 verified legacy clients only and delegates to the PF-1 routing domain. `close`
 is idempotent for an already-closed Visit; `pharmacy`, `lab`, and `billing`
 record patient presentation only. It does not create or reset operational
-queues and does not change the Visit clinical state.
+queues and does not change the Visit clinical state. No HMS screen calls it any more (HMS-R031). Remove it, and the old
+status names in `VisitStatus.normalize`, once this finds nothing in any hospital's schema:
+
+```sql
+SELECT status, count(*) FROM visits WHERE status NOT IN ('REGISTERED', 'WAITING_FOR_NURSE', 'IN_PRE_VITAL',
+  'WAITING_FOR_DOCTOR', 'IN_CONSULTATION', 'CONSULTATION_COMPLETED', 'CLOSED', 'CANCELLED') GROUP BY status;
+```
 
 - Razorpay webhook: `POST /api/v1/billing/razorpay/webhook`; raw-body HMAC verification and tenant resolution are mandatory.
 - WebSocket: `/ws/{tenant_schema}/{channel}?token=<credential>`. Accepted credentials (A-01):

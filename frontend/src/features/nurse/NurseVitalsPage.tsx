@@ -1,28 +1,22 @@
 /**
  * Nurse Station
  *
- * Two-column layout — always visible:
- * Left  – Awaiting Vitals: registered patients (click row to expand accordion vitals form)
- *          + vitals_recorded patients ready to send to doctor
- * Right – Dispatch Queue: prescription_done / dispatched_pharmacy (active)
- *          Completed Today (expandable): dispatched_lab / dispatched_both / billing_pending / closed
+ * Left  – Awaiting Vitals: click a row to open the vitals form
+ * Right – nurse procedures, and the patients completed today
+ * What happens after the consultation (pharmacy, lab, billing) is on the Patient Routing page.
  */
 import { useState, useEffect } from 'react'
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
 import VitalFlags from '@/components/shared/VitalFlags'
-import { useNavigate } from 'react-router-dom'
 import { useForm, useWatch } from 'react-hook-form'
 import { zodFormResolver } from '@/lib/zodFormResolver'
 import { z } from 'zod'
-import { visitService, vitalsService, consultationService, type VitalsCreate } from '@/services/visitService'
+import { visitService, vitalsService, type VitalsCreate } from '@/services/visitService'
 import { nurseDeptService } from '@/services/nurseDeptService'
-import { prescriptionService } from '@/services/clinicalService'
-import { pharmacyService } from '@/services/pharmacyService'
-import { useAuthStore } from '@/features/auth/authStore'
 import { useWebSocket } from '@/hooks/useWebSocket'
 import { useRefreshSoon } from '@/hooks/useRefreshSoon'
 import { formNumber, numberRangeMessage } from '@/lib/formNumber'
-import { printPrescription } from '@/utils/printPrescription'
+import { visitStatus } from '@/lib/visitStatus'
 import type { Visit } from '@/types/common'
 import ClinicalAlertBanner from '@/components/shared/ClinicalAlertBanner'
 import { ProcedureNurseQueue } from '@/features/procedures/ProcedurePanels'
@@ -96,30 +90,9 @@ function apiErrorMessage(err: unknown, fallback: string): string {
 
 export default function NurseVitalsPage() {
   const [selectedVisit, setSelectedVisit] = useState<Visit | null>(null)
-  const [prescriptionVisitId, setPrescriptionVisitId] = useState<string | null>(null)
   const [activeDeptId, setActiveDeptId] = useState<string | undefined>(undefined)
-  const [dispatchConfirm, setDispatchConfirm] = useState<{
-    visitId: string; action: 'pharmacy' | 'lab'; patientName: string
-  } | null>(null)
-  const [closingVisit, setClosingVisit] = useState<Visit | null>(null)
-  const [additionalBilling, setAdditionalBilling] = useState(false)
   const [completedOpen, setCompletedOpen] = useState(false)
-  const navigate = useNavigate()
   const qc = useQueryClient()
-  const hospitalName = useAuthStore(s => s.user?.hospitalName ?? s.user?.tenantSchema ?? 'Hospital')
-
-  // Pre-fetch prescription + consultation when close modal opens
-  const { data: closingPrescription } = useQuery({
-    queryKey: ['prescription', closingVisit?.id],
-    queryFn: () => prescriptionService.get(closingVisit!.id),
-    enabled: !!closingVisit?.id,
-  })
-  const { data: closingConsultation } = useQuery({
-    queryKey: ['consultation', closingVisit?.id],
-    queryFn: () => consultationService.get(closingVisit!.id),
-    enabled: !!closingVisit?.id,
-  })
-
   // Fetch all departments this nurse is assigned to
   const { data: myDepts = [] } = useQuery<import('@/types/common').NurseDepartment[]>({
     queryKey: ['my-departments'],
@@ -140,73 +113,22 @@ export default function NurseVitalsPage() {
   // In the order the server sends: today first, by priority, then by token number (HMS-R020).
   const { data: registeredVisits = [], refetch: refetchRegistered } = nurseList
 
-  // ── Dispatch tab queries ─────────────────────────────────────────────────────
-  // The old statuses (prescription_done, dispatched_*, billing_pending) are all this one on the server.
-  const consultedList = useQuery({
-    queryKey: ['visits', 'CONSULTATION_COMPLETED', deptId],
-    queryFn: () => visitService.list({ status: 'CONSULTATION_COMPLETED', department_id: deptId }),
-    refetchInterval: 30_000,
-  })
-
-  const { data: consultedVisits = [], refetch: refetchConsulted } = consultedList
-
   // Only history: its own interval is enough, live updates do not refresh it.
-  const closedList = useQuery({
-    queryKey: ['visits', 'closed', deptId],
-    queryFn: () => visitService.list({ status: 'closed', department_id: deptId }),
+  const completedList = useQuery({
+    queryKey: ['visits', 'nurse-completed', deptId],
+    queryFn: () => visitService.list({ status: 'CONSULTATION_COMPLETED,CLOSED', department_id: deptId }),
     refetchInterval: 30_000,
   })
-
-  const { data: closedVisits = [] } = closedList
-  // The completed tab joins both lists.
-  const completedList = {
-    isLoading: consultedList.isLoading || closedList.isLoading, isError: consultedList.isError || closedList.isError,
-    refetch: () => { void consultedList.refetch(); void closedList.refetch() },
-  }
-
-  // Pharmacy queue — fetch active items to show status in dispatch cards
-  const { data: pharmacyQueue = [], refetch: refetchPharmacyQueue } = useQuery({
-    queryKey: ['pharmacy-queue', 'active'],
-    queryFn: () => pharmacyService.list(),
-    refetchInterval: 20_000,
-  })
-  // Map visitId → pharmacy status for quick lookup
-  const pharmacyStatusByVisit = Object.fromEntries(
-    pharmacyQueue
-      .filter(pq => pq.visit_id)
-      .map(pq => [String(pq.visit_id), pq.status])
-  )
-
-  // Prescription for the selected dispatch visit
-  const { data: prescription } = useQuery({
-    queryKey: ['prescription', prescriptionVisitId],
-    queryFn: () => prescriptionService.get(prescriptionVisitId!),
-    enabled: !!prescriptionVisitId,
-  })
-
-  // Active dispatch queue: prescription ready or pharmacy dispatched (lab not yet done)
-  const dispatchVisits = [...consultedVisits]
-    .sort((a, b) => new Date(a.created_at).getTime() - new Date(b.created_at).getTime())
-
   const todayStr = new Date().toLocaleDateString('en-CA') // YYYY-MM-DD in local time
-
-  // Completed: lab dispatched, both dispatched, closed, or sent to billing — today only
-  const completedVisits = [...new Map(
-    [...consultedVisits, ...closedVisits].map(visit => [visit.id, visit]),
-  ).values()]
+  const completedVisits = (completedList.data ?? [])
     .filter(v => new Date(v.created_at).toLocaleDateString('en-CA') === todayStr)
     .sort((a, b) => new Date(b.created_at).getTime() - new Date(a.created_at).getTime())
 
   const refreshVisits = useRefreshSoon(() => {
     refetchRegistered()
-    refetchConsulted()
   })
   useWebSocket('visit:update', refreshVisits)
   useWebSocket('queue:update', refreshVisits)
-  useWebSocket('pharmacy:update', useRefreshSoon(() => {
-    refetchConsulted()
-    refetchPharmacyQueue()
-  }))
 
   const { register, handleSubmit, reset, control, setValue, setFocus, watch, formState: { errors } } = useForm<VitalsForm>({
     resolver: zodFormResolver(vitalsSchema),
@@ -300,38 +222,6 @@ export default function NurseVitalsPage() {
     })
     return () => subscription.unsubscribe()
   }, [resetVitalsMutation, vitalsError, watch])
-
-  // Dispatch to pharmacy or lab (confirmed via modal)
-  const { mutate: dispatch, isPending: dispatching } = useMutation({
-    mutationFn: ({ visitId, action }: { visitId: string; action: 'pharmacy' | 'lab' }) =>
-      visitService.dispatch(visitId, action),
-    meta: { failed: 'The patient was not sent.' },
-    onSuccess: () => {
-      qc.invalidateQueries({ queryKey: ['visits'] })
-      setDispatchConfirm(null)
-      setPrescriptionVisitId(null)
-    },
-  })
-
-
-  // Close visit or send to billing (optional additional billing checkbox)
-  const { mutate: closeVisit, isPending: closing } = useMutation({
-    mutationFn: ({ visitId, billing }: { visitId: string; billing: boolean }) =>
-      visitService.dispatch(visitId, billing ? 'billing' : 'close'),
-    meta: { failed: 'The visit was not closed.' },
-    onSuccess: (_, vars) => {
-      qc.invalidateQueries({ queryKey: ['visits'] })
-      setClosingVisit(null)
-      setAdditionalBilling(false)
-      if (vars.billing) navigate(`/billing?visitId=${vars.visitId}&returnTo=nurse`)
-    },
-  })
-
-  const handleCloseAndPrint = () => {
-    if (!closingVisit) return
-    printPrescription(closingVisit, closingPrescription ?? null, closingConsultation ?? null, hospitalName)
-    closeVisit({ visitId: closingVisit.id, billing: false })
-  }
 
   const onSubmit = (values: VitalsForm, requestedStatus: 'draft' | 'completed') => {
     if (!selectedVisit) return
@@ -625,106 +515,9 @@ export default function NurseVitalsPage() {
 
         </div>
 
-        {/* RIGHT: Dispatch Queue + Completed */}
+        {/* RIGHT: procedures and completed */}
         <div className="space-y-4">
           <ProcedureNurseQueue />
-          <div className="px-1 flex items-center justify-between">
-            <h2 className="text-sm font-semibold text-gray-700">Dispatch Queue ({dispatchVisits.length})</h2>
-          </div>
-          <ListState list={consultedList} isEmpty={dispatchVisits.length === 0} empty={
-            <div className="bg-white rounded-xl border border-gray-200 p-10 text-center text-gray-400">
-              No patients awaiting dispatch
-            </div>
-          } />
-          {dispatchVisits.map(v => {
-            const consultationCompleted = v.status === 'CONSULTATION_COMPLETED' || v.status === 'prescription_done'
-            const canPharmacy = consultationCompleted || v.status === 'dispatched_lab'
-            const canLab = (consultationCompleted || v.status === 'dispatched_pharmacy') && v.has_lab_order === true
-            const badge = statusBadge(v.status)
-            return (
-              <div key={v.id} className="bg-white rounded-xl border border-gray-200 p-5">
-                <div className="flex items-start justify-between gap-4">
-                  <div>
-                    <div className="flex items-center gap-2 flex-wrap">
-                      <p className="font-semibold text-gray-900">{v.patient_name || 'Patient'}</p>
-                      <span className={`text-xs px-2 py-0.5 rounded-full font-medium ${badge.color}`}>
-                        {badge.label}
-                      </span>
-                      {v.status === 'dispatched_pharmacy' && pharmacyStatusByVisit[v.id] && (
-                        <span className={`text-xs px-2 py-0.5 rounded-full font-medium border ${pharmacyStatusChip(pharmacyStatusByVisit[v.id])}`}>
-                          💊 {pharmacyStatusLabel(pharmacyStatusByVisit[v.id])}
-                        </span>
-                      )}
-                    </div>
-                    <p className="text-xs text-gray-500 mt-0.5">
-                      {v.doctor_name ? `Dr. ${v.doctor_name}` : ''} · {v.department_name || ''} · {new Date(v.created_at).toLocaleTimeString()}
-                    </p>
-                  </div>
-                  <button
-                    onClick={() => setPrescriptionVisitId(prescriptionVisitId === v.id ? null : v.id)}
-                    className="text-xs text-blue-600 hover:underline shrink-0"
-                  >
-                    {prescriptionVisitId === v.id ? 'Hide Prescription' : 'View Prescription'}
-                  </button>
-                </div>
-
-                {prescriptionVisitId === v.id && prescription && (
-                  <div className="mt-3 bg-gray-50 rounded-lg p-3 text-sm space-y-2">
-                    {(prescription.instructions || prescription.notes) && (
-                      <p><span className="font-medium text-gray-700">Notes:</span> {prescription.instructions || prescription.notes}</p>
-                    )}
-                    {prescription.medicines?.length > 0 && (
-                      <div>
-                        <p className="font-medium text-gray-700 mb-1">Medicines ({prescription.medicines.length}):</p>
-                        <ul className="space-y-0.5 text-gray-600">
-                          {prescription.medicines.map((m: any, i: number) => (
-                            <li key={i} className="text-xs">• {m.name} {m.dosage || m.dose} — {m.frequency} × {m.duration}</li>
-                          ))}
-                        </ul>
-                      </div>
-                    )}
-                    {(prescription.lab_tests ?? []).length > 0 && (
-                      <div>
-                        <p className="font-medium text-gray-700 mb-1">Lab Tests ({(prescription.lab_tests ?? []).length}):</p>
-                        <ul className="space-y-0.5 text-gray-600">
-                          {(prescription.lab_tests ?? []).map((t: any, i: number) => (
-                            <li key={i} className="text-xs">• {t.test_name}{t.notes ? ` (${t.notes})` : ''}</li>
-                          ))}
-                        </ul>
-                      </div>
-                    )}
-                  </div>
-                )}
-
-                <div className="flex flex-wrap gap-2 mt-4 pt-3 border-t border-gray-100 items-center">
-                  <span className="text-xs text-gray-500 mr-1">Dispatch to:</span>
-                  {canPharmacy && (
-                    <button
-                      onClick={() => setDispatchConfirm({ visitId: v.id, action: 'pharmacy', patientName: v.patient_name || 'Patient' })}
-                      className="px-3 py-1.5 rounded-lg bg-orange-50 text-orange-700 text-xs font-medium hover:bg-orange-100 border border-orange-200"
-                    >
-                      → Pharmacy
-                    </button>
-                  )}
-                  {canLab && (
-                    <button
-                      onClick={() => setDispatchConfirm({ visitId: v.id, action: 'lab', patientName: v.patient_name || 'Patient' })}
-                      className="px-3 py-1.5 rounded-lg bg-purple-50 text-purple-700 text-xs font-medium hover:bg-purple-100 border border-purple-200"
-                    >
-                      → Lab
-                    </button>
-                  )}
-                  <div className="flex-1" />
-                  <button
-                    onClick={() => { setClosingVisit(v); setAdditionalBilling(false) }}
-                    className="px-3 py-1.5 rounded-lg bg-green-50 text-green-700 text-xs font-medium hover:bg-green-100 border border-green-200"
-                  >
-                    Close Visit ✓
-                  </button>
-                </div>
-              </div>
-            )
-          })}
           {/* Completed Today — expandable */}
           <div className="bg-white rounded-xl border border-gray-200 overflow-hidden">
             <button
@@ -747,7 +540,7 @@ export default function NurseVitalsPage() {
                 <ListState list={completedList} isEmpty={completedVisits.length === 0}
                   empty={<div className="p-6 text-center text-gray-400 text-sm">No completed visits yet today</div>} />
                 {completedVisits.map(v => {
-                  const badge = statusBadge(v.status)
+                  const { label, badge } = visitStatus(v.status)
                   return (
                     <div key={v.id} className="flex items-center justify-between px-4 py-3">
                       <div>
@@ -756,8 +549,8 @@ export default function NurseVitalsPage() {
                           {v.doctor_name ? `Dr. ${v.doctor_name}` : ''}{v.doctor_name && v.department_name ? ' · ' : ''}{v.department_name || ''} · {new Date(v.created_at).toLocaleTimeString()}
                         </p>
                       </div>
-                      <span className={`text-xs px-2 py-0.5 rounded-full font-medium shrink-0 ml-3 ${badge.color}`}>
-                        {badge.label}
+                      <span className={`text-xs px-2 py-0.5 rounded-full font-medium shrink-0 ml-3 ${badge}`}>
+                        {label}
                       </span>
                     </div>
                   )
@@ -768,111 +561,8 @@ export default function NurseVitalsPage() {
         </div>
       </div>
 
-      {/* Dispatch Confirmation Modal (pharmacy / lab) */}
-      {dispatchConfirm && (
-        <div className="fixed inset-0 bg-black/40 flex items-center justify-center z-50">
-          <div className="bg-white rounded-2xl shadow-2xl p-6 max-w-sm w-full mx-4">
-            <h3 className="text-lg font-semibold text-gray-900 mb-2">
-              Send to {dispatchConfirm.action === 'pharmacy' ? 'Pharmacy' : 'Lab'}?
-            </h3>
-            <p className="text-sm text-gray-600 mb-5">
-              Patient <span className="font-medium">{dispatchConfirm.patientName}</span> will be{' '}
-              {dispatchConfirm.action === 'pharmacy'
-                ? 'routed to the hospital pharmacy to collect medicines.'
-                : 'sent to the lab for the ordered tests.'}
-            </p>
-            <div className="flex gap-3">
-              <button
-                onClick={() => setDispatchConfirm(null)}
-                className="flex-1 border border-gray-300 text-gray-700 py-2.5 rounded-lg text-sm font-medium hover:bg-gray-50"
-              >
-                Cancel
-              </button>
-              <button
-                disabled={dispatching}
-                onClick={() => dispatch({ visitId: dispatchConfirm.visitId, action: dispatchConfirm.action })}
-                className={`flex-1 py-2.5 rounded-lg text-sm font-medium text-white disabled:opacity-60 ${
-                  dispatchConfirm.action === 'pharmacy' ? 'bg-orange-500 hover:bg-orange-600' : 'bg-purple-500 hover:bg-purple-600'
-                }`}
-              >
-                {dispatching ? 'Sending…' : `Yes, Send to ${dispatchConfirm.action === 'pharmacy' ? 'Pharmacy' : 'Lab'}`}
-              </button>
-            </div>
-          </div>
-        </div>
-      )}
-
-      {/* Close Visit Modal */}
-      {closingVisit && (
-        <div className="fixed inset-0 bg-black/40 flex items-center justify-center z-50">
-          <div className="bg-white rounded-2xl shadow-2xl p-6 max-w-sm w-full mx-4">
-            <h3 className="text-lg font-semibold text-gray-900 mb-1">Close Visit</h3>
-            <p className="text-sm text-gray-500 mb-4">
-              {closingVisit.patient_name || 'Patient'} — hand prescription to patient and complete the visit.
-            </p>
-            <label className="flex items-start gap-3 p-3 rounded-lg border border-gray-200 hover:bg-gray-50 cursor-pointer mb-5">
-              <input
-                type="checkbox"
-                checked={additionalBilling}
-                onChange={e => setAdditionalBilling(e.target.checked)}
-                className="mt-0.5 rounded"
-              />
-              <div>
-                <p className="text-sm font-medium text-gray-800">Add additional billing charges</p>
-                <p className="text-xs text-gray-500">Check if there are extra charges to bill (injections, dressings, procedures, etc.)</p>
-              </div>
-            </label>
-            <div className="flex gap-3">
-              <button
-                onClick={() => { setClosingVisit(null); setAdditionalBilling(false) }}
-                className="flex-1 border border-gray-300 text-gray-700 py-2.5 rounded-lg text-sm font-medium hover:bg-gray-50"
-              >
-                Cancel
-              </button>
-              <button
-                disabled={closing}
-                onClick={() => additionalBilling
-                  ? closeVisit({ visitId: closingVisit.id, billing: true })
-                  : handleCloseAndPrint()
-                }
-                className="flex-1 bg-green-600 text-white py-2.5 rounded-lg text-sm font-medium hover:bg-green-700 disabled:opacity-60"
-              >
-                {closing ? 'Processing…' : additionalBilling ? 'Send to Billing →' : 'Close & Print'}
-              </button>
-            </div>
-          </div>
-        </div>
-      )}
     </div>
   )
-}
-
-function pharmacyStatusLabel(status: string) {
-  if (status === 'pending')   return 'Pharmacy: Pending'
-  if (status === 'preparing') return 'Pharmacy: Preparing'
-  if (status === 'ready')     return 'Pharmacy: Ready'
-  if (status === 'partial')   return 'Pharmacy: Partial'
-  if (status === 'dispensed') return 'Pharmacy: Dispensed'
-  return `Pharmacy: ${status}`
-}
-
-function pharmacyStatusChip(status: string) {
-  if (status === 'pending')   return 'bg-gray-50 text-gray-500 border-gray-200'
-  if (status === 'preparing') return 'bg-amber-50 text-amber-600 border-amber-200'
-  if (status === 'ready')     return 'bg-green-50 text-green-700 border-green-200'
-  if (status === 'partial')   return 'bg-yellow-50 text-yellow-600 border-yellow-200'
-  if (status === 'dispensed') return 'bg-teal-50 text-teal-700 border-teal-200'
-  return 'bg-gray-50 text-gray-500 border-gray-200'
-}
-
-function statusBadge(status: string) {
-  if (status === 'prescription_done') return { color: 'bg-purple-100 text-purple-700', label: 'Prescription Ready' }
-  if (status === 'dispatched_pharmacy') return { color: 'bg-orange-100 text-orange-700', label: 'Pharmacy ✓' }
-  if (status === 'dispatched_lab') return { color: 'bg-blue-100 text-blue-700', label: 'Lab ✓' }
-  if (status === 'dispatched_both') return { color: 'bg-teal-100 text-teal-700', label: 'Pharmacy ✓  Lab ✓' }
-  if (status === 'billing_pending') return { color: 'bg-yellow-100 text-yellow-700', label: 'Billing Pending' }
-  if (status === 'closed') return { color: 'bg-green-100 text-green-700', label: 'Closed' }
-  return { color: 'bg-gray-100 text-gray-700', label: status }
 }
 
 function VitalField({ label, error, children }: { label: string; error?: string; children: React.ReactNode }) {

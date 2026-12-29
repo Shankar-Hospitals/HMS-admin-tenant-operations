@@ -21,6 +21,7 @@ import { useFollowUpEligibility } from '@/services/patientClinicalService'
 import { useRefreshSoon } from '@/hooks/useRefreshSoon'
 import { useWebSocket } from '@/hooks/useWebSocket'
 import { RegisterPatientModal } from '@/components/shared/RegisterPatientModal'
+import { wasSeen } from '@/lib/visitStatus'
 import type { Appointment, AppointmentSlot, Doctor, Patient, Department } from '@/types/common'
 import { useAuthStore } from '@/features/auth/authStore'
 import { canMarkNoShow, canUndoNoShow } from './appointmentActions'
@@ -102,7 +103,7 @@ function CheckInConfirmModal({
 
   const today = new Date(); today.setHours(0, 0, 0, 0)
   const pastVisits = (history as any[]).filter(
-    (h: any) => !['registered', 'vitals_recorded', 'vitals_done', 'in_consultation', 'pre_billing'].includes(h.status)
+    (h: any) => wasSeen(h.status)
   )
   const lastVisit = pastVisits.length > 0 ? new Date(pastVisits[0].visit_date) : null
   const daysDiff = lastVisit ? Math.floor((today.getTime() - new Date(lastVisit).setHours(0, 0, 0, 0)) / 86400000) : null

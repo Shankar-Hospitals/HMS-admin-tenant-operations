@@ -1,3 +1,7 @@
+import type { VisitStatus } from '@/lib/visitStatus'
+
+export type { VisitStatus }
+
 // Auth
 export interface TokenResponse {
   access_token: string
@@ -23,26 +27,6 @@ export type QueueType = 'registration' | 'vitals' | 'consultation' | 'pharmacy' 
 export type QueuePriority = 'emergency' | 'urgent' | 'pregnant' | 'disabled' | 'senior_citizen' | 'normal'
 
 export type QueueStatus = 'waiting' | 'called' | 'in_progress' | 'completed' | 'skipped' | 'checked_in' | 'cancelled'
-
-export type VisitStatus =
-  | 'REGISTERED'
-  | 'WAITING_FOR_NURSE'
-  | 'IN_PRE_VITAL'
-  | 'WAITING_FOR_DOCTOR'
-  | 'IN_CONSULTATION'
-  | 'CONSULTATION_COMPLETED'
-  | 'CLOSED'
-  | 'CANCELLED'
-  | 'registered'
-  | 'vitals_recorded'
-  | 'vitals_done'
-  | 'in_consultation'
-  | 'prescription_done'
-  | 'dispatched_pharmacy'
-  | 'dispatched_lab'
-  | 'dispatched_both'
-  | 'billing_pending'
-  | 'closed'
 
 export type AppointmentStatus =
   | 'scheduled'

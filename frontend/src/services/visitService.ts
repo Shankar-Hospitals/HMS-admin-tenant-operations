@@ -95,8 +95,7 @@ export const visitService = {
   create: (data: VisitCreate) =>
     apiClient.post<Visit>('/visits', data).then(r => r.data),
 
-  /** The server accepts only the canonical upper-case names here, not the legacy lower-case ones. */
-  updateStatus: (id: string, status: Extract<VisitStatus, Uppercase<string>>) =>
+  updateStatus: (id: string, status: VisitStatus) =>
     apiClient.patch<Visit>(`/visits/${id}/status`, { status }).then(r => r.data),
 
   // A-61: the patient leaves for a test and comes back; the visit stays in consultation throughout
@@ -111,8 +110,6 @@ export const visitService = {
   handOver: (id: string, data: { reason: HandOverReason; note?: string }) =>
     apiClient.post<Visit>(`/visits/${id}/hand-over`, data).then(r => r.data),
 
-  dispatch: (id: string, action: 'close' | 'billing' | 'pharmacy' | 'lab') =>
-    apiClient.post<Visit>(`/visits/${id}/dispatch`, { action }).then(r => r.data),
 }
 
 export const vitalsService = {

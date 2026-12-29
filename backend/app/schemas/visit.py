@@ -2,7 +2,7 @@ import uuid
 from datetime import datetime
 from typing import Any, Dict, List, Literal, Optional
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, field_validator
 
 from app.models.tenant.visit import VisitStatus
 from app.schemas.patient_allergy import AllergyRead
@@ -64,6 +64,12 @@ class VisitRead(BaseModel):
     known_no_allergies: Optional[bool] = None
 
     model_config = {"from_attributes": True}
+
+    @field_validator("status", mode="before")
+    @classmethod
+    def _current_name(cls, value):
+        """HMS-R031: a visit saved under a retired name (closed, dispatched_lab) must not break the whole list."""
+        return VisitStatus.normalize(value)
 
 
 class VisitStatusUpdate(BaseModel):

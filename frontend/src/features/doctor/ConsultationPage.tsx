@@ -9,6 +9,7 @@ import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
 import { useNavigate, useLocation } from 'react-router-dom'
 import { useForm, useFieldArray } from 'react-hook-form'
 import TemplateBar from './TemplateBar'
+import { isOpenVisit, visitStatus } from '@/lib/visitStatus'
 import type { ClinicalTemplate } from '@/services/templateService'
 import { useLeaveGuard } from '@/lib/leaveGuard'
 import { zodFormResolver } from '@/lib/zodFormResolver'
@@ -40,8 +41,7 @@ import PriorityBadge from '@/components/shared/PriorityBadge'
 import ListState from '@/components/shared/ListState'
 
 const NO_VISITS: Visit[] = []
-// The old statuses (prescription_done, dispatched_*, billing_pending) are all CONSULTATION_COMPLETED on the server.
-const COMPLETED_STATUSES = 'CONSULTATION_COMPLETED,closed'
+const COMPLETED_STATUSES = 'CONSULTATION_COMPLETED,CLOSED'
 
 const diagnosisList = z.array(z.object({
   code: z.string(),
@@ -175,7 +175,7 @@ export default function ConsultationPage() {
   // Waiting, and already with the doctor (called in, or saved but not yet completed): one request (HMS-R005)
   const openList = useQuery({
     queryKey: ['visits', 'doctor-open'],
-    queryFn: () => visitService.list({ status: 'vitals_done,in_consultation' }),
+    queryFn: () => visitService.list({ status: 'WAITING_FOR_DOCTOR,IN_CONSULTATION' }),
     refetchInterval: 30_000,
   })
   const { data: openVisits = NO_VISITS, refetch } = openList
@@ -659,8 +659,8 @@ export default function ConsultationPage() {
                   <p className="font-medium text-gray-900 text-sm">{v.patient_name}</p>
                   <div className="flex items-center justify-between mt-0.5">
                     <p className="text-xs text-gray-400">{new Date(v.created_at).toLocaleTimeString()}</p>
-                    <span className={`text-xs px-2 py-0.5 rounded-full font-medium ${completedBadge(v.status)}`}>
-                      {completedLabel(v.status)}
+                    <span className={`text-xs px-2 py-0.5 rounded-full font-medium ${visitStatus(v.status).badge}`}>
+                      {visitStatus(v.status).label}
                     </span>
                   </div>
                 </button>
@@ -941,7 +941,7 @@ function PatientHistoryPanel({ history, loading }: { history: PatientHistoryItem
   }
 
   // Filter out the current visit (today, active statuses)
-  const pastVisits = history.filter(h => !['registered', 'vitals_recorded', 'vitals_done', 'in_consultation'].includes(h.status))
+  const pastVisits = history.filter(h => !isOpenVisit(h.status))
 
   if (pastVisits.length === 0) {
     return (
@@ -979,8 +979,8 @@ function PatientHistoryPanel({ history, loading }: { history: PatientHistoryItem
                 )}
               </div>
               <div className="flex items-center gap-2 shrink-0">
-                <span className={`text-xs px-2 py-0.5 rounded-full font-medium ${historyStatusBadge(v.status)}`}>
-                  {historyStatusLabel(v.status)}
+                <span className={`text-xs px-2 py-0.5 rounded-full font-medium ${visitStatus(v.status).badge}`}>
+                  {visitStatus(v.status).label}
                 </span>
                 <svg className={`w-4 h-4 text-gray-400 transition-transform ${isOpen ? 'rotate-180' : ''}`}
                   fill="none" stroke="currentColor" viewBox="0 0 24 24">
@@ -1110,20 +1110,6 @@ function PatientHistoryPanel({ history, loading }: { history: PatientHistoryItem
   )
 }
 
-function historyStatusLabel(status: string) {
-  if (['dispatched_lab', 'dispatched_both'].includes(status)) return 'Lab Ordered'
-  if (status === 'closed') return 'Closed'
-  if (status === 'cancelled') return 'Cancelled'
-  return 'Completed'
-}
-
-function historyStatusBadge(status: string) {
-  if (['dispatched_lab', 'dispatched_both'].includes(status)) return 'bg-blue-100 text-blue-700'
-  if (status === 'closed') return 'bg-green-100 text-green-700'
-  if (status === 'cancelled') return 'bg-red-100 text-red-600'
-  return 'bg-gray-100 text-gray-600'
-}
-
 function VitalChip({ label, value, unit }: { label: string; value: string; unit: string }) {
   return (
     <div className="text-center">
@@ -1145,28 +1131,4 @@ function SoapField({ label, error, children }: { label: string; error?: string; 
 
 function txtCls(hasError: boolean) {
   return `w-full border ${hasError ? 'border-red-400' : 'border-gray-300'} rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-primary/30 focus:border-primary resize-none`
-}
-
-function completedLabel(status: string) {
-  const map: Record<string, string> = {
-    prescription_done: 'Prescription Ready',
-    dispatched_pharmacy: 'Pharmacy ✓',
-    dispatched_lab: 'Lab ✓',
-    dispatched_both: 'Pharmacy ✓ Lab ✓',
-    billing_pending: 'Billing Pending',
-    closed: 'Closed',
-  }
-  return map[status] ?? status
-}
-
-function completedBadge(status: string) {
-  const map: Record<string, string> = {
-    prescription_done: 'bg-purple-100 text-purple-700',
-    dispatched_pharmacy: 'bg-orange-100 text-orange-700',
-    dispatched_lab: 'bg-blue-100 text-blue-700',
-    dispatched_both: 'bg-teal-100 text-teal-700',
-    billing_pending: 'bg-yellow-100 text-yellow-700',
-    closed: 'bg-green-100 text-green-700',
-  }
-  return map[status] ?? 'bg-gray-100 text-gray-600'
 }

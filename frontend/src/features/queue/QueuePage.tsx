@@ -8,6 +8,7 @@ import { patientService } from '@/services/patientService'
 import { useFollowUpEligibility } from '@/services/patientClinicalService'
 import { departmentService, doctorService, billingService, type QueueBill } from '@/services/clinicalService'
 import { RegisterPatientModal } from '@/components/shared/RegisterPatientModal'
+import { wasSeen } from '@/lib/visitStatus'
 import type { Doctor, Patient, QueueToken } from '@/types/common'
 import { newKey } from '@/lib/newKey'
 import { issueErrorFrom, type IssueError } from './issueError'
@@ -697,7 +698,7 @@ export default function QueuePage() {
         // Last visit calculation
         const today = new Date(); today.setHours(0, 0, 0, 0)
         const pastVisits = lastVisitHistory.filter(
-          (h: any) => !['registered', 'vitals_recorded', 'vitals_done', 'in_consultation', 'pre_billing'].includes(h.status)
+          (h: any) => wasSeen(h.status)
         )
         const lastVisit = pastVisits.length > 0 ? new Date(pastVisits[0].visit_date) : null
         const daysDiff = lastVisit ? Math.floor((today.getTime() - new Date(lastVisit).setHours(0,0,0,0)) / 86400000) : null

@@ -989,6 +989,12 @@ each is entered; the admin's dashboard says how many are missing. New hospitals 
 codes of three and four characters, US edition ICD-10-CM); an existing hospital loads it with one click. Lab tests and
 prices other than consultation fees still have no page (HMS-R043 covers prices).
 
+### [x] HMS-R031 Old nurse dispatch panel and status names
+No migration. The nurse page no longer has the Dispatch Queue, which could never fill, or manual closing. Screens ask for
+visits only by their current status names; `frontend/src/lib/visitStatus.ts` reads the old names for old visits. "Last visit"
+at the token desk and at check-in no longer counts a cancelled visit or today's open one. The deprecated dispatch route stays
+until the check in `docs/API.md` finds no old names.
+
 ### [ ] HMS-R069 One login, several roles
 Approved 29 Dec, after the planned Release 1 tasks. See the review backlog.
 

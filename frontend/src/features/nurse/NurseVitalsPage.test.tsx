@@ -9,12 +9,9 @@ vi.mock('@/hooks/useWebSocket', () => ({ useWebSocket: vi.fn() }))
 vi.mock('@/components/shared/ClinicalAlertBanner', () => ({ default: () => null }))
 vi.mock('@/features/procedures/ProcedurePanels', () => ({ ProcedureNurseQueue: () => null }))
 vi.mock('@/services/nurseDeptService', () => ({ nurseDeptService: { myDepartments: vi.fn().mockResolvedValue([]) } }))
-vi.mock('@/services/pharmacyService', () => ({ pharmacyService: { list: vi.fn().mockResolvedValue([]) } }))
-vi.mock('@/services/clinicalService', () => ({ prescriptionService: { get: vi.fn() } }))
 vi.mock('@/services/visitService', () => ({
-  visitService: { list: vi.fn(), dispatch: vi.fn() },
+  visitService: { list: vi.fn() },
   vitalsService: { get: vi.fn(), record: vi.fn() },
-  consultationService: { get: vi.fn() },
 }))
 
 const visit = {
@@ -94,9 +91,25 @@ describe('Nurse vitals form', () => {
 describe('Nurse vitals form when moving between patients', () => {
   const value = (name: string) => document.querySelector<HTMLInputElement>(`[name="${name}"]`)?.value
 
-  it('asks for the visits in three requests (HMS-R005)', async () => {
+  it('asks for the visits in two requests, by their current names (HMS-R005, HMS-R031)', async () => {
     const asked = vi.mocked(visitService.list).mock.calls.map(([params]) => params?.status)
-    expect(asked.sort()).toEqual(['CONSULTATION_COMPLETED', 'WAITING_FOR_NURSE,IN_PRE_VITAL', 'closed'])
+    expect(asked.sort()).toEqual(['CONSULTATION_COMPLETED,CLOSED', 'WAITING_FOR_NURSE,IN_PRE_VITAL'])
+  })
+
+  it('has no dispatch list, and shows who was completed today (HMS-R031)', async () => {
+    cleanup()
+    const done = { ...visit, id: 'visit-9', patient_name: 'Seen Patient', status: 'CLOSED', created_at: new Date().toISOString() }
+    vi.mocked(visitService.list).mockImplementation(async params => (params?.status?.includes('CLOSED') ? [done] : []) as never)
+    render(
+      <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
+        <MemoryRouter><NurseVitalsPage /></MemoryRouter>
+      </QueryClientProvider>,
+    )
+    fireEvent.click(await screen.findByRole('button', { name: /Completed Today\s*1/ }))
+    expect(screen.getByText('Seen Patient')).toBeInTheDocument()
+    expect(screen.getByText('Completed')).toBeInTheDocument()
+    expect(screen.queryByText(/dispatch/i)).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: /close visit/i })).not.toBeInTheDocument()
   })
 
   it('starts the next patient empty and reloads the first patient\'s own draft', async () => {
