@@ -9,6 +9,7 @@ import { consentService } from '@/services/consentService'
 import PrivacyNoticeConsent from '@/features/privacy/PrivacyNoticeConsent'
 import { EMPTY_CONSENT, type ConsentDraft } from '@/features/privacy/consentDraft'
 import { translationService } from '@/services/translationService'
+import { localDay } from '@/lib/localDay'
 
 // ── Helpers ───────────────────────────────────────────────────────────────────
 
@@ -130,7 +131,7 @@ export function RegisterPatientModal({
 
   const dobValue = watch('dob')
   const calculatedAge = dobValue ? calcAge(dobValue) : null
-  const todayStr = new Date().toISOString().split('T')[0]
+  const todayStr = localDay()
 
   const onSubmit = (values: FormValues) => {
     if (notice && !consentDraft.shown) {

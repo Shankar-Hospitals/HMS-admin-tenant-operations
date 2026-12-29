@@ -6,7 +6,7 @@ import hashlib
 import io
 import json
 import uuid
-from datetime import date, datetime, timezone
+from datetime import date
 from typing import Any
 
 from fastapi import APIRouter, Depends, Header, HTTPException, Query, status
@@ -37,6 +37,7 @@ from app.schemas.pharmacy_dashboard import (
     PharmacyReportRead,
 )
 from app.services.audit_service import record_audit
+from app.services.hospital_day import hospital_today
 from app.services.schedule_register import build_register_pdf
 from app.services.pharmacy_dashboard_service import (
     REPORT_NAMES,
@@ -155,7 +156,7 @@ async def report(
     tenant_id: uuid.UUID = Depends(get_tenant_id_from_token),
     facility_id: uuid.UUID = Depends(get_facility_id),
 ):
-    today = datetime.now(timezone.utc).date()
+    today = await hospital_today(session)
     if current_user.get("role") == "pharmacist" and report in {"sales-payments", "inventory-valuation", "audit"}:
         raise HTTPException(status_code=403, detail="Financial and audit reports require additional permission")
     if report == "audit":
@@ -202,7 +203,7 @@ async def export_report(
     tenant_id: uuid.UUID = Depends(get_tenant_id_from_token),
     facility_id: uuid.UUID = Depends(get_facility_id),
 ):
-    today = datetime.now(timezone.utc).date()
+    today = await hospital_today(session)
     result = await report_rows(
         session, report=report, tenant_id=tenant_id, facility_id=facility_id,
         pharmacy_location_id=pharmacy_location_id, timezone_name=current_user.get("timezone"),
@@ -245,7 +246,7 @@ async def schedule_register_pdf(
     facility_id: uuid.UUID = Depends(get_facility_id),
 ):
     """A-19: printable Schedule H/H1/X register (landscape A4 PDF)."""
-    today = datetime.now(timezone.utc).date()
+    today = await hospital_today(session)
     start_date = start_date or today - date.resolution * 30
     end_date = end_date or today
     result = await report_rows(

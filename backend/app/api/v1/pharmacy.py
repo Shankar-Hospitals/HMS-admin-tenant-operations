@@ -18,6 +18,7 @@ from app.api.dependencies import get_facility_id
 from app.core.dependencies import ensure_feature_enabled, require_permission, require_role, require_feature
 from app.core.razorpay_service import create_razorpay_order, fetch_order_payments
 from app.services import worklist
+from app.services.hospital_day import hospital_today
 from app.services.razorpay_keys import tenant_razorpay_keys
 from app.db.engine import get_session
 from app.models.tenant.dosage_form import DosageForm
@@ -163,9 +164,11 @@ async def get_purchase_order(po_id: uuid.UUID, session: AsyncSession = Depends(g
 
 @router.post("/purchase-orders", response_model=PurchaseOrderRead, status_code=201)
 async def create_purchase_order(payload: PurchaseOrderCreate, session: AsyncSession = Depends(get_session), current_user: dict = Depends(require_permission("PHARMACY_PO_CREATE"))):
+    today = await hospital_today(session)
+    payload.po_date = payload.po_date or today
     if payload.required_by_date and payload.required_by_date < payload.po_date:
         raise HTTPException(status_code=422, detail="required_by_date cannot be before po_date")
-    if payload.po_date > datetime.now(timezone.utc).date():
+    if payload.po_date > today:
         raise HTTPException(status_code=422, detail="po_date cannot be in the future")
     await _validate_po_references(session, payload)
     calculated, subtotal, discount, tax, total = _calculate_po_items(payload.items)
@@ -204,7 +207,7 @@ async def update_purchase_order(po_id: uuid.UUID, payload: PurchaseOrderUpdate, 
         raise HTTPException(status_code=404, detail="Purchase order not found")
     if order.status != "DRAFT":
         raise HTTPException(status_code=409, detail="Only draft purchase orders can be edited")
-    if payload.po_date and payload.po_date > datetime.now(timezone.utc).date():
+    if payload.po_date and payload.po_date > await hospital_today(session):
         raise HTTPException(status_code=422, detail="po_date cannot be in the future")
     if payload.po_date and payload.required_by_date and payload.required_by_date < payload.po_date:
         raise HTTPException(status_code=422, detail="required_by_date cannot be before po_date")
@@ -374,7 +377,9 @@ async def create_goods_receipt(
         raise HTTPException(status_code=404, detail="Purchase order not found")
     if order.status not in {"SENT", "PARTIALLY_RECEIVED"}:
         raise HTTPException(status_code=409, detail="Goods receipt requires a sent or partially received purchase order")
-    if payload.received_date > datetime.now(timezone.utc).date():
+    today = await hospital_today(session)
+    payload.received_date = payload.received_date or today
+    if payload.received_date > today:
         raise HTTPException(status_code=422, detail="received_date cannot be in the future")
     supplier = await session.get(Supplier, order.supplier_id)
     if not supplier or not supplier.is_active:
@@ -802,7 +807,7 @@ async def list_inventory_batches(
             facility_id=facility_id,
             pharmacy_location_id=pharmacy_location_id,
             medicine_id=medicine_id,
-            as_of_date=datetime.now(timezone.utc).date() if dispensable_only else None,
+            as_of_date=await hospital_today(session) if dispensable_only else None,
             limit=limit,
         )
 
@@ -815,7 +820,7 @@ async def list_inventory_batches(
         stmt = stmt.where(
             InventoryBatch.status == "ACTIVE",
             InventoryBatch.available_quantity > Decimal("0"),
-            InventoryBatch.expiry_date.is_(None) | (InventoryBatch.expiry_date >= datetime.now(timezone.utc).date()),
+            InventoryBatch.expiry_date.is_(None) | (InventoryBatch.expiry_date >= await hospital_today(session)),
         )
     return (await session.execute(stmt.order_by(InventoryBatch.expiry_date.asc().nulls_last()).limit(limit))).scalars().all()
 
@@ -958,7 +963,7 @@ async def search_formulary_medicines(
     session: AsyncSession = Depends(get_session),
     _: dict = Depends(require_role("doctor", "pharmacist", "hospital_admin")),
 ):
-    today = datetime.now(timezone.utc).date()
+    today = await hospital_today(session)
     stmt = (
         select(HospitalFormulary, MedicineProduct, GenericMedicine, DosageForm, Route)
         .join(MedicineProduct, MedicineProduct.id == HospitalFormulary.medicine_product_id)

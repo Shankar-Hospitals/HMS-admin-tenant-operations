@@ -2,7 +2,7 @@
 Visits API — create and manage OPD visits (visit lifecycle state machine).
 """
 import uuid
-from datetime import date, datetime, timezone
+from datetime import datetime, timezone
 from typing import List, Optional
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Response, status
@@ -57,7 +57,7 @@ async def _complete_queue_token(visit: Visit, session: AsyncSession) -> None:
     )).scalars().first()
     if not token:
         # Legacy fallback for tokens issued before visit_id linkage existed.
-        today_start = datetime.combine(date.today(), datetime.min.time()).replace(tzinfo=timezone.utc)
+        today_start = await worklist.today_start(session)
         token = (await session.execute(
             select(QueueToken)
             .where(

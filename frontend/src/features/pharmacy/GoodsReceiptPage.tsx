@@ -5,6 +5,7 @@ import { ViewOnlyBanner } from "@/components/shared/ViewOnlyBanner";
 import { goodsReceiptService } from "@/services/goodsReceiptService";
 import { purchaseOrderService } from "@/services/purchaseOrderService";
 import { masterDataService } from "@/services/masterDataService";
+import { localDay } from "@/lib/localDay";
 
 function money(value: string) {
   return Number(value).toLocaleString("en-IN", {
@@ -54,7 +55,7 @@ export default function GoodsReceiptPage() {
         purchase_order_id: selectedPo,
         facility_id: location.facility_id,
         pharmacy_location_id: location.id,
-        received_date: new Date().toISOString().slice(0, 10),
+        received_date: localDay(),
       });
     },
     onSuccess: (receipt) => {

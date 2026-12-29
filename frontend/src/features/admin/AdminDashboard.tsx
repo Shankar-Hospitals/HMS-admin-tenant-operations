@@ -260,7 +260,7 @@ export default function AdminDashboard() {
         />
         {showMoney ? (
           <KPICard
-            label="Revenue Today"
+            label="Collected Today"
             value={fmtCurrency(s.revenue_today ?? 0)}
             sub={`All-time: ${fmtCurrency(s.revenue_total ?? 0)} · ${s.invoices_paid_today} paid today`}
             accent="bg-amber-50"
@@ -385,11 +385,11 @@ export default function AdminDashboard() {
             </div>
             <div className="space-y-0.5">
               <div className="flex justify-between items-center py-2 border-b border-gray-50">
-                <span className="text-xs text-gray-600">Revenue Today</span>
+                <span className="text-xs text-gray-600">Collected Today</span>
                 <span className="text-sm font-bold text-green-700">{fmtCurrency(s.revenue_today ?? 0)}</span>
               </div>
               <div className="flex justify-between items-center py-2 border-b border-gray-50">
-                <span className="text-xs text-gray-600">All-time Revenue</span>
+                <span className="text-xs text-gray-600">Collected in Total</span>
                 <span className="text-sm font-bold text-gray-800">{fmtCurrency(s.revenue_total ?? 0)}</span>
               </div>
               <div className="flex justify-between items-center py-2 border-b border-gray-50">

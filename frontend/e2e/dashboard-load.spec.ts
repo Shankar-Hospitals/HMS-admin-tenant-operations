@@ -47,7 +47,7 @@ test.describe('P25.19 Dashboard Load', () => {
     await expect(page.getByText('Total Patients', { exact: true })).toBeVisible()
     await expect(page.getByText('OPD Visits Today', { exact: true })).toBeVisible()
     await expect(page.getByText('Total Staff', { exact: true })).toBeVisible()
-    await expect(page.getByText('Revenue Today', { exact: true }).first()).toBeVisible()
+    await expect(page.getByText('Collected Today', { exact: true }).first()).toBeVisible()
     await expect(page.getByText('Pharmacy', { exact: true }).first()).toBeVisible()
     await expect(page.getByText('Could not load dashboard data.', { exact: true })).toHaveCount(0)
     await expect(page.getByRole('heading', { name: 'Pharmacy Dashboard' })).toHaveCount(0)

@@ -977,6 +977,12 @@ failed patient messages and a full disk to the on-call person's chat. A fault gi
 log. Logs hold the kind and place of an error, never its text, and no search words, tokens or document links. The server
 needs the webhook, the person's name and the alert drill (`docs/STANDALONE_DEPLOYMENT.md`, section 5).
 
+### [x] HMS-R028 Numbers of the hospital's own day
+No migration. "Today" starts at midnight in the hospital instead of 05:30, also for stock expiry and date checks. The
+dashboard matches the MIS reports and the lab page: it no longer counts future appointments as today's, cancelled visits
+as in progress or verified lab results as pending, and it shows money collected less refunds instead of paid bills.
+**Numbers change on the day it is installed; tell the managers.**
+
 ### [ ] HMS-R069 One login, several roles
 Approved 29 Dec, after the planned Release 1 tasks. See the review backlog.
 

@@ -9,6 +9,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.models.tenant.inventory_batch import InventoryBatch
 from app.models.tenant.stock_transaction import StockTransaction
+from app.services.hospital_day import hospital_today
 from app.services.stock_ledger_service import assert_inventory_batch_not_frozen
 
 
@@ -208,7 +209,7 @@ async def record_stock_adjustment(
     assert_inventory_batch_not_frozen(batch)
     if batch.status != "ACTIVE":
         raise ValueError("Inventory batch is not active")
-    if batch.expiry_date is not None and batch.expiry_date < (as_of_date or date.today()):
+    if batch.expiry_date is not None and batch.expiry_date < (as_of_date or await hospital_today(session)):
         raise ValueError("Cannot adjust expired inventory batch")
 
     adjustment = _to_decimal(quantity)
@@ -309,7 +310,7 @@ async def get_fefo_batches_for_medicine(
     limit: int | None = None,
 ) -> list[InventoryBatch]:
     """Return stock batches for a medicine sorted by earliest expiry and active status."""
-    reference_date = as_of_date or date.today()
+    reference_date = as_of_date or await hospital_today(session)
     stmt = (
         select(InventoryBatch)
         .where(

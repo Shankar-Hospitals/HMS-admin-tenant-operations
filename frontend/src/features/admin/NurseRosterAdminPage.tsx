@@ -8,6 +8,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { Calendar, CalendarDays, ChevronLeft, ChevronRight, History, Pencil, Plus, Search, XCircle } from 'lucide-react'
 import { nurseRosterService, type NurseRoster, type NurseRosterCreateInput } from '@/services/nurseRosterService'
 import { departmentService, doctorService, userService } from '@/services/clinicalService'
+import { localDay } from '@/lib/localDay'
 
 type ViewMode = 'daily' | 'weekly'
 type ToastType = 'success' | 'error'
@@ -16,7 +17,7 @@ const SHIFTS: Array<NurseRoster['shift']> = ['morning', 'afternoon', 'night']
 const SHIFT_LABELS: Record<string, string> = { morning: 'Morning', afternoon: 'Afternoon', night: 'Night' }
 
 function toIso(d: Date): string {
-  return d.toISOString().slice(0, 10)
+  return localDay(d)
 }
 
 function startOfWeek(d: Date): Date {

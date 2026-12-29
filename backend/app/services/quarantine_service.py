@@ -1,7 +1,7 @@
 import hashlib
 import json
 import uuid
-from datetime import date, datetime, timezone
+from datetime import datetime, timezone
 from decimal import Decimal
 from uuid import UUID
 
@@ -11,6 +11,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.models.tenant import InventoryBatch, StockQuarantine
 from app.schemas.quarantine import StockQuarantineCreate, StockQuarantineDispose
 from app.services.audit_service import record_audit
+from app.services.hospital_day import hospital_today
 from app.services.stock_ledger_service import create_stock_ledger_transaction
 
 
@@ -62,7 +63,7 @@ async def create_quarantine(
         raise QuarantineNotFoundError("Inventory batch not found")
     if payload.quantity > Decimal(str(batch.available_quantity)):
         raise ValueError("Quarantine quantity exceeds saleable batch quantity")
-    if payload.reason == "EXPIRED" and (batch.expiry_date is None or batch.expiry_date > date.today()):
+    if payload.reason == "EXPIRED" and (batch.expiry_date is None or batch.expiry_date > await hospital_today(session)):
         raise ValueError("Only expired batches may use the EXPIRED reason")
 
     user_id = UUID(str(current_user["sub"]))
@@ -132,7 +133,7 @@ async def release_quarantine(
     batch = await session.scalar(select(InventoryBatch).where(InventoryBatch.id == record.inventory_batch_id).with_for_update())
     if batch is None:
         raise ValueError("Inventory batch not found")
-    if batch.expiry_date is not None and batch.expiry_date <= date.today():
+    if batch.expiry_date is not None and batch.expiry_date <= await hospital_today(session):
         raise ValueError("Expired stock can never return to saleable inventory")
 
     old_value = _snapshot(record)
@@ -177,7 +178,7 @@ async def dispose_quarantine(
     record = await _locked_quarantine(session, quarantine_id, tenant_id, facility_id)
     if record.status != "QUARANTINED":
         raise ValueError("Disposal is allowed only from quarantine")
-    if payload.disposal_date > date.today():
+    if payload.disposal_date > await hospital_today(session):
         raise ValueError("Disposal date cannot be in the future")
     user_id = UUID(str(current_user["sub"]))
     if record.quarantined_by == user_id:

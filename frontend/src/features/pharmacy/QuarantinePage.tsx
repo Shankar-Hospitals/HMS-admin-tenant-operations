@@ -3,6 +3,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { AlertTriangle, CheckCircle2, ShieldAlert, Trash2, Undo2 } from 'lucide-react'
 import { useAuthStore } from '@/features/auth/authStore'
 import { quarantineService, type CreateQuarantineInput, type DisposeQuarantineInput, type QuarantineReason, type StockQuarantine } from '@/services/quarantineService'
+import { localDay } from '@/lib/localDay'
 
 const errorMessage = (error: unknown) => {
   const detail = typeof error === 'object' && error !== null && 'response' in error
@@ -25,7 +26,7 @@ export default function QuarantinePage() {
   const [releaseReason, setReleaseReason] = useState('')
   const [disposalReason, setDisposalReason] = useState('')
   const [disposalMethod, setDisposalMethod] = useState('')
-  const [disposalDate, setDisposalDate] = useState(new Date().toISOString().slice(0, 10))
+  const [disposalDate, setDisposalDate] = useState(() => localDay())
   const [witnessedBy, setWitnessedBy] = useState('')
   const [error, setError] = useState('')
   const [message, setMessage] = useState('')

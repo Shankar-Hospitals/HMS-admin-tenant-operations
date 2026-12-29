@@ -3,9 +3,10 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { AlertTriangle, BellRing, Download, PackageSearch, Printer, RefreshCw, Settings2, WalletCards } from 'lucide-react'
 import { P34_PERMISSIONS, pharmacyDashboardService, type PharmacyDashboardData } from '@/services/pharmacyDashboardService'
 import { usePharmacyCapabilities } from '@/hooks/usePharmacyCapabilities'
+import { localDay } from '@/lib/localDay'
 
 const money = (value: string | null, currency = 'INR') => value === null ? 'Unavailable' : new Intl.NumberFormat('en-IN', { style: 'currency', currency }).format(Number(value))
-const dateInput = (daysAgo = 0) => { const value = new Date(); value.setDate(value.getDate() - daysAgo); return value.toISOString().slice(0, 10) }
+const dateInput = (daysAgo = 0) => { const value = new Date(); value.setDate(value.getDate() - daysAgo); return localDay(value) }
 const SCHEDULE_REGISTER = 'scheduled-drugs'
 const saveBlob = (blob: Blob, filename: string) => { const url = URL.createObjectURL(blob); const link = document.createElement('a'); link.href = url; link.download = filename; link.click(); URL.revokeObjectURL(url) }
 const messageOf = (error: unknown) => typeof error === 'object' && error && 'response' in error ? String((error as { response?: { data?: { detail?: string } } }).response?.data?.detail || 'Request failed') : error instanceof Error ? error.message : 'Request failed'

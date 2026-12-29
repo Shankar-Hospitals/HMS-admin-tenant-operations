@@ -1,8 +1,8 @@
 import { useState } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import { nurseRosterService } from '@/services/nurseRosterService'
+import { localDay } from '@/lib/localDay'
 
-const today = new Date().toISOString().slice(0, 10)
 
 const SHIFT_LABELS: Record<string, string> = { morning: 'Morning', afternoon: 'Afternoon', night: 'Night' }
 
@@ -11,7 +11,7 @@ const SHIFT_LABELS: Record<string, string> = { morning: 'Morning', afternoon: 'A
  * Also surfaces entries where this Nurse is recorded as a substitute.
  */
 export default function RosterPage() {
-  const [rosterDate, setRosterDate] = useState(today)
+  const [rosterDate, setRosterDate] = useState(() => localDay())
   const { data: rows = [], isLoading, isError } = useQuery({
     queryKey: ['nurse-roster', 'my', rosterDate],
     queryFn: () => nurseRosterService.list({ roster_date: rosterDate }),

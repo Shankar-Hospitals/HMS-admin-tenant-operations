@@ -1,10 +1,10 @@
 """Admin Stats API — single endpoint returning all KPIs for the hospital_admin dashboard."""
-from datetime import date, datetime, timezone
+from datetime import datetime, timezone
 from typing import List, Optional
 
 from fastapi import APIRouter, Depends
 from pydantic import BaseModel
-from sqlalchemy import func, select, case
+from sqlalchemy import and_, case, func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.dependencies import require_role
@@ -14,14 +14,20 @@ from app.models.tenant.department import Department
 from app.models.tenant.lab_order import LabOrder
 from app.models.tenant.patient import Patient
 from app.models.tenant.pharmacy_queue import PharmacyQueue
-from app.models.tenant.invoice import Invoice
+from app.models.tenant.invoice import Invoice, Payment
 from app.models.tenant.visit import Visit, VisitStatus
 from app.models.public.user import User
+from app.services import mis_reports
+from app.services.hospital_day import today_window
 
 router = APIRouter()
 
 # Roles that monitor operations but may not see billing or revenue figures.
 ROLES_WITHOUT_MONEY = {"operations_manager"}
+
+# The states the lab page lists as resulted
+LAB_RESULTED = ("result_ready", "verified", "completed")
+FIRST_DAY = datetime(2000, 1, 1, tzinfo=timezone.utc)
 
 
 # ── Response schemas ──────────────────────────────────────────────────────────
@@ -35,7 +41,7 @@ class DeptStat(BaseModel):
     name: str
     total: int
     completed: int       # visits with status='closed'
-    in_progress: int     # all other non-closed visits
+    in_progress: int     # the others; cancelled visits are not counted at all
 
 
 class AdminStats(BaseModel):
@@ -71,7 +77,7 @@ class AdminStats(BaseModel):
     lab_pending: int
     lab_total: int
 
-    # Billing / Revenue — None for roles that may not see money (operations_manager)
+    # Money taken less money paid back, as in the MIS collections report — None for roles that may not see money (operations_manager)
     revenue_today: Optional[float] = None
     revenue_total: Optional[float] = None
     invoices_paid_today: Optional[int] = None
@@ -85,8 +91,8 @@ async def get_admin_stats(
     session: AsyncSession = Depends(get_session),
     current_user: dict = Depends(require_role("operations_manager", "hospital_admin", "super_admin")),
 ):
-    today = date.today()
-    today_start = datetime.combine(today, datetime.min.time()).replace(tzinfo=timezone.utc)
+    """Today is the hospital's day. Visits and money are counted as in the MIS reports (A-20), so both show the same."""
+    today_start, tomorrow = await today_window(session)
 
     # ── Patients ──────────────────────────────────────────────────────────
     total_patients = (await session.execute(
@@ -95,7 +101,7 @@ async def get_admin_stats(
 
     new_patients_today = (await session.execute(
         select(func.count()).select_from(Patient)
-        .where(Patient.created_at >= today_start)
+        .where(Patient.created_at >= today_start, Patient.is_active == True)  # noqa: E712
     )).scalar() or 0
 
     # ── Staff (public schema, filtered by current tenant) ─────────────────
@@ -110,32 +116,35 @@ async def get_admin_stats(
     total_staff = sum(s.count for s in staff_by_role)
 
     # ── Visits today ──────────────────────────────────────────────────────
+    came_at = func.coalesce(Visit.registered_at, Visit.created_at)
+    came_today = (came_at >= today_start, came_at < tomorrow, Visit.status != VisitStatus.CANCELLED.value)
     visits_today = (await session.execute(
-        select(func.count()).select_from(Visit)
-        .where(Visit.created_at >= today_start)
+        select(func.count()).select_from(Visit).where(*came_today)
     )).scalar() or 0
 
     visits_completed_today = (await session.execute(
         select(func.count()).select_from(Visit)
-        .where(Visit.created_at >= today_start, Visit.status == VisitStatus.CLOSED.value)
+        .where(*came_today, Visit.status == VisitStatus.CLOSED.value)
     )).scalar() or 0
 
     visits_in_progress_today = visits_today - visits_completed_today
 
     # ── Appointments today ────────────────────────────────────────────────
+    # "held" is a booking that was never confirmed
+    booked_today = (Appointment.slot_time >= today_start, Appointment.slot_time < tomorrow, Appointment.status != "held")
     appointments_today = (await session.execute(
         select(func.count()).select_from(Appointment)
-        .where(Appointment.slot_time >= today_start)
+        .where(*booked_today)
     )).scalar() or 0
 
     appointments_completed_today = (await session.execute(
         select(func.count()).select_from(Appointment)
-        .where(Appointment.slot_time >= today_start, Appointment.status == "completed")
+        .where(*booked_today, Appointment.status == "completed")
     )).scalar() or 0
 
     appointments_cancelled_today = (await session.execute(
         select(func.count()).select_from(Appointment)
-        .where(Appointment.slot_time >= today_start, Appointment.status == "cancelled")
+        .where(*booked_today, Appointment.status == "cancelled")
     )).scalar() or 0
 
     # ── Departments (all-time visits) ─────────────────────────────────────
@@ -147,7 +156,7 @@ async def get_admin_stats(
                 case((Visit.status == VisitStatus.CLOSED.value, Visit.id))
             ).label("completed"),
         )
-        .outerjoin(Visit, Visit.department_id == Department.id)
+        .outerjoin(Visit, and_(Visit.department_id == Department.id, Visit.status != VisitStatus.CANCELLED.value))
         .where(Department.is_active == True)  # noqa: E712
         .group_by(Department.id, Department.name)
         .order_by(Department.name)
@@ -170,7 +179,7 @@ async def get_admin_stats(
     )).all()
     pharmacy_by_status: dict[str, int] = {r: c for r, c in pharmacy_rows}
     pharmacy_dispensed = pharmacy_by_status.get("dispensed", 0)
-    pharmacy_total = sum(pharmacy_by_status.values())
+    pharmacy_total = sum(pharmacy_by_status.values()) - pharmacy_by_status.get("cancelled", 0)
     pharmacy_pending = pharmacy_total - pharmacy_dispensed
 
     # ── Lab (all-time) ────────────────────────────────────────────────────
@@ -179,27 +188,21 @@ async def get_admin_stats(
         .group_by(LabOrder.status)
     )).all()
     lab_by_status: dict[str, int] = {r: c for r, c in lab_rows}
-    lab_resulted = lab_by_status.get("resulted", 0)
+    lab_resulted = sum(lab_by_status.get(state, 0) for state in LAB_RESULTED)
     lab_rejected = lab_by_status.get("rejected", 0)
-    lab_total = sum(lab_by_status.values())
+    lab_total = sum(lab_by_status.values()) - lab_by_status.get("cancelled", 0)
     lab_pending = lab_total - lab_resulted - lab_rejected
 
     # ── Billing / Revenue (not for the operations manager) ───────────────
     revenue_today = revenue_total = invoices_paid_today = invoices_draft = None
     if current_user.get("role") not in ROLES_WITHOUT_MONEY:
-        revenue_today = float((await session.execute(
-            select(func.coalesce(func.sum(Invoice.total), 0))
-            .where(Invoice.status == "paid", Invoice.created_at >= today_start)
-        )).scalar() or 0)
-
-        revenue_total = float((await session.execute(
-            select(func.coalesce(func.sum(Invoice.total), 0))
-            .where(Invoice.status == "paid")
-        )).scalar() or 0)
-
+        revenue_today = float((await mis_reports.collections(session, start=today_start, end=tomorrow))["net"])
+        revenue_total = float((await mis_reports.collections(session, start=FIRST_DAY, end=tomorrow))["net"])
         invoices_paid_today = (await session.execute(
             select(func.count()).select_from(Invoice)
-            .where(Invoice.status == "paid", Invoice.created_at >= today_start)
+            .where(Invoice.status == "paid", Invoice.id.in_(
+                select(Payment.invoice_id).where(Payment.status == "captured", Payment.paid_at >= today_start,
+                                                 Payment.paid_at < tomorrow)))
         )).scalar() or 0
 
         invoices_draft = (await session.execute(

@@ -5,6 +5,7 @@ import apiClient from '@/services/apiClient'
 import { useAuthStore } from '@/features/auth/authStore'
 import { useWebSocket } from '@/hooks/useWebSocket'
 import ListState from '@/components/shared/ListState'
+import { localDay } from '@/lib/localDay'
 
 // ── Types ──────────────────────────────────────────────────────────────────
 
@@ -145,7 +146,7 @@ function AddRequisitionModal({
   onSubmit: (payload: CreatePayload) => void
   submitting: boolean
 }) {
-  const today = new Date().toISOString().split('T')[0]
+  const today = localDay()
   const [fromLocation, setFromLocation] = useState('')
   const [fromSearch, setFromSearch] = useState('')
   const [showSuggestions, setShowSuggestions] = useState(false)

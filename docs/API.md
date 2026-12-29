@@ -1312,3 +1312,14 @@ one exists, so typed medicines are either saved or discarded.
 Every answer carries `X-Request-ID`; a client may send its own (8 to 64 letters, digits or hyphens). The audit log uses the
 same id. An unexpected fault answers 500 with `{"detail": "...", "request_id": "..."}`; the first 8 characters are the code
 that the user sees and that finds the error in the server's log.
+
+## Today is the hospital's day (HMS-R028)
+
+"Today" begins at midnight in the hospital's time zone, everywhere: lists, counts, reports, expiry of stock and dates that
+must not be in the future. A purchase order or goods receipt without a date gets that day.
+
+- `GET /api/v1/queue/summary` counts the patients who came today, like the token list.
+- `GET /api/v1/admin/stats`: visits are counted as in the OPD census (by registration, without cancelled visits);
+  appointments are today's only, without unconfirmed holds. `revenue_today` and `revenue_total` are the money taken less
+  refunds, as in the collections report, pharmacy counter included; `invoices_paid_today` are bills fully paid today.
+  `lab_resulted` counts `result_ready`, `verified` and `completed`; cancelled lab and pharmacy orders are left out.

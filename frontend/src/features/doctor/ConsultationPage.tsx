@@ -1064,7 +1064,7 @@ function PatientHistoryPanel({ history, loading }: { history: PatientHistoryItem
                             <p className="text-xs font-medium text-gray-700">
                               {lo.tests?.map((t: { test?: string; test_name?: string }) => t.test_name || t.test).join(', ') || 'Lab tests'}
                             </p>
-                            {lo.status === 'resulted'
+                            {['result_ready', 'verified', 'completed'].includes(lo.status)
                               ? <span className="text-xs px-2 py-0.5 rounded-full font-medium bg-green-100 text-green-700">Results available</span>
                               : <span className="text-xs px-2 py-0.5 rounded-full font-medium bg-gray-100 text-gray-500">Pending</span>
                             }

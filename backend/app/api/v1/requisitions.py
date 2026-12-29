@@ -5,7 +5,7 @@ All tenant users can raise indents for themselves.
 hospital_admin can view all indents and update status / amount.
 """
 import uuid
-from datetime import date, timedelta
+from datetime import timedelta
 from decimal import Decimal
 from typing import List, Optional
 
@@ -17,6 +17,7 @@ from app.core.dependencies import get_current_user, require_role
 from app.db.engine import get_session
 from app.models.tenant.requisition import Requisition
 from app.schemas.requisition import RequisitionAmountUpdate, RequisitionCreate, RequisitionItemsUpdate, RequisitionRead, RequisitionStatusUpdate
+from app.services.hospital_day import hospital_today
 from app.websocket.manager import ws_manager
 
 router = APIRouter()
@@ -80,7 +81,8 @@ async def create_requisition(
             status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
             detail=f"to_location must be one of: {sorted(VALID_TO_LOCATIONS)}",
         )
-    if payload.need_by_date < date.today():
+    today = await hospital_today(session)
+    if payload.need_by_date < today:
         raise HTTPException(
             status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
             detail="need_by_date cannot be in the past.",
@@ -97,7 +99,7 @@ async def create_requisition(
         requested_by_name=current_user.get("full_name", ""),
         from_location=payload.from_location,
         to_location=payload.to_location,
-        request_date=date.today(),
+        request_date=today,
         need_by_date=payload.need_by_date,
         items=payload.items,
         status="pending",
@@ -193,7 +195,7 @@ async def indent_stats(
     current_user: dict = Depends(require_role(*_ADMIN_ROLES)),
 ):
     """Indent expenditure summary for the given period (hospital_admin only)."""
-    today = date.today()
+    today = await hospital_today(session)
     if period == "week":
         since = today - timedelta(days=7)
     elif period == "year":

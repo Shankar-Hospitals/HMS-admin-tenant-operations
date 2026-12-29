@@ -19,18 +19,17 @@ from __future__ import annotations
 
 import uuid
 from dataclasses import dataclass
-from datetime import date, datetime, timedelta, timezone
+from datetime import date, timedelta
 from decimal import Decimal
 
 from fastapi import HTTPException
 from sqlalchemy import or_, select, true
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.db.engine import tenant_schema_var
 from app.models.tenant.doctor import Doctor
 from app.models.tenant.lab_test_master import LabTestMaster
 from app.models.tenant.tariff import RatePlan, Service, ServicePrice
-from app.services.doctor_availability_service import tenant_timezone
+from app.services.hospital_day import hospital_today as tenant_today
 
 CENT = Decimal("0.01")
 DEFAULT_SAC = "9993"  # human health services; clinical-establishment services are GST-exempt (0 %)
@@ -50,11 +49,6 @@ class PriceQuote:
 
 def money(value) -> Decimal:
     return Decimal(str(value or 0)).quantize(CENT)
-
-
-async def tenant_today(session: AsyncSession) -> date:
-    _, tz = await tenant_timezone(session, tenant_schema_var.get())
-    return datetime.now(timezone.utc).astimezone(tz).date()
 
 
 async def default_plan(session: AsyncSession) -> RatePlan | None:
