@@ -1,3 +1,4 @@
+import { roleNames, rolesOf } from '@/lib/roles'
 import { Suspense, useEffect, useRef, useState } from 'react'
 import { Outlet, useLocation, useNavigate } from 'react-router-dom'
 import { Menu } from 'lucide-react'
@@ -104,7 +105,7 @@ export default function AppLayout() {
               <div className="text-right sr-only sm:not-sr-only">
                 <span className="sr-only">Account: </span>
                 <p className="text-sm font-medium text-gray-900 leading-tight">{user?.fullName}</p>
-                <p className="text-xs text-gray-500 capitalize">{user?.role?.replace(/_/g, ' ')}</p>
+                <p className="text-xs text-gray-500 capitalize">{roleNames(rolesOf(user))}</p>
               </div>
             </button>
 

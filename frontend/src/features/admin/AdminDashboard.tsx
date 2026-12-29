@@ -6,8 +6,8 @@
  * Row 3: Department performance table (all-time)
  * Row 4: Today's OPD summary + Appointments breakdown
  */
+import { useHasRole } from '@/lib/roles'
 import { useState } from 'react'
-import { useAuthStore } from '@/features/auth/authStore'
 import { PatientMessagesToday } from './PatientMessagesCard'
 import { SetupNotice } from './SetupChecklistPage'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
@@ -172,7 +172,7 @@ function DisplayBoardCard() {
 
 export default function AdminDashboard() {
   const viewOnly = useViewOnly()
-  const role = useAuthStore(state => state.user?.role)
+  const isAdmin = useHasRole('hospital_admin')
   const [indentPeriod, setIndentPeriod] = useState<'week' | 'month' | 'year'>('month')
 
   const { data: s, isLoading, dataUpdatedAt } = useQuery<AdminStats>({
@@ -292,8 +292,8 @@ export default function AdminDashboard() {
       </div>
 
       {/* HMS-R023: only the hospital admin may read these */}
-      {role === 'hospital_admin' && <SetupNotice />}
-      {role === 'hospital_admin' && <PatientMessagesToday />}
+      {isAdmin && <SetupNotice />}
+      {isAdmin && <PatientMessagesToday />}
 
       {/* Row 2: Service status panels (Billing only for roles that may see money) */}
       <div className={`grid grid-cols-1 gap-4 ${showMoney ? 'md:grid-cols-3' : 'md:grid-cols-2'}`}>

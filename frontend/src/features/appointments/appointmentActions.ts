@@ -9,7 +9,7 @@ const sameLocalDay = (a: Date, b: Date) =>
   a.getFullYear() === b.getFullYear() && a.getMonth() === b.getMonth() && a.getDate() === b.getDate()
 
 /** Undo a wrong no-show: hospital admins only, on the slot's own day. */
-export function canUndoNoShow(appt: Pick<Appointment, 'status' | 'slot_time'>, role: string | undefined,
+export function canUndoNoShow(appt: Pick<Appointment, 'status' | 'slot_time'>, isAdmin: boolean,
                               now: Date = new Date()): boolean {
-  return appt.status === 'no_show' && role === 'hospital_admin' && sameLocalDay(new Date(appt.slot_time), now)
+  return appt.status === 'no_show' && isAdmin && sameLocalDay(new Date(appt.slot_time), now)
 }

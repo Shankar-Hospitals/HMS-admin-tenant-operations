@@ -1,7 +1,7 @@
 /** A-59: the library of pictures for the patient screen: upload, approve (doctors) and retire. */
+import { useHasRole } from '@/lib/roles'
 import { useState, type FormEvent } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { useAuthStore } from '@/features/auth/authStore'
 import { patientPictureService, type PatientPicture, type PictureUpload } from '@/services/patientPictureService'
 import Dialog from '@/components/shared/Dialog'
 import StatusBadge from '@/components/shared/StatusBadge'
@@ -21,7 +21,7 @@ function errorText(error: unknown): string {
 }
 
 export default function PatientPicturesPage() {
-  const isDoctor = useAuthStore(s => s.user?.role === 'doctor')
+  const isDoctor = useHasRole('doctor')
   const qc = useQueryClient()
   const refresh = () => qc.invalidateQueries({ queryKey: ['patient-pictures'] })
   const { data: pictures = [] } = useQuery({

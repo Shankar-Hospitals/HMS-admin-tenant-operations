@@ -3,10 +3,10 @@
  * and close it with the counted amount per payment mode. Refunds handed back during the shift are taken off the
  * expected amount (A-50). Admins also see the day-end report.
  */
+import { useHasRole } from '@/lib/roles'
 import { useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { cashShiftService } from '@/services/cashShiftService'
-import { useAuthStore } from '@/features/auth/authStore'
 import ListTable from '@/components/shared/ListTable'
 import PageHeader from '@/components/shared/PageHeader'
 
@@ -20,13 +20,13 @@ function detail(err: unknown) {
 
 export default function CashShiftPage() {
   const qc = useQueryClient()
-  const role = useAuthStore(s => s.user?.role) ?? ''
+  const seesReport = useHasRole(...REPORT_ROLES)
   const [float, setFloat] = useState('0')
   const [counted, setCounted] = useState<Record<string, string>>({})
   const [remarks, setRemarks] = useState('')
   const { data: shift, isLoading } = useQuery({ queryKey: ['cash-shift'], queryFn: cashShiftService.current })
   const report = useQuery({ queryKey: ['cash-shift', 'day-end'], queryFn: () => cashShiftService.dayEnd(),
-    enabled: REPORT_ROLES.includes(role) })
+    enabled: seesReport })
   const refresh = () => qc.invalidateQueries({ queryKey: ['cash-shift'] })
   const open = useMutation({ mutationFn: () => cashShiftService.open(float.trim() || '0'), onSuccess: refresh })
   const close = useMutation({

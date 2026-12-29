@@ -13,6 +13,7 @@ from fastapi import APIRouter, Depends, HTTPException, Query, status
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.core import roles as user_roles
 from app.core.dependencies import get_current_user, require_role
 from app.db.engine import get_session
 from app.models.tenant.requisition import Requisition
@@ -58,7 +59,7 @@ async def list_requisitions(
     """
     stmt = select(Requisition).order_by(Requisition.seq.asc())
 
-    is_admin = current_user.get("role") in _ADMIN_ROLES
+    is_admin = user_roles.acts_as(current_user, *_ADMIN_ROLES)
     if not is_admin or mine:
         stmt = stmt.where(Requisition.requested_by_id == uuid.UUID(current_user["sub"]))
 

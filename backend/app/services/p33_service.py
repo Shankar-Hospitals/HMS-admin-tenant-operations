@@ -11,6 +11,7 @@ from uuid import UUID
 from sqlalchemy import func, select, text
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.core import roles as user_roles
 from app.models.tenant import (
     CountDetail, CountRecount, CountRecountDetail, InventoryBatch, PharmacyLocation,
     StockCount, StockCountOperation, StockCountSettings,
@@ -655,7 +656,7 @@ async def cancel_count(
     allowed = {"CREATED", "IN_PROGRESS", "SUBMITTED", "RECOUNT_REQUIRED", "RECOUNT_IN_PROGRESS", "RESUBMITTED"}
     if count.status not in allowed:
         raise P33ConflictError("This count can no longer be cancelled")
-    if current_user.get("role") == "pharmacist" and count.status not in {"CREATED", "IN_PROGRESS"}:
+    if user_roles.confined_to(current_user, "pharmacist") and count.status not in {"CREATED", "IN_PROGRESS"}:
         raise P33ConflictError("Pharmacists can only cancel before submission")
     batches = list((await session.execute(select(InventoryBatch).where(InventoryBatch.frozen_by_count_id == count.id).with_for_update())).scalars().all())
     for batch in batches:

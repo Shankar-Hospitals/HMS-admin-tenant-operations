@@ -2,6 +2,7 @@
  * Admin — Manage Staff Users
  * hospital_admin can create / edit / deactivate non-doctor staff.
  */
+import { ROLE_LABELS, roleNames } from '@/lib/roles'
 import { useState, type ComponentProps } from 'react'
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
 import { useForm } from 'react-hook-form'
@@ -31,20 +32,10 @@ const MANAGEABLE_ROLES = [
   'operations_manager',
 ] as const
 
-const ROLE_LABELS: Record<string, string> = {
-  receptionist: 'Receptionist',
-  nurse: 'Nurse',
-  billing_officer: 'Billing Officer',
-  lab_technician: 'Lab Technician',
-  pharmacist: 'Pharmacist',
-  hospital_admin: 'Hospital Admin',
-  store_manager: 'Store Manager',
-  operations_manager: 'Operations Manager',
-}
-
 const createSchema = z.object({
   full_name: z.string().min(1, 'Name required'),
   role: z.enum(MANAGEABLE_ROLES, { error: 'Role required' }),
+  extra_roles: z.array(z.string()),
   phone: z
     .string()
     .length(10, 'Enter exactly 10 digits')
@@ -64,6 +55,7 @@ type CreateForm = z.infer<typeof createSchema>
 
 const editSchema = z.object({
   full_name: z.string().min(1, 'Name required'),
+  extra_roles: z.array(z.string()),
 })
 type EditForm = z.infer<typeof editSchema>
 
@@ -143,6 +135,27 @@ function ResetPasswordModal({ user, onClose }: { user: StaffUser; onClose: () =>
   )
 }
 
+/** HMS-R069: the person's further roles next to the main one. */
+function FurtherRoles({ main, value, onChange }: { main?: string; value: string[]; onChange: (roles: string[]) => void }) {
+  return (
+    <fieldset>
+      <legend className="block text-sm font-medium text-gray-700 mb-1">Further roles (optional)</legend>
+      <div className="grid grid-cols-2 gap-x-4 gap-y-1.5">
+        {MANAGEABLE_ROLES.filter(role => role !== main).map(role => (
+          <label key={role} className="flex items-center gap-2 text-sm text-gray-700">
+            <input type="checkbox" checked={value.includes(role)} className="accent-primary"
+              onChange={e => onChange(e.target.checked ? [...value, role] : value.filter(r => r !== role))} />
+            {ROLE_LABELS[role]}
+          </label>
+        ))}
+      </div>
+      <p className="mt-1.5 text-xs text-gray-500">
+        For one person who does several jobs: one sign-in opens the screens of all of them. Checks that need two people still need two people.
+      </p>
+    </fieldset>
+  )
+}
+
 // ── Main page ─────────────────────────────────────────────────────────────────
 
 export default function UsersAdminPage() {
@@ -182,7 +195,7 @@ export default function UsersAdminPage() {
     onSuccess: () => qc.invalidateQueries({ queryKey: ['nurse-departments'] }),
   })
 
-  const nurses = users.filter(u => u.role === 'nurse' && u.is_active)
+  const nurses = users.filter(u => [u.role, ...(u.extra_roles ?? [])].includes('nurse') && u.is_active)
 
   const createMut = useMutation({
     mutationFn: userService.create,
@@ -208,16 +221,16 @@ export default function UsersAdminPage() {
     },
   })
 
-  const createForm = useForm<CreateForm>({ resolver: zodFormResolver(createSchema), defaultValues: { send_via: 'whatsapp' } })
-  const editForm = useForm<EditForm>({ resolver: zodFormResolver(editSchema) })
+  const createForm = useForm<CreateForm>({ resolver: zodFormResolver(createSchema), defaultValues: { send_via: 'whatsapp', extra_roles: [] } })
+  const editForm = useForm<EditForm>({ resolver: zodFormResolver(editSchema), defaultValues: { extra_roles: [] } })
 
   const openEdit = (user: StaffUser) => {
     setEditing(user)
-    editForm.reset({ full_name: user.full_name })
+    editForm.reset({ full_name: user.full_name, extra_roles: user.extra_roles ?? [] })
   }
 
   const onCreateSubmit = (data: CreateForm) => {
-    createMut.mutate({ ...data, phone: `+91${data.phone}`, gender: data.gender, send_via: data.send_via, email: data.email || undefined })
+    createMut.mutate({ ...data, extra_roles: data.extra_roles.filter(role => role !== data.role), phone: `+91${data.phone}`, gender: data.gender, send_via: data.send_via, email: data.email || undefined })
   }
 
   const toggleActive = (user: StaffUser) =>
@@ -275,7 +288,7 @@ export default function UsersAdminPage() {
                   <td className="px-4 py-3 font-mono text-gray-600">{user.username}</td>
                   <td className="px-4 py-3 text-gray-500">{user.phone ?? '—'}</td>
                   <td className="px-4 py-3 text-gray-600">
-                    {ROLE_LABELS[user.role] ?? user.role}
+                    {roleNames([user.role, ...(user.extra_roles ?? [])])}
                   </td>
                   <td className="px-4 py-3">
                     <StatusBadge active={user.is_active} />
@@ -434,6 +447,9 @@ export default function UsersAdminPage() {
               </FormField>
             </div>
 
+            <FurtherRoles main={createForm.watch('role')} value={createForm.watch('extra_roles')}
+              onChange={roles => createForm.setValue('extra_roles', roles)} />
+
             <div className="grid grid-cols-2 gap-4">
               <FormField label="Phone" error={createForm.formState.errors.phone?.message}>
                 <div className="flex">
@@ -535,8 +551,13 @@ export default function UsersAdminPage() {
             <FormField label="Full Name" error={editForm.formState.errors.full_name?.message}>
               <input {...editForm.register('full_name')} className={inputCls} />
             </FormField>
-            <p className="text-xs text-gray-400">
-              Role and email cannot be changed after creation.
+            {editing.role === 'field_staff' ? null : (
+              <FurtherRoles main={editing.role} value={editForm.watch('extra_roles')}
+                onChange={roles => editForm.setValue('extra_roles', roles)} />
+            )}
+            <p className="text-xs text-gray-500">
+              The main role ({roleNames([editing.role])}) and email cannot be changed here. A role you remove stops working at
+              once. A role you add works from the person's next sign-in, or within the hour.
             </p>
 
             {updateMut.isError && (

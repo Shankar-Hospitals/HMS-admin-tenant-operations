@@ -38,6 +38,7 @@ from decimal import Decimal
 from sqlalchemy import func, select, text
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.core import roles as user_roles
 from app.models.tenant.invoice import (
     CLOSED_INVOICE_STATUSES,
     BillingApprovalRequest,
@@ -92,6 +93,14 @@ async def discount_limit(session: AsyncSession, role: str | None) -> Limit:
     if row is None:
         return Limit(ZERO, ZERO)
     return Limit(d(row.max_percent), d(row.max_amount))
+
+
+async def within_limit(session: AsyncSession, current_user: dict, amount: Decimal, percent: Decimal) -> bool:
+    """One of the user's roles allows this discount (HMS-R069); the request is then made with that role."""
+    for role in [current_user.get("role"), *user_roles.held(current_user)]:
+        if (await discount_limit(session, role)).covers(amount, percent):
+            return user_roles.acts_as(current_user, role)
+    return False
 
 
 def _gross(invoice: Invoice) -> Decimal:
@@ -164,13 +173,13 @@ async def request_discount(session: AsyncSession, invoice: Invoice, current_user
         raise Conflict("A discount request is already pending for this invoice")
     cumulative = d(invoice.discount) + value
     pct = discount_percent(invoice, cumulative)
-    limit = await discount_limit(session, current_user.get("role"))
+    within = await within_limit(session, current_user, cumulative, pct)
     now = datetime.now(timezone.utc)
     req = BillingApprovalRequest(id=uuid.uuid4(), invoice_id=invoice.id, kind="DISCOUNT", status="PENDING",
                                  amount=value, percent=pct, reason=reason.strip(), requested_by=_uid(current_user),
                                  requested_role=str(current_user.get("role")), requested_at=now)
     session.add(req)
-    if limit.covers(cumulative, pct):
+    if within:
         await apply_discount(session, invoice, value)
         req.status, req.decided_by, req.decided_role, req.decided_at = "APPROVED", req.requested_by, req.requested_role, now
         req.decision_note = "within the requester's limit"
@@ -187,7 +196,7 @@ async def check_inline_discount(session: AsyncSession, invoice: Invoice | None, 
     gross = (_gross(invoice) if invoice is not None else ZERO) + gross_added
     cumulative = existing_discount + amount
     pct = (cumulative * 100 / gross).quantize(Decimal("0.01")) if gross > 0 else Decimal("100.00")
-    if not (await discount_limit(session, current_user.get("role"))).covers(cumulative, pct):
+    if not await within_limit(session, current_user, cumulative, pct):
         raise ApprovalRequired("This discount is above your limit: add the charges without it and request the "
                                "discount for approval")
 
@@ -228,22 +237,21 @@ async def decide(session: AsyncSession, req: BillingApprovalRequest, invoice: In
     approver = _uid(current_user)
     if approver == req.requested_by:
         raise ApprovalRequired("You cannot decide your own request")
-    role = current_user.get("role")
     if approve:
         if req.kind == "DISCOUNT":
             cumulative = d(invoice.discount) + d(req.amount)
-            if not (await discount_limit(session, role)).covers(cumulative, discount_percent(invoice, cumulative)):
+            if not await within_limit(session, current_user, cumulative, discount_percent(invoice, cumulative)):
                 raise ApprovalRequired("This discount is above your own limit")
             await apply_discount(session, invoice, d(req.amount))
         else:
-            if role not in CANCEL_APPROVER_ROLES:
+            if not user_roles.acts_as(current_user, *CANCEL_APPROVER_ROLES):
                 raise ApprovalRequired("Only a hospital admin can approve a cancellation")
             mark_cancelled(invoice, cancelled_by=req.requested_by, approved_by=approver, reason=req.reason)
             await follow_bill(session, invoice, current_user)   # HMS-R007
-    elif role not in CANCEL_APPROVER_ROLES and req.kind == "CANCELLATION":
+    elif req.kind == "CANCELLATION" and not user_roles.acts_as(current_user, *CANCEL_APPROVER_ROLES):
         raise ApprovalRequired("Only a hospital admin can decide a cancellation")
     req.status = "APPROVED" if approve else "REJECTED"
-    req.decided_by, req.decided_role, req.decided_at = approver, role, datetime.now(timezone.utc)
+    req.decided_by, req.decided_role, req.decided_at = approver, current_user.get("role"), datetime.now(timezone.utc)
     req.decision_note = note
     await session.flush()
     return req

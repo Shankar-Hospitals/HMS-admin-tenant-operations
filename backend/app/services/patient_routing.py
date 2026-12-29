@@ -8,6 +8,7 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
+from app.core import roles as user_roles
 from app.db.engine import tenant_schema_var
 from app.models.tenant.invoice import Invoice
 from app.models.tenant.lab_order import LabOrder
@@ -50,22 +51,22 @@ def _assert_facility(route: PatientRoute, current_user: dict) -> uuid.UUID:
 
 
 def authorize_destination(current_user: dict, destination: str, *, operation: str) -> None:
-    role = current_user.get("role")
-    if role in ARRIVAL_ROLES and operation in {"present", "decline", "external", "cancel"}:
+    if operation in {"present", "decline", "external", "cancel"} and user_roles.acts_as(current_user, *ARRIVAL_ROLES):
         return
-    if role == DESTINATION_ROLES.get(destination) and operation in {"present", "start", "complete"}:
+    if operation in {"present", "start", "complete"} and user_roles.acts_as(current_user, DESTINATION_ROLES.get(destination)):
         return
     raise HTTPException(status_code=403, detail="You are not authorized for this route destination")
 
 
-def allowed_actions(role: str | None, destination: str, status: str) -> list[str]:
-    """The buttons to offer (HMS-R008): exactly what ``present``, ``start`` and ``complete`` accept from this role."""
+def allowed_actions(roles: list[str], destination: str, status: str) -> list[str]:
+    """The buttons to offer (HMS-R008): exactly what ``present``, ``start`` and ``complete`` accept
+    from someone with these roles."""
     operation = {"AWAITING_PATIENT": "present", "NOT_PRESENTED": "present", "PRESENTED": "start", "PRESENTED_LATE": "start",
                  "IN_SERVICE": "complete"}.get(status)
     if operation is None or (operation == "complete" and destination in OWNED_DESTINATIONS):
         return []
     try:
-        authorize_destination({"role": role}, destination, operation=operation)
+        authorize_destination({"role": roles[0], user_roles.HELD: roles}, destination, operation=operation)
     except HTTPException:
         return []
     return [operation]

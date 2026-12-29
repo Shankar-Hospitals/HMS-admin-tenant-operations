@@ -7,6 +7,7 @@ from pydantic import BaseModel
 from sqlalchemy import and_, case, func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.core import roles as user_roles
 from app.core.dependencies import require_role
 from app.db.engine import get_session, tenant_schema_var
 from app.models.tenant.appointment import Appointment
@@ -195,7 +196,7 @@ async def get_admin_stats(
 
     # ── Billing / Revenue (not for the operations manager) ───────────────
     revenue_today = revenue_total = invoices_paid_today = invoices_draft = None
-    if current_user.get("role") not in ROLES_WITHOUT_MONEY:
+    if not user_roles.confined_to(current_user, *ROLES_WITHOUT_MONEY):
         revenue_today = float((await mis_reports.collections(session, start=today_start, end=tomorrow))["net"])
         revenue_total = float((await mis_reports.collections(session, start=FIRST_DAY, end=tomorrow))["net"])
         invoices_paid_today = (await session.execute(

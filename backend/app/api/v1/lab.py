@@ -9,6 +9,7 @@ from fastapi import APIRouter, Depends, File, HTTPException, Query, Response, Up
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.core import roles as user_roles
 from app.api.dependencies import get_facility_id
 from app.core.dependencies import require_role, require_feature
 from app.db.engine import get_session
@@ -168,13 +169,16 @@ async def list_lab_orders(
     # — result_ready and verified must remain visible so they can verify and
     # complete them; hiding result_ready here was a bug (orders disappeared
     # right before verification).
-    if current_user.get("role") == "lab_technician":
+    if user_roles.confined_to(current_user, "lab_technician"):
         stmt = stmt.where(LabOrder.status.notin_(["completed"]))
 
     rows = await worklist.fetch(session, stmt, order_by=worklist.today_first(LabOrder.ordered_at, start),
                                 key=LabOrder.id, page=page, page_size=page_size, response=response)
     contexts = await _contexts(rows, session)
-    project = {"nurse": _nurse_projection, "receptionist": _reception_projection}.get(current_user.get("role"), _enrich)
+    # HMS-R069: the smaller lists are for those whose roles all have one; the nurse's has more than reception's.
+    project = _enrich
+    if user_roles.confined_to(current_user, "nurse", "receptionist"):
+        project = _nurse_projection if user_roles.holds(current_user, "nurse") else _reception_projection
     return [project(order, *contexts[order.id]) for order in rows]
 
 

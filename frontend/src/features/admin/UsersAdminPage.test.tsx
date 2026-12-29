@@ -1,5 +1,5 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
-import { cleanup, fireEvent, render, screen } from '@testing-library/react'
+import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { MemoryRouter } from 'react-router-dom'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { userService } from '@/services/clinicalService'
@@ -73,5 +73,27 @@ describe('Reset password (HMS-R023)', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Reset password' }))
     expect(await screen.findByRole('alert')).toHaveTextContent(/as you chose/)
     expect(userService.resetPassword).toHaveBeenLastCalledWith('u1', 'none')
+  })
+})
+
+describe('Further roles (HMS-R069)', () => {
+  it('shows, adds and takes away roles next to the main one', async () => {
+    vi.mocked(userService.update).mockResolvedValue({} as never)
+    vi.mocked(userService.list).mockResolvedValue([{ ...nurse, role: 'receptionist', extra_roles: ['nurse'] }] as never)
+    render(
+      <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
+        <MemoryRouter><UsersAdminPage /></MemoryRouter>
+      </QueryClientProvider>,
+    )
+    expect(await screen.findByText('Receptionist, Nurse')).toBeInTheDocument()
+    fireEvent.click(screen.getByTitle('Edit'))
+    const further = within(screen.getByRole('group', { name: 'Further roles (optional)' }))
+    expect(further.queryByLabelText('Receptionist')).toBeNull()        // the main role is not offered again
+    expect(further.queryByLabelText('Doctor')).toBeNull()
+    expect(further.getByLabelText('Nurse')).toBeChecked()
+    fireEvent.click(further.getByLabelText('Nurse'))
+    fireEvent.click(further.getByLabelText('Billing Officer'))
+    fireEvent.click(screen.getByRole('button', { name: /^Save/ }))
+    await waitFor(() => expect(userService.update).toHaveBeenCalledWith('u1', { full_name: 'Asha Rao', extra_roles: ['billing_officer'] }))
   })
 })

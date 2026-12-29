@@ -10,6 +10,7 @@
  * They must be kept in sync with those guards — this file must never grant
  * a menu item wider visibility than its corresponding route allows.
  */
+import { hasRole } from '@/lib/roles'
 import { matchPath } from 'react-router-dom'
 import type { LucideIcon } from 'lucide-react'
 import {
@@ -54,6 +55,7 @@ import { P34_PERMISSIONS } from '@/services/pharmacyDashboardService'
 
 export interface NavAuthContext {
   role: string
+  extraRoles?: readonly string[]
   hasFeature: (key: string) => boolean
   hasPermission: (key: string) => boolean
 }
@@ -307,7 +309,7 @@ export const NAV_TREE: NavEntry[] = [
 ]
 
 export function isNavItemVisible(item: NavLeafItem, ctx: NavAuthContext): boolean {
-  if (item.roles && !item.roles.includes(ctx.role)) return false
+  if (item.roles && !hasRole(ctx, ...item.roles)) return false
   if (item.feature && !ctx.hasFeature(item.feature)) return false
   if (item.permission && !ctx.hasPermission(item.permission)) return false
   return true

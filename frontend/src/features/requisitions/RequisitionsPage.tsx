@@ -1,8 +1,8 @@
+import { useHasRole } from '@/lib/roles'
 import { useState, useCallback } from 'react'
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
 import { Plus, ClipboardList, X } from 'lucide-react'
 import apiClient from '@/services/apiClient'
-import { useAuthStore } from '@/features/auth/authStore'
 import { useWebSocket } from '@/hooks/useWebSocket'
 import ListState from '@/components/shared/ListState'
 import { localDay } from '@/lib/localDay'
@@ -532,8 +532,7 @@ function IndentDetailModal({
 
 export default function RequisitionsPage() {
   const qc = useQueryClient()
-  const user = useAuthStore(s => s.user)
-  const isAdmin = user?.role === 'hospital_admin' || user?.role === 'store_manager' || user?.role === 'operations_manager'
+  const isAdmin = useHasRole('hospital_admin', 'store_manager', 'operations_manager')
 
   const [showAdd, setShowAdd] = useState(false)
   const [viewMine, setViewMine] = useState(!isAdmin)

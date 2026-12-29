@@ -17,9 +17,9 @@ describe('canMarkNoShow', () => {
 
 describe('canUndoNoShow', () => {
   it('only for hospital admins, on the same day', () => {
-    expect(canUndoNoShow({ status: 'no_show', slot_time: at(10) }, 'hospital_admin', now)).toBe(true)
-    expect(canUndoNoShow({ status: 'no_show', slot_time: at(10) }, 'receptionist', now)).toBe(false)
-    expect(canUndoNoShow({ status: 'no_show', slot_time: at(10, -1) }, 'hospital_admin', now)).toBe(false)
-    expect(canUndoNoShow({ status: 'scheduled', slot_time: at(10) }, 'hospital_admin', now)).toBe(false)
+    expect(canUndoNoShow({ status: 'no_show', slot_time: at(10) }, true, now)).toBe(true)
+    expect(canUndoNoShow({ status: 'no_show', slot_time: at(10) }, false, now)).toBe(false)
+    expect(canUndoNoShow({ status: 'no_show', slot_time: at(10, -1) }, true, now)).toBe(false)
+    expect(canUndoNoShow({ status: 'scheduled', slot_time: at(10) }, true, now)).toBe(false)
   })
 })

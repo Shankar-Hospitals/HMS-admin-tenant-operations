@@ -179,7 +179,7 @@ export default function Sidebar({ mobileOpen, onCloseMobile }: SidebarProps) {
     }
   }, [collapsed])
 
-  const tree = filterNavTree(NAV_TREE, { role: user?.role ?? '', hasFeature, hasPermission })
+  const tree = filterNavTree(NAV_TREE, { role: user?.role ?? '', extraRoles: user?.extraRoles, hasFeature, hasPermission })
   const activeDomainIds = findActiveDomainIds(tree, location.pathname)
   const activeSubsectionIds = findActiveSubsectionIds(tree, location.pathname)
 

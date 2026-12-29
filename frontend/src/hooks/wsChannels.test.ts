@@ -24,6 +24,7 @@ describe('WebSocket channel roles (mirror of the backend)', () => {
     expect(canSubscribe('doctor', 'lab:update')).toBe(true)
     expect(canSubscribe('operations_manager', 'queue:update')).toBe(true)
     expect(canSubscribe('operations_manager', 'lab:update')).toBe(false)
-    expect(canSubscribe(undefined, 'queue:update')).toBe(false)
+    expect(canSubscribe([], 'queue:update')).toBe(false)
+    expect(canSubscribe(['store_manager', 'billing_officer'], 'pos:payment')).toBe(true)   // HMS-R069: any of the roles
   })
 })

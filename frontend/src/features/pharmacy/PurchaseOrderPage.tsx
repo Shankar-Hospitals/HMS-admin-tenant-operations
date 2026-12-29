@@ -1,10 +1,10 @@
+import { useHasRole } from '@/lib/roles'
 import { useState } from 'react'
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useViewOnly } from '@/hooks/useViewOnly'
 import { ViewOnlyBanner } from '@/components/shared/ViewOnlyBanner'
 import { masterDataService } from '@/services/masterDataService'
 import ListState from '@/components/shared/ListState'
-import { useAuthStore } from '@/features/auth/authStore'
 import { errorMessage } from './errorMessage'
 import { purchaseOrderService, type PurchaseOrderCreate, type PurchaseOrderItemCreate } from '@/services/purchaseOrderService'
 import StatusBadge from '@/components/shared/StatusBadge'
@@ -33,7 +33,7 @@ export default function PurchaseOrderPage() {
   const qc = useQueryClient()
 
   // The server refuses the approval of anyone else (PHARMACY_PO_APPROVE).
-  const canApprove = useAuthStore(state => state.user?.role) === 'hospital_admin'
+  const canApprove = useHasRole('hospital_admin')
   const orderList = useQuery({
     queryKey: ['purchase-orders', statusFilter],
     queryFn: () => purchaseOrderService.list(statusFilter ? { status: statusFilter } : undefined),

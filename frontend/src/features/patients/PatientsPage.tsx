@@ -1,3 +1,4 @@
+import { useHasRole } from '@/lib/roles'
 import { useState } from 'react'
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
 import { patientService } from '@/services/patientService'
@@ -8,7 +9,6 @@ import { useViewOnly } from '@/hooks/useViewOnly'
 import { ViewOnlyBanner } from '@/components/shared/ViewOnlyBanner'
 import PatientConsentPanel from '@/features/privacy/PatientConsentPanel'
 import CertificatesPanel from '@/features/certificates/CertificatesPanel'
-import { useAuthStore } from '@/features/auth/authStore'
 import ListState, { StaleNote } from '@/components/shared/ListState'
 import ListTable from '@/components/shared/ListTable'
 import Dialog from '@/components/shared/Dialog'
@@ -16,7 +16,8 @@ import PageHeader from '@/components/shared/PageHeader'
 
 export default function PatientsPage() {
   const viewOnly = useViewOnly()
-  const role = useAuthStore(state => state.user?.role)
+  const signs = useHasRole('doctor', 'nurse', 'receptionist')
+  const cancels = useHasRole('doctor', 'hospital_admin')
   const qc = useQueryClient()
   const [search, setSearch] = useState('')
   const [showInactive, setShowInactive] = useState(false)
@@ -179,8 +180,8 @@ export default function PatientsPage() {
               <h3 className="text-xs font-semibold text-gray-500 uppercase tracking-wide mb-2">Privacy consent</h3>
               <PatientConsentPanel patientId={selected.id} canEdit={!viewOnly} />
               <CertificatesPanel patientId={selected.id}
-                canSign={!viewOnly && ['doctor', 'nurse', 'receptionist'].includes(role ?? '')}
-                canCancel={!viewOnly && ['doctor', 'hospital_admin'].includes(role ?? '')} />
+                canSign={!viewOnly && signs}
+                canCancel={!viewOnly && cancels} />
             </div>
         </Dialog>
       )}

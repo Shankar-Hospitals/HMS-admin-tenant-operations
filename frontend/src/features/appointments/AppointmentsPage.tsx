@@ -6,6 +6,7 @@
  *   Left: list of today's appointments with status badges + check-in / cancel actions
  *   Right: slot availability grid for selected doctor
  */
+import { useHasRole } from '@/lib/roles'
 import { useState, useEffect } from 'react'
 import { useLocation, useNavigate } from 'react-router-dom'
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
@@ -23,7 +24,6 @@ import { useWebSocket } from '@/hooks/useWebSocket'
 import { RegisterPatientModal } from '@/components/shared/RegisterPatientModal'
 import { wasSeen } from '@/lib/visitStatus'
 import type { Appointment, AppointmentSlot, Doctor, Patient, Department } from '@/types/common'
-import { useAuthStore } from '@/features/auth/authStore'
 import { canMarkNoShow, canUndoNoShow } from './appointmentActions'
 import type { NewVisit, NewVisitState } from '@/features/queue/newVisit'
 import ListState, { StaleNote } from '@/components/shared/ListState'
@@ -885,7 +885,7 @@ export default function AppointmentsPage() {
     onSuccess: () => qc.invalidateQueries({ queryKey: ['appointments'] }),
   })
   const [actionError, setActionError] = useState('')
-  const role = useAuthStore(state => state.user?.role)
+  const isAdmin = useHasRole('hospital_admin')
   const noShowMut = useMutation({
     mutationFn: appointmentService.noShow,
     onSuccess: () => { setActionError(''); qc.invalidateQueries({ queryKey: ['appointments'] }) },
@@ -1066,7 +1066,7 @@ export default function AppointmentsPage() {
                         )}
                       </>
                     )}
-                    {canUndoNoShow(appt, role) && (
+                    {canUndoNoShow(appt, isAdmin) && (
                       <button
                         onClick={() => { undoNoShowMut.reset(); setUndoing(appt) }}
                         disabled={undoNoShowMut.isPending}

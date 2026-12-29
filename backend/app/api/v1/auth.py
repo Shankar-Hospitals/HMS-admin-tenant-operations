@@ -6,6 +6,7 @@ from pydantic import BaseModel, Field
 from sqlalchemy import or_, select, text
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.core import roles as user_roles
 from app.core.config import settings
 from app.db.engine import get_session
 from app.core import login_lockout
@@ -156,6 +157,7 @@ async def login(payload: LoginRequest, session: AsyncSession = Depends(get_sessi
         facility_id = await _load_login_facility(tenant, session)
         extra_claims = {
             "role": user.role,
+            "extra_roles": user_roles.valid_extras(user.role, user.extra_roles),
             "tenant_id": str(user.tenant_id),
             "tenant_schema": tenant.schema_name,
             "hospital_name": tenant.hospital_name,
@@ -255,6 +257,7 @@ async def refresh(payload: RefreshRequest, session: AsyncSession = Depends(get_s
         facility_id = await _load_login_facility(tenant, session)
         extra_claims = {
             "role": user.role,
+            "extra_roles": user_roles.valid_extras(user.role, user.extra_roles),
             "tenant_id": str(user.tenant_id),
             "tenant_schema": tenant.schema_name,
             "hospital_name": tenant.hospital_name,
@@ -362,6 +365,7 @@ async def change_password(
         facility_id = await _load_login_facility(tenant, session)
         extra_claims = {
             "role": user.role,
+            "extra_roles": user_roles.valid_extras(user.role, user.extra_roles),
             "tenant_id": str(user.tenant_id),
             "tenant_schema": tenant.schema_name,
             "hospital_name": tenant.hospital_name,

@@ -1,3 +1,4 @@
+import { useHasRole } from '@/lib/roles'
 import { useRef, useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { AlertTriangle, CheckCircle2, ShieldAlert, Trash2, Undo2 } from 'lucide-react'
@@ -32,8 +33,8 @@ export default function QuarantinePage() {
   const [witnessedBy, setWitnessedBy] = useState('')
   const [error, setError] = useState('')
   const [message, setMessage] = useState('')
-  const canCreate = ['pharmacist', 'store_manager', 'hospital_admin'].includes(user?.role || '')
-  const canApprove = ['store_manager', 'hospital_admin'].includes(user?.role || '')
+  const canCreate = useHasRole('pharmacist', 'store_manager', 'hospital_admin')
+  const canApprove = useHasRole('store_manager', 'hospital_admin')
   const batches = useQuery({ queryKey: ['quarantine-batches'], queryFn: () => quarantineService.batches() })
   const records = useQuery({ queryKey: ['quarantines', statusFilter], queryFn: () => quarantineService.list({ status: statusFilter || undefined }) })
   const selected = records.data?.items.find((record) => record.id === selectedId) || records.data?.items[0]

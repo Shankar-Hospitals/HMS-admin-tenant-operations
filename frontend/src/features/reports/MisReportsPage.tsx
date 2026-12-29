@@ -3,9 +3,9 @@
  * The operations manager sees census and no-shows only; billing figures need billing_officer or admin
  * (the server enforces the same split).
  */
+import { useHasRole } from '@/lib/roles'
 import { useState } from 'react'
 import { useQuery } from '@tanstack/react-query'
-import { useAuthStore } from '@/features/auth/authStore'
 import {
   misReportService,
   type CensusGroup,
@@ -67,8 +67,7 @@ const revenueRows = (g: RevenueGroup[]) => g.map(r => [r.name, inr(r.billed), in
 const noShowRows = (g: NoShowGroup[]) => g.map(r => [r.name, r.booked, r.attended, r.no_show, r.pending, pct(r.no_show_rate)])
 
 export default function MisReportsPage() {
-  const role = useAuthStore(s => s.user?.role) ?? ''
-  const finance = FINANCE_ROLES.includes(role)
+  const finance = useHasRole(...FINANCE_ROLES)
   const tabs = TABS.filter(t => finance || !t.finance)
   const [tab, setTab] = useState<Tab>('census')
   const [start, setStart] = useState(today())

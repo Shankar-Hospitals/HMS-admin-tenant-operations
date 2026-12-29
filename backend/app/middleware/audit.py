@@ -113,7 +113,9 @@ class AuditLogMiddleware(BaseHTTPMiddleware):
                 from app.core.security import decode_token
                 payload = decode_token(auth_header[7:])
                 user_id = payload.get("sub")
-                role = payload.get("role")
+                # HMS-R069: the role that allowed the request, when it got as far as the endpoint's check
+                acting = getattr(request.state, "current_user", None) or {}
+                role = acting.get("role") if acting.get("sub") == user_id else payload.get("role")
             except PyJWTError:
                 pass
 

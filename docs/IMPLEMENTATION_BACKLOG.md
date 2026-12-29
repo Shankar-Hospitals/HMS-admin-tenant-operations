@@ -1065,8 +1065,11 @@ was typed, and the browser's own confirm and prompt boxes are gone. PageHeader t
 ListState, FormField and PatientHeader came with R010, R032, R033 and R034. `sharedParts.test.ts` fails when a page goes
 round them.
 
-### [ ] HMS-R069 One login, several roles
-Approved 29 Dec, after the planned Release 1 tasks. See the review backlog.
+### [x] HMS-R069 One login, several roles
+A main role plus further roles, ticked by the hospital admin on Manage Staff (`users.extra_roles`, migration 0142). A check
+passes when any of the roles is allowed, and the audit log names that role. A role taken away stops working at once. Rules
+in `backend/app/core/roles.py` and `frontend/src/lib/roles.ts`; the table of limits is in docs/API.md. A doctor's login
+keeps one role: the limit to their own patients would clash with a second role. Two-person rules compare people.
 
 ## Track A — Billing (weeks 3–6)
 

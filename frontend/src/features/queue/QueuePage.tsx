@@ -1,3 +1,4 @@
+import { useHasRole } from '@/lib/roles'
 import { useState, useCallback, useEffect, useMemo, useRef } from 'react'
 import { useLocation, useNavigate, useSearchParams } from 'react-router-dom'
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
@@ -18,7 +19,6 @@ import { ViewOnlyBanner } from '@/components/shared/ViewOnlyBanner'
 import PatientConsentPanel from '@/features/privacy/PatientConsentPanel'
 import { ProceduresToBill } from '@/features/procedures/ProcedurePanels'
 import OpinionDesk from '@/features/opinions/OpinionDesk'
-import { useAuthStore } from '@/features/auth/authStore'
 import PriorityBadge from '@/components/shared/PriorityBadge'
 import ListState, { StaleNote } from '@/components/shared/ListState'
 import ListTable from '@/components/shared/ListTable'
@@ -30,8 +30,7 @@ import PageHeader from '@/components/shared/PageHeader'
 
 export default function QueuePage() {
   const viewOnly = useViewOnly()
-  const role = useAuthStore(s => s.user?.role) ?? ''
-  const canBillProcedures = !viewOnly && ['receptionist', 'billing_officer', 'hospital_admin'].includes(role)
+  const canBillProcedures = useHasRole('receptionist', 'billing_officer', 'hospital_admin')
   const [searchParams, setSearchParams] = useSearchParams()
   const [issueForm, setIssueForm] = useState(false)
   const [issueStep, setIssueStep] = useState<'form' | 'confirm'>('form')

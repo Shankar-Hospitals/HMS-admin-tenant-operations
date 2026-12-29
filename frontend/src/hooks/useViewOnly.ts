@@ -1,4 +1,4 @@
-import { useAuthStore } from '@/features/auth/authStore'
+import { usePageRoles } from '@/lib/roles'
 
 /**
  * Roles that may open a screen to monitor it but not change anything there. The backend refuses their writes
@@ -6,10 +6,8 @@ import { useAuthStore } from '@/features/auth/authStore'
  */
 export const VIEW_ONLY_ROLES = ['operations_manager'] as const
 
-export function isViewOnlyRole(role: string | undefined | null): boolean {
-  return (VIEW_ONLY_ROLES as readonly string[]).includes(role ?? '')
-}
-
+/** True when every role that lets this user open the page may only look at it. */
 export function useViewOnly(): boolean {
-  return isViewOnlyRole(useAuthStore((state) => state.user?.role))
+  const roles = usePageRoles()
+  return roles.length > 0 && roles.every(role => (VIEW_ONLY_ROLES as readonly string[]).includes(role))
 }

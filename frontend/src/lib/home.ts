@@ -11,7 +11,7 @@ const HOMES: Record<string, [path: string, feature?: string][]> = {
   super_admin: [['/super/hospitals']],
 }
 
-/** null: the role's home is the dashboard itself (hospital admin, operations manager) or it has no screens. */
-export function homePath(role: string, hasFeature: (key: string) => boolean): string | null {
-  return HOMES[role]?.find(([, feature]) => !feature || hasFeature(feature))?.[0] ?? null
+/** The main role comes first (HMS-R069). null: the role's home is the dashboard itself (hospital admin, operations manager) or it has no screens. */
+export function homePath(roles: string | readonly string[], hasFeature: (key: string) => boolean): string | null {
+  return [roles].flat().flatMap(role => HOMES[role] ?? []).find(([, feature]) => !feature || hasFeature(feature))?.[0] ?? null
 }

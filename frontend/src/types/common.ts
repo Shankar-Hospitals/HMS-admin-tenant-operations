@@ -93,6 +93,7 @@ export interface StaffUser {
   username: string
   phone?: string
   role: string
+  extra_roles?: string[]
   is_active: boolean
   tenant_name: string
 }

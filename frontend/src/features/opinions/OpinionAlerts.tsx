@@ -1,14 +1,14 @@
 /** A-64: at the top of the doctor's page. Opinions asked of me, and answers on my patients. */
+import { useHasRole } from '@/lib/roles'
 import { useQuery } from '@tanstack/react-query'
 import { Link } from 'react-router-dom'
 import { useRefreshSoon } from '@/hooks/useRefreshSoon'
 import { useWebSocket } from '@/hooks/useWebSocket'
 import { opinionService } from '@/services/opinionService'
-import { useAuthStore } from '@/features/auth/authStore'
 import { askedName, statusText, useRefreshOpinions } from './opinionHelpers'
 
 export default function OpinionAlerts({ onOpenVisit }: { onOpenVisit: (visitId: string) => void }) {
-  const isDoctor = useAuthStore(s => s.user?.role) === 'doctor'
+  const isDoctor = useHasRole('doctor')
   const refresh = useRefreshOpinions()
   const { data: incoming = [] } = useQuery({ queryKey: ['opinions', 'incoming'], queryFn: opinionService.incoming, refetchInterval: 60_000, enabled: isDoctor })
   const { data: mine = [] } = useQuery({ queryKey: ['opinions', 'mine'], queryFn: opinionService.mine, refetchInterval: 60_000, enabled: isDoctor })

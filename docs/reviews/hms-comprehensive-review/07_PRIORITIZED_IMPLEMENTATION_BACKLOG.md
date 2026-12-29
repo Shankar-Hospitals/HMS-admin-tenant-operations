@@ -1092,7 +1092,7 @@ Priority: P0 must be fixed before the stage it blocks, P1 next, P2 useful, P3 la
 | Risks | High: sign-in and every permission check. One person holding both sides of a two-person rule (discount approval, stock witness, lab verification) must still be stopped, by comparing people and not roles. Combinations with super admin are not allowed. |
 | Rollback | Give each user only the main role |
 | Business approval required | No; approved 29 Dec 2026. The hospital decides which roles may be combined |
-| Status | Approved, not started |
+| Status | Done, waiting for review. A doctor's login keeps one role |
 
 ## Release 3: Patient journey and operational completeness
 

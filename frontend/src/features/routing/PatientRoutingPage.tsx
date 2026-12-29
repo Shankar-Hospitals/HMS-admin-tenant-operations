@@ -1,8 +1,8 @@
 /** Where patients go after the consultation (PF-1, HMS-R008): found by name, phone, UHID or token, never by an internal id. */
+import { useHasRole } from '@/lib/roles'
 import { useEffect, useState } from 'react'
 import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { routingService, type RouteAction, type RouteTab, type RouteWorkItem } from '@/services/routingService'
-import { useAuthStore } from '@/features/auth/authStore'
 import { useWorklist } from '@/hooks/useWorklist'
 import LoadMore from '@/components/shared/LoadMore'
 import { ViewOnlyBanner } from '@/components/shared/ViewOnlyBanner'
@@ -43,7 +43,7 @@ function errorText(error: unknown, fallback: string) {
 }
 
 export default function PatientRoutingPage() {
-  const role = useAuthStore(s => s.user?.role) ?? ''
+  const opensPrescription = useHasRole(...PRESCRIPTION_ROLES)
   const qc = useQueryClient()
   const [tab, setTab] = useState<RouteTab>('waiting')
   const [text, setText] = useState('')
@@ -123,7 +123,7 @@ export default function PatientRoutingPage() {
               </p>
               <div className="flex flex-wrap items-center gap-2">
                 {step.status === 'IN_SERVICE' && COMPLETES_WHEN[step.destination] && <span className="text-xs text-gray-600">{COMPLETES_WHEN[step.destination]}</span>}
-                {step.destination === 'PHARMACY' && PRESCRIPTION_ROLES.includes(role) && (
+                {step.destination === 'PHARMACY' && opensPrescription && (
                   <button type="button" onClick={() => { action.reset(); print.mutate(step) }} disabled={print.isPending}
                     className="rounded-lg border border-gray-300 px-3 py-1.5 text-xs font-medium text-gray-700 disabled:opacity-50">Print prescription</button>
                 )}

@@ -4,6 +4,7 @@ from fastapi import APIRouter, Depends, Header, HTTPException, Query, status
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.core import roles as user_roles
 from app.api.dependencies import get_facility_id, get_tenant_id_from_token
 from app.core.dependencies import require_feature, require_role
 from app.db.engine import get_session
@@ -121,7 +122,7 @@ async def get_sale(
     facility_id: uuid.UUID = Depends(get_facility_id),
 ):
     sale = await _scoped_sale(session, sale_id, tenant_id, facility_id)
-    if current_user["role"] == "pharmacist":
+    if user_roles.confined_to(current_user, "pharmacist"):
         try:
             await require_authorized_pharmacist(
                 session, user_id=uuid.UUID(current_user["sub"]), tenant_id=tenant_id,
@@ -235,7 +236,7 @@ async def authorize_pharmacist(
     facility_id: uuid.UUID = Depends(get_facility_id),
 ):
     user = await session.scalar(select(User).where(
-        User.id == payload.user_id, User.tenant_id == tenant_id, User.role == "pharmacist", User.is_active.is_(True),
+        User.id == payload.user_id, User.tenant_id == tenant_id, user_roles.user_holds_sql(User, "pharmacist"), User.is_active.is_(True),
     ))
     location = await session.scalar(select(PharmacyLocation).where(
         PharmacyLocation.id == payload.pharmacy_location_id, PharmacyLocation.tenant_id == tenant_id,

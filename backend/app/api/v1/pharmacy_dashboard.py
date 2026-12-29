@@ -16,6 +16,7 @@ from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.core import roles as user_roles
 from app.api.dependencies import get_facility_id, get_tenant_id_from_token
 from app.core.dependencies import get_current_user, require_feature, require_permission
 from app.db.engine import get_session
@@ -102,14 +103,14 @@ async def capabilities(
     permissions = (await session.execute(select(Permission.code).join(
         RolePermission, RolePermission.permission_id == Permission.id
     ).where(
-        RolePermission.role == current_user.get("role"),
+        RolePermission.role.in_(user_roles.held(current_user)),
         Permission.is_active.is_(True),
         Permission.code.in_((
             "PHARMACY_DASHBOARD_VIEW", "PHARMACY_REPORT_VIEW", "PHARMACY_REPORT_EXPORT",
             "PHARMACY_ALERT_VIEW", "PHARMACY_ALERT_ACKNOWLEDGE", "PHARMACY_ALERT_CONFIGURE",
             "PHARMACY_AUDIT_VIEW",
         )),
-    ).order_by(Permission.code))).scalars().all()
+    ).distinct().order_by(Permission.code))).scalars().all()
     return {"permissions": list(permissions)}
 
 
@@ -127,13 +128,13 @@ async def dashboard(
         facility_id=facility_id,
         pharmacy_location_id=pharmacy_location_id,
         timezone_name=current_user.get("timezone"),
-        financial_data_visible=current_user.get("role") != "pharmacist",
+        financial_data_visible=not user_roles.confined_to(current_user, "pharmacist"),
     )
 
 
 @router.get("/reports", response_model=list[str])
 async def report_catalogue(current_user: dict = Depends(require_permission("PHARMACY_REPORT_VIEW"))):
-    excluded = {"sales-payments", "inventory-valuation", "audit"} if current_user.get("role") == "pharmacist" else set()
+    excluded = {"sales-payments", "inventory-valuation", "audit"} if user_roles.confined_to(current_user, "pharmacist") else set()
     return [name for name in REPORT_NAMES if name not in excluded]
 
 
@@ -157,7 +158,7 @@ async def report(
     facility_id: uuid.UUID = Depends(get_facility_id),
 ):
     today = await hospital_today(session)
-    if current_user.get("role") == "pharmacist" and report in {"sales-payments", "inventory-valuation", "audit"}:
+    if user_roles.confined_to(current_user, "pharmacist") and report in {"sales-payments", "inventory-valuation", "audit"}:
         raise HTTPException(status_code=403, detail="Financial and audit reports require additional permission")
     if report == "audit":
         await require_permission(session, current_user.get("sub"), "PHARMACY_AUDIT_VIEW")

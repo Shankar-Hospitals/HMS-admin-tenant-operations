@@ -7,6 +7,7 @@ from fastapi import APIRouter, Depends, HTTPException, status
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.core import roles as user_roles
 from app.core.dependencies import require_role
 from app.db.engine import get_session, tenant_schema_var
 from app.models.tenant.cashier_shift import CashierShift
@@ -68,7 +69,7 @@ async def list_shifts(day: Optional[date] = None, facility_id: Optional[uuid.UUI
         day = datetime.now(timezone.utc).astimezone(tz).date()
     start, end = await cash_shifts._day_bounds(session, day)
     stmt = select(CashierShift).where(CashierShift.opened_at >= start, CashierShift.opened_at < end)
-    if current_user.get("role") not in REPORT_ROLES:
+    if not user_roles.acts_as(current_user, *REPORT_ROLES):
         stmt = stmt.where(CashierShift.user_id == uuid.UUID(str(current_user["sub"])))
     if facility_id:
         stmt = stmt.where(CashierShift.facility_id == facility_id)

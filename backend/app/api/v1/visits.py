@@ -9,6 +9,7 @@ from fastapi import APIRouter, Depends, HTTPException, Query, Response, status
 from sqlalchemy import and_, case, func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.core import roles as user_roles
 from app.api.dependencies import get_facility_id
 from app.core.dependencies import require_role
 from app.db.engine import get_session
@@ -163,7 +164,7 @@ async def list_visits(
         stmt = stmt.where(Visit.closed_at == None)  # noqa: E711
 
     # Nurses are restricted to only their assigned departments — enforced server-side
-    if current_user.get("role") == "nurse":
+    if user_roles.confined_to(current_user, "nurse"):
         nurse_id = uuid.UUID(current_user["sub"])
         nd_rows = (await session.execute(
             select(NurseDepartment.department_id).where(NurseDepartment.user_id == nurse_id)

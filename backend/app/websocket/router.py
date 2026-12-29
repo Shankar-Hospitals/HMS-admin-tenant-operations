@@ -26,6 +26,7 @@ from fastapi.security import HTTPAuthorizationCredentials
 from jwt import PyJWTError
 from sqlalchemy import select
 
+from app.core import roles as user_roles
 from app.core.security import decode_token
 from app.services.kiosk_devices import is_kiosk_credential, kiosk_device_allows
 from app.websocket.manager import ALLOWED_EVENT_CHANNELS, STAFF_CHANNEL_ROLES, ws_manager
@@ -57,7 +58,7 @@ async def _staff_token_allows(token: str, tenant_schema: str, channel: str) -> b
             return False
     if not payload.get("tenant_schema") or payload.get("tenant_schema") != tenant_schema:
         return False
-    return payload.get("role") in STAFF_CHANNEL_ROLES.get(channel, frozenset())
+    return user_roles.holds(payload, *STAFF_CHANNEL_ROLES.get(channel, ()))
 
 
 def _looks_like_jwt(token: str) -> bool:

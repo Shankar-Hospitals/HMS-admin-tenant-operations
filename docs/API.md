@@ -622,6 +622,34 @@ appointment counts against slot capacity like a scheduled one).
 - Rescheduling queues `appt_rescheduled` and cancelling queues `appt_cancelled` (MSG91 via the outbox; sent only
   when the tenant has those templates). Walk-ins get no message.
 
+## Several roles in one login (HMS-R069)
+
+A user has one main `role` and may have further ones in `extra_roles` (column `public.users.extra_roles`, migration 0142;
+empty unless a hospital admin sets it).
+
+- `POST /api/v1/users` and `PATCH /api/v1/users/{user_id}` (hospital_admin) take `extra_roles`, the whole list; `[]` takes
+  them all away. `GET /api/v1/users` returns it, and `?role=nurse` finds people by any of their roles.
+- May be combined: receptionist, nurse, billing_officer, hospital_admin, lab_technician, pharmacist, store_manager,
+  operations_manager. Not doctor, super_admin, field_staff or patient, neither as main nor as further role → `422`.
+- The access token carries `extra_roles`. A role counts only while the token **and** the database both have it: one taken
+  away stops working with the next request, one given works from the next sign-in or token refresh (within 60 minutes).
+  An open live-update connection (WebSocket) keeps its channel until it reconnects. A new main role signs the person out.
+- An endpoint opens when any of the roles is allowed. The request is made with the role that allowed it, the main role
+  first, and both audit logs (`public.audit_log`, `audit_logs`) name that role.
+- A limit on a role applies unless another of the person's roles may use the same endpoint without it. Decided one by one:
+
+  | Limit | With another role |
+  | --- | --- |
+  | Nurse: visits of their own departments, own roster | Falls away with reception, billing or administration |
+  | Nurse and reception: short lab list | Full list with the laboratory role; nurse and reception together get the nurse's list |
+  | Pharmacist: no sales, valuation or audit reports; own pharmacy locations in retail; cancels a stock count only before it is submitted | Falls away only with a role that has that pharmacy permission itself (store manager, hospital admin) |
+  | Operations manager: no revenue figures; view only | Stays, except where the other role may open the same screen |
+  | Department staff: only their own routing steps | Steps of all their departments; everything with reception, nurse or administration |
+  | Discount limit | The best of the person's roles |
+
+- Two-person rules compare people, not roles: discount and cancellation requests, lab results (when the hospital asks for a
+  second person), stock counts, quarantine, recalls, transfers and controlled retail sales. Nobody decides their own.
+
 ## Operations Manager role (`operations_manager`)
 
 Created by a hospital admin (`POST /api/v1/users`, Admin → Staff Users). Monitors operations; no clinical content,

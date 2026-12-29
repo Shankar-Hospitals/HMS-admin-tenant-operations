@@ -1,3 +1,4 @@
+import { useHasRole } from '@/lib/roles'
 import { useRef, useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { AlertTriangle, Check, ClipboardCheck, History, Play, RefreshCw, Scale } from 'lucide-react'
@@ -32,8 +33,8 @@ export default function InventoryCountPage() {
   const counts = useQuery({ queryKey: ['p33', 'counts', statusFilter], queryFn: () => p33Service.counts({ status: statusFilter || undefined }) })
   const detail = useQuery({ queryKey: ['p33', 'count', selectedId], queryFn: () => p33Service.count(selectedId), enabled: Boolean(selectedId) })
   const current = detail.data
-  const manager = user?.role === 'store_manager'
-  const counter = ['pharmacist', 'store_manager'].includes(user?.role || '')
+  const manager = useHasRole('store_manager')
+  const counter = useHasRole('pharmacist', 'store_manager')
 
   const done = (message: string, count?: StockCount) => {
     setError(''); setSuccess(message); keys.current = {}; setApplyConfirm(false)

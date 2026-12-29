@@ -15,6 +15,7 @@ from fastapi import APIRouter, Depends, File, Form, HTTPException, Response, Upl
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.core import roles as user_roles
 from app.core.dependencies import require_role
 from app.db.engine import get_session
 from app.models.tenant.certificate import CertificateTemplate, ConsentForm, MedicalCertificate
@@ -121,7 +122,7 @@ async def list_templates(kind: Optional[str] = None, include_inactive: bool = Fa
     stmt = select(CertificateTemplate)
     if kind:
         stmt = stmt.where(CertificateTemplate.kind == kind)
-    if not (include_inactive and current_user.get("role") == "hospital_admin"):
+    if not (include_inactive and user_roles.acts_as(current_user, "hospital_admin")):
         stmt = stmt.where(CertificateTemplate.is_active.is_(True))
     return (await session.scalars(stmt.order_by(CertificateTemplate.kind, CertificateTemplate.name))).all()
 

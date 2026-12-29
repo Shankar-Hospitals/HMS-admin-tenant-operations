@@ -1,6 +1,6 @@
+import { useHasRole } from '@/lib/roles'
 import { useQuery } from '@tanstack/react-query'
 import type { ReactNode } from 'react'
-import { useAuthStore } from '@/features/auth/authStore'
 import { identityText, type PatientLabel } from '@/lib/patientLabel'
 import { consentService } from '@/services/consentService'
 import ClinicalAlertBanner from './ClinicalAlertBanner'
@@ -43,7 +43,8 @@ export default function PatientHeader({ patient, title, as: Heading = 'h1', titl
   editAllergies?: boolean
   children?: ReactNode
 }) {
-  const role = useAuthStore(s => s.user?.role) ?? ''
+  const seesConsent = useHasRole(...SEES_CONSENT)
+  const seesAllergies = useHasRole(...SEES_ALLERGIES)
   const id = patient.patient_id
   return (
     <section aria-label="Patient" className="w-full space-y-2">
@@ -54,9 +55,9 @@ export default function PatientHeader({ patient, title, as: Heading = 'h1', titl
         </Heading>
         <span className="text-sm font-medium text-gray-700">{identityText(patient)}</span>
         <PriorityBadge priority={patient.priority ?? undefined} />
-        {id && SEES_CONSENT.includes(role) && <ConsentNote patientId={id} />}
+        {id && seesConsent && <ConsentNote patientId={id} />}
       </div>
-      {id && SEES_ALLERGIES.includes(role) && <ClinicalAlertBanner patientId={id} canEdit={editAllergies} />}
+      {id && seesAllergies && <ClinicalAlertBanner patientId={id} canEdit={editAllergies} />}
       {children}
     </section>
   )
