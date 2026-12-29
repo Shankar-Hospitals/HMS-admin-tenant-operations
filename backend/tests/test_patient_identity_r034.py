@@ -85,7 +85,7 @@ def _seen(rows):
     return {(r.patient_name, r.uhid, r.patient_age, r.patient_gender) for r in rows}
 
 
-@pytest.mark.parametrize("name", ["visits", "queue", "appointments", "billing", "lab", "lab for the nurse", "lab for reception", "pharmacy"])
+@pytest.mark.parametrize("name", ["visits", "queue", "appointments", "billing", "lab", "pharmacy"])
 def test_same_name_patients_differ_on_each_worklist(twins, name):
     f = twins.facility
     calls = {
@@ -95,11 +95,17 @@ def test_same_name_patients_differ_on_each_worklist(twins, name):
         "appointments": lambda s: list_appointments(appt_date=None, doctor_id=None, patient_id=None, appt_status=None, session=s, _=ADMIN),
         "billing": lambda s: billing_worklist_page(state="unpaid", older=False, q=None, response=Response(), session=s, _=ADMIN, facility_id=f, **PAGE),
         "lab": lambda s: _lab(s, f, ADMIN),
-        "lab for the nurse": lambda s: _lab(s, f, {"sub": str(NURSE), "role": "nurse"}),
-        "lab for reception": lambda s: _lab(s, f, {**ADMIN, "role": "receptionist"}),
         "pharmacy": lambda s: list_pharmacy_queue(status_filter=None, response=Response(), session=s, _=ADMIN, **PAGE),
     }
     assert _seen(_call(twins.schema, calls[name]).rows) == TWO
+
+
+@pytest.mark.parametrize("user", [{"sub": str(NURSE), "role": "nurse"}, {**ADMIN, "role": "receptionist"}])
+def test_nurse_and_reception_lab_lists_add_only_the_uhid(twins, user):
+    """CD-RA-03 lets them see the name and the hospital's patient number on lab orders, not age or sex."""
+    rows = _call(twins.schema, lambda s: _lab(s, twins.facility, user)).rows
+    assert {(r.patient_name, r.uhid) for r in rows} == {(name, uhid) for name, uhid, _, _ in TWO}
+    assert not any("patient_age" in r.model_dump() or "patient_gender" in r.model_dump() for r in rows)
 
 
 def test_one_visit_carries_the_identity_for_the_work_page(twins):

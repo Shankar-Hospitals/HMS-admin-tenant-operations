@@ -81,10 +81,11 @@ class LabVerificationSettings(BaseModel):
         return self
 
 
-class NurseLabOrderRead(PatientIdentity):
+class NurseLabOrderRead(BaseModel):
     id: uuid.UUID
     patient_id: uuid.UUID
     patient_name: str
+    uhid: Optional[str] = None  # no age or sex: decision CD-RA-03
     visit_id: uuid.UUID
     appointment_id: Optional[uuid.UUID] = None
     doctor_name: Optional[str] = None
@@ -96,10 +97,11 @@ class NurseLabOrderRead(PatientIdentity):
     critical_result: bool
 
 
-class ReceptionLabOrderRead(PatientIdentity):
+class ReceptionLabOrderRead(BaseModel):
     id: uuid.UUID
     patient_id: uuid.UUID
     patient_name: str
+    uhid: Optional[str] = None  # no age or sex: decision CD-RA-03
     visit_id: uuid.UUID
     appointment_id: Optional[uuid.UUID] = None
     test_names: list[str]

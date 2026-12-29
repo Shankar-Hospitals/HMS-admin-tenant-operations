@@ -324,7 +324,7 @@ async def test_nurse_and_receptionist_receive_only_approved_lab_projections(ctx)
     assert nurse_response.status_code == 200, nurse_response.text
     nurse_row = next(row for row in nurse_response.json() if row["id"] == str(order.id))
     assert set(nurse_row) == {
-        "id", "patient_id", "patient_name", "visit_id", "appointment_id", "doctor_name", "tests",
+        "id", "patient_id", "patient_name", "uhid", "visit_id", "appointment_id", "doctor_name", "tests",
         "ordered_at", "collection_status", "sample_collected_at", "status", "critical_result",
     }
     assert nurse_row["critical_result"] is True
@@ -334,7 +334,7 @@ async def test_nurse_and_receptionist_receive_only_approved_lab_projections(ctx)
     assert reception_response.status_code == 200, reception_response.text
     reception_row = next(row for row in reception_response.json() if row["id"] == str(order.id))
     assert set(reception_row) == {
-        "id", "patient_id", "patient_name", "visit_id", "appointment_id", "test_names", "collection_completed", "status",
+        "id", "patient_id", "patient_name", "uhid", "visit_id", "appointment_id", "test_names", "collection_completed", "status",
     }
 
 

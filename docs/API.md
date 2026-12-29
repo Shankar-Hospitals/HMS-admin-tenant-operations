@@ -1070,6 +1070,7 @@ Every item of the staff worklists (`/visits`, `/queue`, `/appointments`, `/lab`,
 `GET /visits/{id}` carries `uhid`, `patient_age` and `patient_gender` next to `patient_name`. `patient_age` is text on the
 hospital's day: years from two years on (`34 y`), before that months or days (`7 m`, `12 d`); an age given without a birth
 date is counted on from the day it was written down. `GET /visits/{id}` also carries the token number and its priority.
+In `/lab`, nurses and reception get `uhid` only, without age or sex (decision CD-RA-03).
 These fields are never part of WebSocket messages, the token display or the patient screen.
 
 ## Critical lab results (HMS-R017)

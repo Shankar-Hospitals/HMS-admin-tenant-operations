@@ -496,7 +496,7 @@ def _nurse_projection(order: LabOrder, visit: Visit, patient: Patient, doctor: D
         visit_id=visit.id, appointment_id=visit.appointment_id, doctor_name=doctor.full_name if doctor else None,
         tests=tests, ordered_at=order.ordered_at, collection_status="completed" if order.sample_collected_at else "pending",
         sample_collected_at=order.sample_collected_at, status=order.status, critical_result=critical,
-        **patient_labels.identity(patient, rest[-1]),
+        uhid=patient.uhid,
     )
 
 
@@ -507,7 +507,7 @@ def _reception_projection(order: LabOrder, visit: Visit, patient: Patient, docto
         visit_id=visit.id, appointment_id=visit.appointment_id,
         test_names=[test.get("test_name") or test.get("test") or "Lab test" for test in (order.tests or [])],
         collection_completed=order.sample_collected_at is not None, status=order.status,
-        **patient_labels.identity(patient, rest[-1]),
+        uhid=patient.uhid,
     )
 
 
