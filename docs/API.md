@@ -746,6 +746,18 @@ MSG91 or Twilio. Patient messages, OTP and delivery reports go through that vend
 
 - Doctor schedules have `overflow_capacity` (create/update/read; integer ≥ 0, default 0): how many walk-ins a
   session takes once its slots are full.
+- **Cancelling a token** `POST /api/v1/queue/{id}/cancel` `{notes}` also cancels the visit, its appointment and the
+  unpaid consultation bill (HMS-R011). Possible until the doctor calls the patient, then 409. The answer has `refund_due`
+  (collected; billing returns it with a credit note) and `open_charges` (other charges, left to billing). The billing
+  worklist shows `refund_due` on bills of cancelled visits. `PATCH /queue/{id}/status` no longer accepts `cancelled`, and
+  `PATCH /appointments/{id}/cancel` answers 409 for a patient who is checked in.
+- **Moving a token** `PATCH /api/v1/queue/{id}` with another `doctor_id` or `department_id` moves the visit, appointment
+  and consultation fee (HMS-R011). 409 once the pre-vitals are complete (use the hand-over) or the doctor is full
+  (`walkin_session_full`; repeat with `walkin_override_reason`); 422 when a new department comes without one of its
+  doctors. A new department gives a new `token_no`. `refund_due` is set when the new fee is lower than what was paid.
+- `POST /api/v1/queue` takes `idempotency_key` (8 to 64 characters): the same key returns the token already issued
+  (HMS-R012). A second open visit with the same doctor (without a doctor: department) today is refused with 409
+  `{code: "open_visit_exists", message, token_id, token_no}` unless `second_visit_reason` is given.
 - `POST /api/v1/queue` with a `doctor_id` and no `appointment_id` is a walk-in. It now also creates an appointment
   (`appt_type=walkin`, `channel=desk`, `type=walkin`, status `checked_in`, booked by the receptionist), returned as
   the token's `appointment_id` and linked to the visit:

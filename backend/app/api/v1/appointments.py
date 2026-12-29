@@ -437,6 +437,11 @@ async def cancel_appointment(
         raise HTTPException(status_code=404, detail="Appointment not found")
     if appt.status == "cancelled":
         raise HTTPException(status_code=400, detail="Cannot cancel appointment with status 'cancelled'")
+    if appt.status == "checked_in" and await session.scalar(select(Visit.id).where(
+            Visit.appointment_id == appt.id,
+            Visit.status.not_in((VisitStatus.CANCELLED.value, VisitStatus.CLOSED.value))).limit(1)):
+        # HMS-R011: cancelling only the appointment would leave the patient in the queue and the bill open.
+        raise HTTPException(status_code=409, detail="The patient is already checked in. Cancel the token on the queue page.")
     _refuse_transition(appt, "cancelled", "cancel")
     previous_status = appt.status
     set_status(session, appt, "cancelled", actor_id(current_user), payload.reason if payload else None)

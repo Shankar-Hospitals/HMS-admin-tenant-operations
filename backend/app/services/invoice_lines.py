@@ -204,6 +204,21 @@ async def add_lines(session: AsyncSession, invoice: Invoice, inputs: list[LineIn
     return added
 
 
+async def replace_line(session: AsyncSession, invoice: Invoice, line: InvoiceLine, item: LineInput) -> None:
+    """HMS-R011: charge ``item`` in place of ``line`` (same line number) and recompute the bill's totals and status."""
+    if invoice.status in CLOSED_INVOICE_STATUSES:
+        raise ValueError(f"Invoice is {invoice.status}")
+    a = compute_line(item)
+    line.source, line.source_ref, line.service_id = item.source, item.source_ref, item.service_id
+    line.description, line.hsn_sac, line.details = item.description[:300], item.hsn_sac, item.details or None
+    line.qty, line.rate, line.discount, line.taxable_value, line.gst_rate = a.qty, a.rate, a.discount, a.taxable_value, a.gst_rate
+    line.cgst, line.sgst, line.igst, line.total, line.tax_inclusive = a.cgst, a.sgst, a.igst, a.total, item.tax_inclusive
+    await session.flush()
+    _apply_totals(invoice, await invoice_lines(session, invoice.id))
+    await session.flush()
+    await follow_bill(session, invoice)
+
+
 async def open_visit_bill(session: AsyncSession, visit: Visit, *, uhid: str | None = None,
                           create: bool = True) -> Invoice | None:
     """The visit's open consolidated bill, created (status ``draft``) when there is none and ``create`` is set.

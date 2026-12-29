@@ -12,6 +12,7 @@ class QueueToken(Base):
     __tablename__ = "queue_tokens"
     __table_args__ = (
         UniqueConstraint("token_scope", "token_date", "token_no", name="uq_queue_tokens_scope_date_token_no"),
+        UniqueConstraint("idempotency_key", name="uq_queue_tokens_idempotency_key"),
         Index("ix_queue_tokens_issued_at", "issued_at"),
     )
 
@@ -43,3 +44,5 @@ class QueueToken(Base):
     completed_at: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True))
     cancelled_at: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True))
     notes: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
+    # HMS-R012: one key per filled-in token form; the same key returns this token
+    idempotency_key: Mapped[Optional[str]] = mapped_column(String(64), nullable=True)

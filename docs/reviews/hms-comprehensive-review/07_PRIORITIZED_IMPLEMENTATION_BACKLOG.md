@@ -271,7 +271,7 @@ Priority: P0 must be fixed before the stage it blocks, P1 next, P2 useful, P3 la
 | Risks | Showing names to more roles; keep to roles that serve the patient |
 | Rollback | Revert the PR |
 | Business approval required | No |
-| Status | Done, waiting for review |
+| Status | Done, merged 29 Dec |
 
 ### HMS-R009
 
@@ -295,7 +295,7 @@ Priority: P0 must be fixed before the stage it blocks, P1 next, P2 useful, P3 la
 | Risks | None significant |
 | Rollback | Revert the PR |
 | Business approval required | Yes, BD-06 |
-| Status | Done, waiting for review |
+| Status | Done, merged 29 Dec |
 
 ### HMS-R010
 
@@ -319,7 +319,7 @@ Priority: P0 must be fixed before the stage it blocks, P1 next, P2 useful, P3 la
 | Risks | Too many messages; one per page |
 | Rollback | Revert the PR |
 | Business approval required | No |
-| Status | Done, waiting for review |
+| Status | Done, merged 29 Dec |
 
 ### HMS-R011
 
@@ -343,7 +343,7 @@ Priority: P0 must be fixed before the stage it blocks, P1 next, P2 useful, P3 la
 | Risks | Refund rule needs a decision |
 | Rollback | Revert the PR |
 | Business approval required | Yes, BD-07 |
-| Status | Proposed, not started |
+| Status | Done, waiting for review |
 
 ### HMS-R012
 
@@ -367,7 +367,7 @@ Priority: P0 must be fixed before the stage it blocks, P1 next, P2 useful, P3 la
 | Risks | Blocking a true second visit; the override covers it |
 | Rollback | Revert the PR |
 | Business approval required | No |
-| Status | Proposed, not started |
+| Status | Done, waiting for review |
 
 ### HMS-R013
 

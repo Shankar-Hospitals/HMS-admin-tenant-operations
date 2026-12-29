@@ -116,7 +116,7 @@ export default function BillingHome() {
                     <p className="mt-1 text-xs text-gray-600">{[row.source === 'pharmacy_dispense' && 'Pharmacy', row.receipt_number, new Date(row.created_at).toLocaleDateString('en-IN')].filter(Boolean).join(' · ')}</p>
                   </td>
                   {row.status === 'no_bill' ? <td colSpan={3} /> : (
-                    <><td className="px-4 py-3">{rupees(row.total)}</td><td className="px-4 py-3">{rupees(row.paid_amount)}</td><td className="px-4 py-3 font-medium">{rupees(row.balance)}</td></>
+                    <><td className="px-4 py-3">{rupees(row.total)}</td><td className="px-4 py-3">{rupees(row.paid_amount)}{Number(row.refund_due) > 0 && <p className="text-xs font-medium text-red-700">Visit cancelled: return {rupees(row.refund_due!)}</p>}</td><td className="px-4 py-3 font-medium">{rupees(row.balance)}</td></>
                   )}
                   <td className="px-4 py-3 text-right"><RowAction row={row} /></td>
                 </tr>

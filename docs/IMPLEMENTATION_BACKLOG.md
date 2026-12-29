@@ -903,6 +903,18 @@ when HMS cannot be reached. A save without its own error text on the page sets `
 and the shared notice shows it with the server's reason. Requests no longer wait silently for the network. No migration.
 **Out of scope:** billing officers are offered Indents in the menu, but the API refuses them the list; the screen now says so.
 
+### [x] HMS-R011 Cancelling or moving a token carries the visit, appointment and bill along
+`services/token_desk.py`. Cancel is possible until the doctor calls the patient. Another doctor or department is possible
+until the pre-vitals are complete; after that only the recorded hand-over (BD-01). No migration.
+**Default used (BD-07, not yet confirmed):** the desk never refunds. It says what is due, and billing returns it with a
+credit note.
+**Out of scope:** a refund due after a change to a cheaper doctor is shown at the desk and kept in the audit log, but not
+on the billing home (R042).
+
+### [x] HMS-R012 The same walk-in submitted twice gives one token
+Migration 0133: `queue_tokens.idempotency_key`. A second open visit with the same doctor on one day needs a reason, which
+is audited.
+
 ## Track A — Billing (weeks 3–6)
 
 ### [ ] A-13 Service/tariff master and rate plans — week 3

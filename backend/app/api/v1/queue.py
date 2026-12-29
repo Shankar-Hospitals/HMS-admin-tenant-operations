@@ -41,7 +41,7 @@ from app.services.outbox import EventType, appointment_payload, emit_event
 from app.services.token_allocation import TokenAllocationConflict, allocate_and_create_token
 from app.services.walkin_booking import WalkInError, WalkInRefused, book_walkin
 from app.services.visit_workflow import VisitTransitionSource, VisitWorkflowService
-from app.services import patient_merge, tariff
+from app.services import patient_merge, tariff, token_desk, token_duplicates
 from app.websocket.manager import ws_manager
 
 router = APIRouter(dependencies=[Depends(require_feature("opd_queue"))])
@@ -53,6 +53,37 @@ def _user_uuid(user_id: object) -> uuid.UUID | None:
         return None
 
 
+def _session_full(exc: WalkInRefused) -> HTTPException:
+    return HTTPException(status_code=status.HTTP_409_CONFLICT, detail={
+        "code": "walkin_session_full",
+        "message": exc.message,
+        "schedule_id": str(exc.schedule_id),
+        "capacity": exc.capacity,
+        "overflow_capacity": exc.overflow_capacity,
+    })
+
+
+async def _read(session: AsyncSession, token: QueueToken) -> QueueTokenRead:
+    patient = await session.get(Patient, token.patient_id)
+    dept = await session.get(Department, token.department_id) if token.department_id else None
+    doctor = await session.get(Doctor, token.doctor_id) if token.doctor_id else None
+    result = QueueTokenRead.model_validate(token)
+    if patient:
+        result.patient_name = f"{patient.first_name} {patient.last_name}"
+        result.patient_phone = patient.phone
+    result.department_name = dept.name if dept else None
+    result.doctor_name = doctor.full_name if doctor else None
+    return result
+
+
+async def _announce_desk_change(tenant: str, token: QueueToken, event: str) -> None:
+    """The visit left or changed a queue: the nurse, doctor and appointment screens refresh too."""
+    if token.visit_id:
+        await ws_manager.broadcast(tenant, "visit:update", {"event": event, "visit_id": str(token.visit_id)})
+    if token.appointment_id:
+        await ws_manager.broadcast(tenant, "appointment:update", {"event": event, "appointment_id": str(token.appointment_id)})
+
+
 @router.post("", response_model=QueueTokenRead, status_code=status.HTTP_201_CREATED)
 async def issue_token(
     payload: QueueTokenCreate,
@@ -62,10 +93,21 @@ async def issue_token(
     patient = await session.get(Patient, payload.patient_id)
     if not patient:
         raise HTTPException(status_code=404, detail="Patient not found")
+    # HMS-R012. Before the check below: its share lock on the patient, taken first, would deadlock two submissions.
+    issued = await token_duplicates.already_issued(session, payload)
+    if issued is not None:
+        return await _read(session, issued)
     try:   # A-52: never book onto a merged record
         await patient_merge.refuse_if_merged(session, patient.id)
     except patient_merge.MergeError as exc:
         raise HTTPException(status_code=409, detail=str(exc)) from exc
+
+    earlier = await token_duplicates.open_visit_today(session, payload, current_user.get("timezone"))
+    second_visit_reason = (payload.second_visit_reason or "").strip()
+    if earlier is not None and not second_visit_reason:
+        refusal = await token_duplicates.refusal(session, earlier)
+        await session.rollback()
+        raise refusal
 
     now = datetime.now(timezone.utc)
 
@@ -101,13 +143,7 @@ async def issue_token(
             )
         except WalkInRefused as exc:
             await session.rollback()
-            raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail={
-                "code": "walkin_session_full",
-                "message": exc.message,
-                "schedule_id": str(exc.schedule_id),
-                "capacity": exc.capacity,
-                "overflow_capacity": exc.overflow_capacity,
-            }) from exc
+            raise _session_full(exc) from exc
         except WalkInError as exc:
             await session.rollback()
             raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=str(exc)) from exc
@@ -131,6 +167,7 @@ async def issue_token(
             priority_assigned_at=now,
             status="checked_in",
             called_at=now,
+            idempotency_key=payload.idempotency_key,
         )
 
     try:
@@ -147,6 +184,10 @@ async def issue_token(
             detail="Could not allocate a unique token number right now; please retry.",
         ) from exc
 
+    if earlier is not None:
+        record_audit(session, current_user=current_user, action="SECOND_VISIT", resource_type="queue_token",
+                     resource_id=token.id, patient_id=patient.id, reason=second_visit_reason,
+                     old_value={"token_id": str(earlier.id), "token_no": earlier.token_no}, new_value={"token_no": token.token_no})
     if payload.priority != "normal" or payload.priority_reason:
         record_audit(
             session,
@@ -403,17 +444,26 @@ async def edit_token(
     session: AsyncSession = Depends(get_session),
     current_user: dict = Depends(require_role("receptionist", "hospital_admin")),
 ):
-    """Edit department, doctor, or priority on a checked_in token."""
-    token = await session.get(QueueToken, token_id)
-    if not token:
-        raise HTTPException(status_code=404, detail="Token not found")
-    if token.status != "checked_in":
-        raise HTTPException(status_code=400, detail="Only checked_in tokens can be edited")
+    """Edit department, doctor, or priority on a checked_in token.
 
-    if payload.department_id is not None:
-        token.department_id = payload.department_id
-    if payload.doctor_id is not None:
-        token.doctor_id = payload.doctor_id
+    HMS-R011: another doctor or department moves the visit, its appointment and the fee as well (``token_desk.move``).
+    """
+    token, visit = await token_desk.locked_token(session, token_id, verb="edited")
+    new_doctor = payload.doctor_id if payload.doctor_id != token.doctor_id else None
+    new_department = payload.department_id if payload.department_id != token.department_id else None
+    desk = token_desk.DeskResult()
+    if new_doctor or new_department:
+        # A new department keeps the current doctor only when the caller names that doctor again.
+        try:
+            desk = await token_desk.move(
+                session, token, visit, doctor_id=payload.doctor_id, department_id=payload.department_id,
+                override_reason=payload.walkin_override_reason, current_user=current_user)
+        except WalkInRefused as exc:
+            await session.rollback()
+            raise _session_full(exc) from exc
+        except WalkInError as exc:
+            await session.rollback()
+            raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=str(exc)) from exc
     if payload.priority is not None:
         previous_priority = token.priority
         token.priority = payload.priority
@@ -435,10 +485,6 @@ async def edit_token(
     await session.commit()
     await session.refresh(token)
 
-    patient = await session.get(Patient, token.patient_id)
-    dept = await session.get(Department, token.department_id) if token.department_id else None
-    doctor = await session.get(Doctor, token.doctor_id) if token.doctor_id else None
-
     tenant = current_user.get("tenant_schema", "public")
     await ws_manager.broadcast(tenant, "queue:update", {
         "event": "token_updated",
@@ -447,12 +493,11 @@ async def edit_token(
         "status": token.status,
     })
 
-    result = QueueTokenRead.model_validate(token)
-    if patient:
-        result.patient_name = f"{patient.first_name} {patient.last_name}"
-        result.patient_phone = patient.phone
-    result.department_name = dept.name if dept else None
-    result.doctor_name = doctor.full_name if doctor else None
+    if new_doctor or new_department:
+        await _announce_desk_change(tenant, token, "visit_moved")
+
+    result = await _read(session, token)
+    result.refund_due = desk.refund_due
     return result
 
 
@@ -463,57 +508,13 @@ async def cancel_token(
     session: AsyncSession = Depends(get_session),
     current_user: dict = Depends(require_role("receptionist", "hospital_admin")),
 ):
-    """Cancel a checked_in token. Notes are mandatory."""
-    token = await session.get(QueueToken, token_id)
-    if not token:
-        raise HTTPException(status_code=404, detail="Token not found")
-    if token.status != "checked_in":
-        raise HTTPException(status_code=400, detail="Only checked_in tokens can be cancelled")
-    if not payload.notes or not payload.notes.strip():
+    """Cancel a checked_in token with its visit, appointment and unpaid bill (HMS-R011). Notes are mandatory."""
+    if not payload.notes.strip():
         raise HTTPException(status_code=422, detail="Cancellation notes are required")
-
-    now = datetime.now(timezone.utc)
-    token.status = "cancelled"
-    token.notes = payload.notes.strip()
-    token.cancelled_at = now
-
-    # Cancel the associated Visit only while it is still in the early OPD flow.
-    _CANCELLABLE = (VisitStatus.REGISTERED.value, VisitStatus.WAITING_FOR_NURSE.value, VisitStatus.IN_PRE_VITAL.value)
-    visit = None
-    if token.visit_id:
-        visit = await session.get(Visit, token.visit_id)
-        if visit and visit.status not in _CANCELLABLE:
-            visit = None
-    if not visit:
-        # Legacy fallback for tokens issued before visit_id linkage existed.
-        visit_stmt = select(Visit).where(
-            Visit.patient_id == token.patient_id,
-            Visit.status.in_(_CANCELLABLE),
-        )
-        if token.appointment_id:
-            visit_stmt = visit_stmt.where(Visit.appointment_id == token.appointment_id)
-        elif token.department_id:
-            visit_stmt = visit_stmt.where(Visit.department_id == token.department_id)
-        visit_result = await session.execute(visit_stmt)
-        visit = visit_result.scalars().first()
-    if visit:
-        try:
-            visit = await VisitWorkflowService.transition(
-                session,
-                visit,
-                VisitStatus.CANCELLED,
-                current_user.get("sub"),
-                VisitTransitionSource.CANCELLED,
-            )
-        except ValueError as exc:
-            raise HTTPException(status_code=409, detail=f"Cannot cancel visit: {str(exc)}") from exc
+    token, desk = await token_desk.cancel(session, token_id, payload.notes.strip(), current_user)
 
     await session.commit()
     await session.refresh(token)
-
-    patient = await session.get(Patient, token.patient_id)
-    dept = await session.get(Department, token.department_id) if token.department_id else None
-    doctor = await session.get(Doctor, token.doctor_id) if token.doctor_id else None
 
     tenant = current_user.get("tenant_schema", "public")
     await ws_manager.broadcast(tenant, "queue:update", {
@@ -522,12 +523,10 @@ async def cancel_token(
         "token_no": token.token_no,
     })
 
-    result = QueueTokenRead.model_validate(token)
-    if patient:
-        result.patient_name = f"{patient.first_name} {patient.last_name}"
-        result.patient_phone = patient.phone
-    result.department_name = dept.name if dept else None
-    result.doctor_name = doctor.full_name if doctor else None
+    await _announce_desk_change(tenant, token, "visit_cancelled")
+
+    result = await _read(session, token)
+    result.refund_due, result.open_charges = desk.refund_due, desk.open_charges
     return result
 
 

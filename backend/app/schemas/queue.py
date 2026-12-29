@@ -1,5 +1,6 @@
 import uuid
 from datetime import datetime
+from decimal import Decimal
 from typing import Any, Dict, List, Literal, Optional
 
 from pydantic import BaseModel, Field
@@ -14,6 +15,10 @@ class QueueTokenCreate(BaseModel):
     priority: Literal["normal", "senior_citizen", "pregnant", "disabled", "urgent", "emergency"] = "normal"
     priority_reason: Optional[str] = None
     waive_fee: bool = False            # A-17: optional; the doctor's free follow-up rule decides (422 if not eligible)
+    # HMS-R012: the same key returns the token already issued. A second open visit with the same doctor today is
+    # refused (409 open_visit_exists) unless a reason is given; the reason is audited.
+    idempotency_key: Optional[str] = Field(None, min_length=8, max_length=64)
+    second_visit_reason: Optional[str] = Field(None, max_length=500)
     # A-09: a walk-in (doctor, no appointment) for a session whose slots and overflow are full is
     # refused (409 walkin_session_full) unless the receptionist gives a reason; the override is audited.
     walkin_override_reason: Optional[str] = Field(None, max_length=500)
@@ -44,13 +49,16 @@ class QueueTokenRead(BaseModel):
     doctor_name: Optional[str] = None
     visit_id: Optional[uuid.UUID] = None  # Set on issuance; used for upfront billing redirect
     vital_flags: List[Dict[str, Any]] = []  # A-49: abnormal-vitals flags for the token's visit
+    # HMS-R011: set in the answer to a cancel or a change of doctor only
+    refund_due: Decimal = Decimal("0")      # collected, to be returned by billing with a credit note
+    open_charges: Decimal = Decimal("0")    # other charges of a cancelled visit that billing still has to settle
 
     model_config = {"from_attributes": True}
 
 
 class QueueTokenStatusUpdate(BaseModel):
-    status: str  # checked_in | completed | cancelled
-    notes: Optional[str] = None  # required when status == cancelled
+    status: Literal["checked_in", "completed"]  # cancelling has its own endpoint
+    notes: Optional[str] = None
 
 
 class CancelTokenRequest(BaseModel):
@@ -62,3 +70,4 @@ class QueueTokenUpdate(BaseModel):
     doctor_id: Optional[uuid.UUID] = None
     priority: Optional[Literal["normal", "senior_citizen", "pregnant", "disabled", "urgent", "emergency"]] = None
     priority_reason: Optional[str] = None
+    walkin_override_reason: Optional[str] = Field(None, max_length=500)   # HMS-R011: the new doctor's session is full
