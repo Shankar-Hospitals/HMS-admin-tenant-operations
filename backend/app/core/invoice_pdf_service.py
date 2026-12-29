@@ -1,6 +1,7 @@
 import io
 from datetime import timezone
 from decimal import Decimal
+from xml.sax.saxutils import escape
 
 """Invoice PDF rendering — presentation only, no persistence/versioning here.
 
@@ -14,7 +15,11 @@ def _money(value) -> str:
 
 def _line_snapshot(line) -> dict:
     get = (lambda k: line.get(k)) if isinstance(line, dict) else (lambda k: getattr(line, k, None))
+    details = get("details") or {}
+    # HMS-R014: only on pharmacy lines that have them, so bills made before this keep their stored document.
+    batch = {key: str(details[key]) for key in ("batch", "expiry", "mfr") if details.get(key)}
     return {
+        **({"batch": batch} if batch else {}),
         "line_no": get("line_no"),
         "description": get("description"),
         "hsn_sac": get("hsn_sac"),
@@ -28,6 +33,12 @@ def _line_snapshot(line) -> dict:
         "igst": _money(get("igst")),
         "total": _money(get("total")),
     }
+
+
+def _description(line: dict) -> str:
+    batch = line.get("batch") or {}
+    parts = [f"{label} {batch[key]}" for key, label in (("batch", "Batch"), ("expiry", "Exp"), ("mfr", "Mfr")) if batch.get(key)]
+    return escape(str(line["description"] or "")) + (f"<br/>{escape(', '.join(parts))}" if parts else "")
 
 
 def _gst_summary(lines: list[dict]) -> list[dict]:
@@ -119,7 +130,7 @@ def build_invoice_pdf(snapshot: dict) -> bytes:
                   "Amount"]
         rows = [header]
         for li in lines:
-            rows.append([str(li["line_no"]), Paragraph(str(li["description"] or ""), small), li["hsn_sac"] or "-",
+            rows.append([str(li["line_no"]), Paragraph(_description(li), small), li["hsn_sac"] or "-",
                          li["qty"], li["rate"], li["discount"], li["taxable_value"], li["gst_rate"], li["cgst"],
                          li["sgst"], li["igst"], li["total"]])
         widths = [7, 46, 15, 10, 15, 12, 16, 11, 13, 13, 12, 17]

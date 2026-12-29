@@ -49,6 +49,23 @@ describe('PharmacyPage', () => {
     expect(await screen.findByText('Legacy Syrup')).toBeInTheDocument()
   })
 
+  it('keeps a part-dispensed order in the list with a way to give the rest', async () => {
+    service.list.mockResolvedValue([item({ status: 'partially_dispensed' })])
+    renderPage()
+    expect(await screen.findByText('Part dispensed')).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Give the rest' })).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'Cancel' })).not.toBeInTheDocument()
+  })
+
+  it('shows until when stock is held for an order, and nothing once that time has passed', async () => {
+    service.list.mockResolvedValue([
+      item({ status: 'dispensing', hold_expires_at: new Date(2026, 11, 3, 15, 20).toISOString() }),
+      item({ status: 'dispensing', hold_expires_at: new Date(2026, 11, 3, 14, 50).toISOString() }),
+    ])
+    renderPage()
+    expect(await screen.findAllByText(/stock held until/i)).toHaveLength(1)
+  })
+
   it('counts only orders dispensed today, not the whole history', async () => {
     const yesterday = new Date(2026, 11, 2, 11, 0, 0).toISOString()
     const lastWeek = new Date(2026, 10, 26, 11, 0, 0).toISOString()

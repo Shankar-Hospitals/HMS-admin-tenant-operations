@@ -915,6 +915,18 @@ on the billing home (R042).
 Migration 0133: `queue_tokens.idempotency_key`. A second open visit with the same doctor on one day needs a reason, which
 is audited.
 
+### [x] HMS-R013 Pharmacists give what is in stock
+No migration. Per medicine: give, bought outside, or still owed. The rest of an order is a new dispense with its own bill.
+Part-filling a controlled medicine is refused. Default of BD-08 used, not yet confirmed.
+
+### [x] HMS-R014 Batch, expiry and maker on the pharmacy bill
+No migration. The server makes the bill from the batches it allocated, one line per batch. Default of BD-09 used, not yet
+confirmed. Older bills are unchanged.
+
+### [x] HMS-R015 Stock held for unfinished orders is released
+No migration. Worker job every two minutes, hold time 30 minutes (BD-08, not yet confirmed). Paid orders, and orders with
+an online payment request, keep their stock.
+
 ## Track A — Billing (weeks 3–6)
 
 ### [ ] A-13 Service/tariff master and rate plans — week 3

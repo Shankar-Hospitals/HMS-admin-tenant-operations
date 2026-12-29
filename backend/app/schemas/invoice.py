@@ -40,7 +40,7 @@ class PharmacyLineItem(BaseModel):
 
 
 class PharmacyBillCreate(BaseModel):
-    line_items: List[PharmacyLineItem]
+    line_items: List[PharmacyLineItem] = []   # ignored: the bill is made from the stock allocated on the server (HMS-R014)
     discount: float = 0.0
     payment_method: str = "cash"   # cash | online
 

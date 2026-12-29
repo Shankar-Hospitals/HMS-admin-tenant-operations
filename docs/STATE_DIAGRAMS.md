@@ -172,9 +172,10 @@ stateDiagram-v2
     [*] --> PENDING
     PENDING --> CALLED
     CALLED --> DISPENSING
-    DISPENSING --> DISPENSED
-    DISPENSING --> PARTIALLY_DISPENSED
-    DISPENSING --> OUTSIDE_PURCHASE
+    DISPENSING --> DISPENSED: everything given or bought outside
+    DISPENSING --> PARTIALLY_DISPENSED: part given, the rest still owed
+    PARTIALLY_DISPENSED --> DISPENSING: the rest is started (a new dispense)
+    DISPENSING --> PENDING: stock hold time passed (PARTIALLY_DISPENSED if part was given before)
     PENDING --> CANCELLED
     CALLED --> CANCELLED
     DISPENSING --> CANCELLED: stock released, bill cancelled or refunded
@@ -184,6 +185,27 @@ stateDiagram-v2
 
 Stock deduction occurs only for quantities actually dispensed. `DISPENSED` is set only by dispensing the order, which
 takes the stock in the same transaction; `PATCH /pharmacy/{id}/status` refuses it (HMS-R006).
+
+Each round of giving is one dispense with at most one bill (HMS-R013, R015):
+
+```mermaid
+stateDiagram-v2
+    [*] --> DRAFT: review started
+    DRAFT --> VALIDATED: medicines still owed are listed
+    VALIDATED --> READY_FOR_BILLING: stock held, nothing left owed
+    VALIDATED --> PARTIALLY_FULFILLED: stock held, some medicine left owed
+    VALIDATED --> OUTSIDE_FULFILLED: only bought outside, no bill
+    READY_FOR_BILLING --> CONFIRMED: bill paid, stock taken
+    PARTIALLY_FULFILLED --> CONFIRMED: bill paid, stock taken
+    READY_FOR_BILLING --> EXPIRED: hold time passed, nothing paid
+    PARTIALLY_FULFILLED --> EXPIRED: hold time passed, nothing paid
+    READY_FOR_BILLING --> CANCELLED
+    PARTIALLY_FULFILLED --> CANCELLED
+```
+
+`CONFIRMED` and `OUTSIDE_FULFILLED` finish a dispense. The order is `DISPENSED` when no medicine is owed after that, and
+`PARTIALLY_DISPENSED` otherwise. A controlled medicine is given in full or not at all. Lock order: bill, dispense, stock
+batches in id order.
 
 ### Patient route step (HMS-R007)
 

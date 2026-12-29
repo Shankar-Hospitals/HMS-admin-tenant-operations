@@ -128,6 +128,7 @@ function PharmacyCard({
   onCancel: (item: PharmacyQueueItem) => void
   onDispense: (item: PharmacyQueueItem) => void
 }) {
+  const partGiven = item.status === 'partially_dispensed'
   const isActionable = item.status !== 'dispensed' && item.status !== 'cancelled'
 
   return (
@@ -136,9 +137,12 @@ function PharmacyCard({
         <div className="flex-1">
           <div className="flex items-center gap-2 mb-1">
             <p className="font-semibold text-gray-900">{item.patient_name || 'Patient'}</p>
+            {partGiven && <span className="rounded-full bg-amber-100 px-2 py-0.5 text-xs font-medium text-amber-900">Part dispensed</span>}
           </div>
           <ClinicalAlertBanner patientId={item.patient_id} />
           <p className="text-xs text-gray-400">{new Date(item.updated_at).toLocaleTimeString()}</p>
+          {item.hold_expires_at && new Date(item.hold_expires_at) > new Date() && <p className="mt-1 text-xs text-amber-800">Stock held until {new Date(item.hold_expires_at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}</p>}
+          {item.status === 'dispensed' && item.notes && <p className="mt-1 text-xs text-gray-600">{item.notes}</p>}
 
           {item.medicines && item.medicines.length > 0 && (
             <div className="mt-3">
@@ -164,14 +168,14 @@ function PharmacyCard({
               onClick={() => onDispense(item)}
               className="px-4 py-2 bg-green-600 hover:bg-green-700 text-white rounded-lg text-sm font-medium disabled:opacity-50"
             >
-              {item.status === 'dispensing' ? 'Continue' : 'Dispense'}
+              {item.status === 'dispensing' ? 'Continue' : partGiven ? 'Give the rest' : 'Dispense'}
             </button>
-            <button
+            {!partGiven && <button
               onClick={() => onCancel(item)}
               className="px-4 py-2 bg-white hover:bg-red-50 text-red-600 border border-red-300 rounded-lg text-sm font-medium disabled:opacity-50"
             >
               Cancel
-            </button>
+            </button>}
           </div>
         )}
       </div>

@@ -312,7 +312,7 @@ function VisitBilling({ visitId }: { visitId: string }) {
             <h2 className="font-semibold text-gray-900">Invoice Summary</h2>
             <div className="space-y-1">
               {invoice.line_items?.map((li: any, i: number) => (
-                <SumRow key={i} label={li.description} value={`₹${parseFloat(li.amount).toFixed(2)}`} />
+                <SumRow key={i} label={li.batch ? `${li.description} (batch ${li.batch}, exp ${li.expiry || '-'})` : li.description} value={`₹${parseFloat(li.amount).toFixed(2)}`} />
               ))}
             </div>
             <div className="pt-2 border-t border-gray-100 space-y-1">
