@@ -1,4 +1,5 @@
 import { useMemo, useState } from 'react'
+import PatientMessagesCard from './PatientMessagesCard'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import {
   missingVariables, notificationTemplateService, refLabel, templateRefError,
@@ -156,6 +157,8 @@ export default function NotificationTemplatesPage() {
           </div>
         </section>
       )}
+
+      <PatientMessagesCard />
 
       <section className="bg-white border border-gray-200 rounded-xl overflow-hidden">
         {templates.isLoading ? <p role="status" className="p-5 text-sm text-gray-400">Loading templates…</p>

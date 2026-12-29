@@ -6,7 +6,7 @@ import { userService } from '@/services/clinicalService'
 import UsersAdminPage from './UsersAdminPage'
 
 vi.mock('@/services/clinicalService', () => ({
-  userService: { list: vi.fn().mockResolvedValue([]), create: vi.fn(), update: vi.fn() },
+  userService: { list: vi.fn().mockResolvedValue([]), create: vi.fn(), update: vi.fn(), resetPassword: vi.fn() },
   departmentService: { list: vi.fn().mockResolvedValue([]) },
 }))
 vi.mock('@/services/nurseDeptService', () => ({ nurseDeptService: {} }))
@@ -28,5 +28,50 @@ describe('Add Staff form', () => {
     expect(screen.getByText('Gender required')).toBeInTheDocument()
     expect(screen.getByText('Enter exactly 10 digits')).toBeInTheDocument()
     expect(userService.create).not.toHaveBeenCalled()
+  })
+})
+
+const nurse = { id: 'u1', full_name: 'Asha Rao', username: 'asha', email: null, phone: '+919000000001', role: 'nurse', is_active: true, tenant_name: 't' }
+async function openReset(user: object = nurse) {
+  vi.mocked(userService.list).mockResolvedValue([user] as never)
+  render(
+    <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
+      <MemoryRouter><UsersAdminPage /></MemoryRouter>
+    </QueryClientProvider>,
+  )
+  fireEvent.click(await screen.findByTitle('Reset Password'))
+}
+const answer = (delivery_status: string) => ({ username: 'asha', phone: nurse.phone, temporary_password: 'Once-Only-1', delivery_status }) as never
+
+describe('Reset password (HMS-R023)', () => {
+  it.each([
+    ['not_configured', /no SMS or WhatsApp service is set up/],
+    ['failed', /could not be sent/],
+  ])('says that nothing was sent (%s) and shows the password to hand over', async (status, words) => {
+    vi.mocked(userService.resetPassword).mockResolvedValue(answer(status))
+    await openReset()
+    fireEvent.click(screen.getByRole('button', { name: 'Reset password' }))
+    expect(await screen.findByRole('alert')).toHaveTextContent(words)
+    expect(screen.getByText('Once-Only-1')).toBeInTheDocument()
+    expect(screen.queryByText(/handed to the message service/)).toBeNull()
+    expect(userService.resetPassword).toHaveBeenLastCalledWith('u1', 'sms')
+    fireEvent.click(screen.getByRole('button', { name: 'Done' }))
+    expect(screen.queryByText('Once-Only-1')).toBeNull()
+  })
+
+  it('says when the message service took it, and keeps the password as a fallback', async () => {
+    vi.mocked(userService.resetPassword).mockResolvedValue(answer('sent'))
+    await openReset()
+    fireEvent.click(screen.getByRole('button', { name: 'Reset password' }))
+    expect(await screen.findByText(/handed to the message service/)).toBeInTheDocument()
+    expect(screen.getByText('Once-Only-1')).toBeInTheDocument()
+  })
+
+  it('only shows the password when the person has no phone number', async () => {
+    vi.mocked(userService.resetPassword).mockResolvedValue(answer('not_requested'))
+    await openReset({ ...nurse, phone: null })
+    fireEvent.click(screen.getByRole('button', { name: 'Reset password' }))
+    expect(await screen.findByRole('alert')).toHaveTextContent(/as you chose/)
+    expect(userService.resetPassword).toHaveBeenLastCalledWith('u1', 'none')
   })
 })

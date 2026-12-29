@@ -1,8 +1,8 @@
 """
 Queue tokens API — priority-based token allocation engine.
 
-Priority ordering for token_no assignment:
-  emergency > senior_citizen > normal
+Lists are ordered by priority (``queue_sla.PRIORITY_ORDER``), then by token number:
+  emergency > urgent > pregnant > disabled > senior_citizen > normal
 
 Token numbering is per-department per-day when department_id is provided,
 falling back to per-queue_type per-day for legacy/undepartment tokens.
@@ -34,7 +34,7 @@ from app.schemas.queue_summary import QueueStageSummary, QueueSummaryRead
 from app.services.audit_service import record_audit
 from app.services import follow_up, vital_flags
 from app.services.invoice_lines import registration_bill
-from app.services.queue_sla import queue_stage_summary
+from app.services.queue_sla import PRIORITY_ORDER, queue_stage_summary
 from app.services.appointment_status import actor_id, can_transition, set_status
 from app.services.facility_service import default_facility
 from app.services.outbox import EventType, appointment_payload, emit_event
@@ -379,14 +379,7 @@ async def list_queue(
 
     # Sort: priority ASC (emergency=0), then token_no ASC
     stmt = stmt.order_by(
-        case(
-            (QueueToken.priority == "emergency", 0),
-            (QueueToken.priority == "urgent", 1),
-            (QueueToken.priority == "pregnant", 2),
-            (QueueToken.priority == "disabled", 3),
-            (QueueToken.priority == "senior_citizen", 4),
-            else_=5,
-        ),
+        case(PRIORITY_ORDER, value=QueueToken.priority, else_=PRIORITY_ORDER["normal"]),
         QueueToken.token_no,
     )
 

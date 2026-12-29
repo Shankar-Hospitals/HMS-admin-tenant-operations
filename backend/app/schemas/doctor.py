@@ -68,6 +68,7 @@ class DoctorRead(BaseModel):
     free_follow_up_days: Optional[int] = 7
     free_follow_up_visits: Optional[int] = 1
     temp_password: Optional[str] = None  # only set immediately after creation
+    delivery_status: Optional[str] = None  # HMS-R023: what happened to the sign-in message, set with temp_password
 
     model_config = {"from_attributes": True}
 
@@ -107,7 +108,7 @@ class DoctorOnboard(BaseModel):
     @classmethod
     def _blank_registration_to_none(cls, v: object) -> object:
         return _clean_registration(v)
-    send_via: str = Field("whatsapp", pattern=r"^(sms|whatsapp)$")
+    send_via: str = Field("whatsapp", pattern=r"^(sms|whatsapp|none)$")
     schedules: list[DoctorScheduleCreate] = Field(default_factory=list)
     schedule_later: bool = False
 

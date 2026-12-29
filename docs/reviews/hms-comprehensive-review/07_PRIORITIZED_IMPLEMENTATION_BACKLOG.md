@@ -1,6 +1,6 @@
 # 07 Prioritised implementation backlog
 
-68 proposed tasks. **None has been started, and none should start without your approval.** This list adds to `docs/IMPLEMENTATION_BACKLOG.md`. Where a task exists there, its ID is named and that task's text still applies.
+69 tasks: 68 from the review, and HMS-R069 added on 29 Dec 2026 at the hospital's request. As written on 27 Dec: **None has been started, and none should start without your approval.** This list adds to `docs/IMPLEMENTATION_BACKLOG.md`. Where a task exists there, its ID is named and that task's text still applies.
 
 Priority: P0 must be fixed before the stage it blocks, P1 next, P2 useful, P3 later. "Pilot" tasks come before a controlled pilot. "Cutover" tasks come before MocDoc is switched off for OPD. Effort is in developer days including tests and review. It is my estimate from the size of the change, not a measured speed.
 
@@ -49,6 +49,7 @@ Priority: P0 must be fixed before the stage it blocks, P1 next, P2 useful, P3 la
 | [HMS-R039](#hms-r039) | Build a small shared set of screen parts | 2 | - | P2 | Medium | 6 to 9 |
 | [HMS-R040](#hms-r040) | Clean up duplicate and dead links | 2 | - | P3 | Low | 1 |
 | [HMS-R041](#hms-r041) | Load screens faster | 2 | - | P3 | Low | 1 to 2 |
+| [HMS-R069](#hms-r069) | Let one login hold several roles | 2 | - | P1 | High | 6 to 10 |
 | [HMS-R042](#hms-r042) | Finish the money screens | 3 | Cutover | P0 | High | 8 to 12 |
 | [HMS-R043](#hms-r043) | Manage tariffs on screen and bill from them | 3 | Cutover | P0 | High | 5 to 8 |
 | [HMS-R044](#hms-r044) | Send each department's money to its own account | 3 | - | P1 | High | 8 to 12 |
@@ -463,7 +464,7 @@ Priority: P0 must be fixed before the stage it blocks, P1 next, P2 useful, P3 la
 | Risks | Disk growth; monitor |
 | Rollback | Revert the PR |
 | Business approval required | No |
-| Status | Done, waiting for review |
+| Status | Done, merged 29 Dec 2026 |
 
 ### HMS-R017
 
@@ -511,7 +512,7 @@ Priority: P0 must be fixed before the stage it blocks, P1 next, P2 useful, P3 la
 | Risks | A small lab may have one technician on night duty; make it a setting |
 | Rollback | Setting off |
 | Business approval required | Yes, BD-04 |
-| Status | Done, waiting for review; second-person verification is off until the hospital turns it on |
+| Status | Done, merged 29 Dec 2026; second-person verification is off until the hospital turns it on |
 
 ### HMS-R019
 
@@ -535,7 +536,7 @@ Priority: P0 must be fixed before the stage it blocks, P1 next, P2 useful, P3 la
 | Risks | Backup storage cost and access control |
 | Rollback | Keep the old job running until the new one is proven |
 | Business approval required | Yes, BD-10 |
-| Status | Done, waiting for review; the server needs its key, off-server target and a recorded restore test |
+| Status | Done, merged 29 Dec 2026; the server needs its key, off-server target and a recorded restore test |
 
 ### HMS-R020
 
@@ -559,7 +560,7 @@ Priority: P0 must be fixed before the stage it blocks, P1 next, P2 useful, P3 la
 | Risks | None |
 | Rollback | Revert the PR |
 | Business approval required | Yes, BD-11 |
-| Status | Proposed, not started |
+| Status | Done, waiting for review; order as recommended in BD-11, not yet confirmed |
 
 ### HMS-R021
 
@@ -583,7 +584,7 @@ Priority: P0 must be fixed before the stage it blocks, P1 next, P2 useful, P3 la
 | Risks | None |
 | Rollback | Revert the PR |
 | Business approval required | No |
-| Status | Proposed, not started |
+| Status | Done, waiting for review |
 
 ### HMS-R022
 
@@ -607,7 +608,7 @@ Priority: P0 must be fixed before the stage it blocks, P1 next, P2 useful, P3 la
 | Risks | None |
 | Rollback | Revert the PR |
 | Business approval required | No |
-| Status | Proposed, not started |
+| Status | Done, waiting for review |
 
 ### HMS-R023
 
@@ -631,7 +632,7 @@ Priority: P0 must be fixed before the stage it blocks, P1 next, P2 useful, P3 la
 | Risks | Do not show passwords in logs |
 | Rollback | Revert the PR |
 | Business approval required | No |
-| Status | Proposed, not started |
+| Status | Done, waiting for review; the server needs a Twilio account before staff messages can be sent |
 
 ### HMS-R024
 
@@ -803,7 +804,7 @@ Priority: P0 must be fixed before the stage it blocks, P1 next, P2 useful, P3 la
 
 ## Release 2: UI and UX modernisation
 
-11 tasks, 38 to 56 developer days.
+12 tasks, 44 to 66 developer days.
 
 ### HMS-R031
 
@@ -1068,6 +1069,30 @@ Priority: P0 must be fixed before the stage it blocks, P1 next, P2 useful, P3 la
 | Rollback | Revert the PR |
 | Business approval required | No |
 | Status | Proposed, not started |
+
+### HMS-R069
+
+**Let one login hold several roles**
+
+| Field | Detail |
+| --- | --- |
+| Existing backlog ID | None. Asked for on 29 Dec 2026, from the BD-07 answer |
+| Module | Users and access |
+| Finding | A user has exactly one role. A person who works at reception and billing needs two logins and must sign out to switch. |
+| Evidence | `backend/app/models/public/user.py` (`users.role`), `require_role()` in `backend/app/core/dependencies.py`, `frontend/src/App.tsx` (`RoleGuard`). |
+| Business impact | Slower work at the desk and a longer turnaround time for patients. |
+| Priority | P1 |
+| Severity | High |
+| Proposed solution | A main role plus further roles per user, set by the hospital admin. The verified token carries them; a check passes when any of the user's roles is allowed. The menu shows the pages of all roles. Rules that restrict a role (a doctor's own patients, the smaller lists for nurse and reception) are decided one by one. |
+| Affected components | users table, sign-in and tokens, `require_role` and about 60 direct role checks, user admin page, menu and route guards, audit log |
+| Dependencies | The planned Release 1 tasks first |
+| Estimated effort | 6 to 10 developer days |
+| Acceptance criteria | One login with reception and billing registers a patient, takes a payment and gives a refund without signing out. Removing a role works at once. A user with one role sees and can do exactly what they could before. The audit log names the role that allowed the action. |
+| Regression tests | Role matrix for one role and for pairs, removing a role during a session, privilege escalation, separation rules |
+| Risks | High: sign-in and every permission check. One person holding both sides of a two-person rule (discount approval, stock witness, lab verification) must still be stopped, by comparing people and not roles. Combinations with super admin are not allowed. |
+| Rollback | Give each user only the main role |
+| Business approval required | No; approved 29 Dec 2026. The hospital decides which roles may be combined |
+| Status | Approved, not started |
 
 ## Release 3: Patient journey and operational completeness
 

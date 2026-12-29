@@ -940,6 +940,24 @@ corrections come with HMS-R050.
 Migration 0135 (`lab_samples`). One sample number per order, also when its tests need different tubes. Second-person
 verification is a setting, off by default, with optional night hours (BD-04, not yet confirmed).
 
+### [x] HMS-R020 One priority order on every list
+No migration. Emergency, urgent, pregnant, disabled, senior citizen, normal (BD-11, not yet confirmed), with one badge.
+
+### [x] HMS-R021 Three broken calls
+No migration. Visit timing, creating a visit directly, and the doctor's "being prepared by nurse" count answer again.
+
+### [x] HMS-R022 Store managers can choose medicines on a purchase order
+Migration 0136 (one permission). The page has a medicine search and says when a list cannot be loaded. Approving stays
+with the hospital admin.
+
+### [x] HMS-R023 Honest message status
+Migration 0137 (index). New accounts and password resets say what happened to the message and show the one-time password
+to the admin. Failed patient messages are counted on the dashboard and listed with the reason. Staff messages need a
+Twilio account in `.env`; without one nothing is sent and the screen says so.
+
+### [ ] HMS-R069 One login, several roles
+Approved 29 Dec, after the planned Release 1 tasks. See the review backlog.
+
 ## Track A — Billing (weeks 3–6)
 
 ### [ ] A-13 Service/tariff master and rate plans — week 3

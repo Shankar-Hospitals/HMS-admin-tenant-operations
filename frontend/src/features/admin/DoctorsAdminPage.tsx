@@ -2,7 +2,7 @@
  * Admin — Doctors & Departments Management
  * Two tabs: Departments (CRUD) + Doctors (CRUD with dept association)
  */
-import { useState } from 'react'
+import { useState, type ComponentProps } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
 import { useForm } from 'react-hook-form'
@@ -11,7 +11,8 @@ import { zodFormResolver } from '@/lib/zodFormResolver'
 import { z } from 'zod'
 import type { Department, Doctor } from '@/types/common'
 import { departmentService, doctorService } from '@/services/clinicalService'
-import { CopyButton } from '@/components/shared/CopyButton'
+import SignInDetails from '@/components/shared/SignInDetails'
+import { SEND_VIA, type SendVia } from '@/lib/signInMessage'
 
 // ── Zod schemas ───────────────────────────────────────────────────────────────
 
@@ -41,7 +42,7 @@ const doctorOnboardSchema = z.object({
   experience_years: formNumber(0, 60).optional(),
   registration_number: z.string().max(50, 'Max 50 characters').optional(),   // A-46
   registration_council: z.string().max(100, 'Max 100 characters').optional(),
-  send_via: z.enum(['sms', 'whatsapp']).default('sms'),
+  send_via: z.enum(['sms', 'whatsapp', 'none']).default('sms'),
   schedule_later: z.boolean().default(true),
   schedule_weekday: formNumber(0, 6).default(0),
   schedule_start: z.string().default('09:00'),
@@ -120,16 +121,15 @@ const inputCls = 'w-full px-3 py-2 border border-gray-300 rounded-lg text-sm foc
 
 function DoctorResetModal({ doctor, onClose }: { doctor: Doctor; onClose: () => void }) {
   const [reason, setReason] = useState('')
-  const [sendVia, setSendVia] = useState<'sms' | 'whatsapp' | 'none'>('none')
+  const [sendVia, setSendVia] = useState<SendVia>('none')
   const [result, setResult] = useState<Awaited<ReturnType<typeof doctorService.resetPassword>> | null>(null)
   const reset = useMutation({ mutationFn: () => doctorService.resetPassword(doctor.id, reason.trim(), sendVia), onSuccess: setResult })
   return (
     <Modal title="Reset Doctor Password" onClose={onClose}>
       {result ? (
         <div className="space-y-4">
-          <p className="text-sm text-gray-700">The old sessions were terminated. The doctor must change this password at next login.</p>
-          <div className="flex gap-2"><code className="flex-1 bg-gray-100 rounded px-3 py-2 font-mono select-all">{result.temporary_password}</code><CopyButton text={result.temporary_password} ariaLabel="Copy temporary password" className="bg-gray-900 text-white rounded px-3 text-sm" /></div>
-          <p className="text-xs text-gray-500">Delivery: {result.delivery_status}. Phone: {result.phone ?? 'not registered'}.</p>
+          <p className="text-sm text-gray-700">The doctor was signed out everywhere.</p>
+          <SignInDetails name={doctor.full_name} username={result.username} password={result.temporary_password} phone={result.phone} delivery={result.delivery_status} />
           <button type="button" onClick={onClose} className="w-full bg-primary text-white rounded-lg py-2 text-sm">Done</button>
         </div>
       ) : (
@@ -314,9 +314,7 @@ function DoctorsTab({ departments }: { departments: Department[] }) {
   const [showCreate, setShowCreate] = useState(false)
   const [editing, setEditing] = useState<Doctor | null>(null)
   const [showInactive, setShowInactive] = useState(false)
-  const [createdCreds, setCreatedCreds] = useState<{
-    username: string; email: string; phone: string; password: string; full_name: string
-  } | null>(null)
+  const [createdCreds, setCreatedCreds] = useState<ComponentProps<typeof SignInDetails> | null>(null)
   const [resetTarget, setResetTarget] = useState<Doctor | null>(null)
 
   const { data: doctors = [], isLoading } = useQuery({
@@ -330,11 +328,11 @@ function DoctorsTab({ departments }: { departments: Department[] }) {
       qc.invalidateQueries({ queryKey: ['doctors-admin'] })
       setShowCreate(false)
       setCreatedCreds({
-        username: doctor.username ?? vars.full_name,
-        email: vars.email,
-        phone: vars.phone,
+        name: vars.full_name,
+        username: doctor.username ?? vars.email,
         password: doctor.temp_password,
-        full_name: vars.full_name,
+        phone: vars.phone,
+        delivery: doctor.delivery_status,
       })
     },
   })
@@ -576,7 +574,7 @@ function DoctorsTab({ departments }: { departments: Department[] }) {
               <div>
                 <p className="block text-sm font-medium text-blue-700 mb-1">Send credentials via</p>
                 <div className="flex gap-4">
-                  {(['sms', 'whatsapp'] as const).map(option => (
+                  {SEND_VIA.map(([option, label]) => (
                     <label key={option} className="flex items-center gap-2 cursor-pointer">
                       <input
                         type="radio"
@@ -584,7 +582,7 @@ function DoctorsTab({ departments }: { departments: Department[] }) {
                         {...createForm.register('send_via')}
                         className="accent-primary"
                       />
-                      <span className="text-sm text-gray-700">{option === 'sms' ? 'SMS' : 'WhatsApp'}</span>
+                      <span className="text-sm text-gray-700">{label}</span>
                     </label>
                   ))}
                 </div>
@@ -655,29 +653,9 @@ function DoctorsTab({ departments }: { departments: Department[] }) {
 
       {/* Credentials reveal modal — shown after a doctor is created */}
       {createdCreds && (
-        <Modal title="✅ Doctor Created — Save These Credentials" onClose={() => setCreatedCreds(null)}>
+        <Modal title="Doctor created" onClose={() => setCreatedCreds(null)}>
           <div className="space-y-4">
-            <p className="text-sm text-gray-600">
-              Credentials for <strong>{createdCreds.full_name}</strong> have been sent via SMS to <strong>{createdCreds.phone}</strong>.
-              A copy is shown below for your records.
-            </p>
-            <div className="bg-gray-50 border border-gray-200 rounded-lg divide-y divide-gray-200 text-sm">
-              {([
-                ['Full Name', createdCreds.full_name],
-                ['Username', createdCreds.username],
-                ['Email', createdCreds.email],
-                ['Phone', createdCreds.phone],
-                ['Password', createdCreds.password],
-              ] as [string, string][]).map(([label, value]) => (
-                <div key={label} className="flex items-center px-4 py-2.5 gap-4">
-                  <span className="w-24 text-gray-500 flex-shrink-0">{label}</span>
-                  <span className="font-mono font-medium text-gray-900 select-all">{value}</span>
-                </div>
-              ))}
-            </div>
-            <p className="text-xs text-amber-600">
-              ⚠️ Ask the doctor to change their password on first login.
-            </p>
+            <SignInDetails {...createdCreds} />
             <div className="flex justify-end pt-1">
               <button
                 onClick={() => setCreatedCreds(null)}

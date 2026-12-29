@@ -434,7 +434,7 @@ describe('ConsultationPage — requests (HMS-R005)', () => {
     renderPage()
     await screen.findByRole('button', { name: /call in/i })
     const asked = mockedVisitService.list.mock.calls.map(([params]) => params?.status)
-    expect(asked.sort()).toEqual(['CONSULTATION_COMPLETED,closed', 'vitals_done,in_consultation', 'vitals_recorded'])
+    expect(asked.sort()).toEqual(['CONSULTATION_COMPLETED,closed', 'IN_PRE_VITAL', 'vitals_done,in_consultation'])
   })
 })
 

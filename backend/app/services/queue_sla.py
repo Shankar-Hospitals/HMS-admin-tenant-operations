@@ -1,7 +1,8 @@
 from datetime import datetime, timezone
 from typing import Iterable
 
-# Who is seen first; within one priority, by token number.
+# Who is seen first on every list (HMS-R020, BD-11); within one priority, by token number. The screens show the
+# lists in the order they are sent.
 PRIORITY_ORDER = {
     "emergency": 0,
     "urgent": 1,

@@ -797,6 +797,16 @@ Template registry (hospital_admin only; tenant from the JWT):
 - `PATCH /api/v1/notification-templates/{id}` updates fields (re-validated as a whole). Deactivate with
   `is_active=false`; templates are not deleted. Create and update are audited.
 
+**What became of the messages (HMS-R023, hospital admin only; screens: dashboard and Admin → Message Templates)**
+
+- `GET /api/v1/notifications/summary?days=7` (1 to 31) → `{days: [{day, sent, failed, waiting, no_consent}], stuck}`,
+  today first, in the hospital's time zone. `sent` means the vendor accepted it (or it was delivered or read).
+  `no_consent` messages were held back because the patient did not agree, and are not counted as failed. `stuck` counts
+  messages still waiting after 15 minutes: the worker is probably not running.
+- `GET /api/v1/notifications/failed?date_from=&date_to=&page=&page_size=` → the failed messages, newest first (today
+  when no date is given), with patient, message and reason. `X-Total-Count` holds the number of matches.
+- Migration `0137_notifications_by_day`: index on `notifications.created_at`.
+
 Variables used by the built-in call sites (the registry entry must list the names it uses, in template order):
 
 | template_key | variables available |
@@ -829,6 +839,8 @@ Public document link (no login; rate limited per IP, `PUBLIC_DOCUMENT_RATE_LIMIT
 `GET /api/v1/queue/summary` returns waiting counts, longest persisted wait, breach counts, and the configured SLA threshold for `WAITING_FOR_NURSE` and `WAITING_FOR_DOCTOR`. Configure thresholds with `QUEUE_SLA_NURSE_MINUTES` and `QUEUE_SLA_DOCTOR_MINUTES`.
 
 Queue priorities are `normal`, `senior_citizen`, `pregnant`, `disabled`, `urgent`, and `emergency`. Non-normal assignments should include `priority_reason`; the API persists the assigning user and timestamp and records priority changes in the tenant audit log.
+
+Every list (`GET /queue`, `GET /visits`) is sorted by one order (HMS-R020, BD-11): emergency, urgent, pregnant, disabled, senior citizen, normal; within one priority by token number. The order is `PRIORITY_ORDER` in `backend/app/services/queue_sla.py`, and the screens keep the order they receive.
 
 ## Webhooks and WebSockets
 
@@ -1259,3 +1271,26 @@ low 70, high 300 mg/dL.
   The vitals `vitals_recorded` broadcast also carries `vital_flags`.
 - Impossible values are rejected with 422: the existing per-field limits, plus a diastolic BP at or above the
   systolic.
+
+## Staff sign-in details (HMS-R023)
+
+`POST /api/v1/users`, `POST /api/v1/users/{id}/reset-password`, `POST /api/v1/doctors/onboard` and
+`POST /api/v1/doctors/{id}/reset-password` (hospital_admin) take `send_via`: `sms`, `whatsapp` or `none`, and answer with
+the one-time password (`temp_password` for a new account, `temporary_password` for a reset) and `delivery_status`:
+
+| `delivery_status` | Meaning |
+| --- | --- |
+| `sent` | The provider accepted the message. This does not prove that it arrived. |
+| `failed` | The provider refused it or could not be reached. |
+| `not_configured` | No Twilio account is set for staff messages (`TWILIO_*` in `.env`), so nothing was sent. |
+| `no_phone` | The person has no phone number in HMS, so nothing was sent. |
+| `not_requested` | `send_via` was `none`. |
+
+The password is returned once, is never logged or audited, and must be changed at the first sign-in. A reset no longer
+needs a phone number; its body is optional and `send_via` defaults to `sms`.
+
+## Medicine list for store managers (HMS-R022)
+
+`GET /api/v1/master-data/medicine-products` and `GET /api/v1/master-data/medicine-products/{id}` are also open to
+`store_manager` (migration `0136_store_manager_medicine_view` grants `PHARMACY_MASTER_VIEW`; the other master lists still
+check the role). Approving a purchase order stays with `hospital_admin`.

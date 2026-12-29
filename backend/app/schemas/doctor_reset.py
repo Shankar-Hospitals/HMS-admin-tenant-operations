@@ -27,4 +27,4 @@ class DoctorPasswordResetResponse(BaseModel):
     phone: str | None
     temporary_password: str
     must_change_password: bool
-    delivery_status: Literal["sent", "failed", "not_requested"]
+    delivery_status: Literal["sent", "failed", "not_configured", "no_phone", "not_requested"]

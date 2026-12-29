@@ -8,7 +8,5 @@ export interface NewVisit {
 }
 export type NewVisitState = { newVisit?: NewVisit }
 
-/** Seen before everyone else in the nurse's and doctor's lists. */
+/** May be seen before paying. */
 export const isUrgentPriority = (priority?: string) => priority === 'emergency' || priority === 'urgent'
-const RANK: Record<string, number> = { emergency: 0, urgent: 1 }
-export const urgentRank = (priority?: string) => RANK[priority ?? ''] ?? 2

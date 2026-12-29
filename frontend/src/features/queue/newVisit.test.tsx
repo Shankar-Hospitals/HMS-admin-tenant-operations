@@ -3,7 +3,6 @@ import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/re
 import { createMemoryRouter, RouterProvider } from 'react-router-dom'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import QueuePage from './QueuePage'
-import { urgentRank } from './newVisit'
 import { queueService } from '@/services/queueService'
 import { patientService } from '@/services/patientService'
 import { departmentService, doctorService } from '@/services/clinicalService'
@@ -62,8 +61,4 @@ it('paying later is not offered to an ordinary walk-in', async () => {
   await arrive('normal')
   await screen.findByText('Payment Method')
   expect(screen.queryByRole('button', { name: 'Pay later' })).toBeNull()
-})
-
-it('ranks emergency, then urgent, then everyone else', () => {
-  expect(['normal', 'urgent', undefined, 'emergency'].map(urgentRank)).toEqual([2, 1, 2, 0])
 })

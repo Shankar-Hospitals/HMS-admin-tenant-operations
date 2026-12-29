@@ -195,7 +195,7 @@ export interface Visit {
   doctor_name?: string
   department_name?: string
   doctor_consultation_fee?: number
-  priority?: 'emergency' | 'senior_citizen' | 'normal'
+  priority?: QueuePriority
   token_no?: number
   has_lab_order?: boolean
   vital_flags?: VitalFlag[]

@@ -11,10 +11,13 @@ const admin = {
 const repoRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..')
 const basePharmacyLocationId = '9cb201ea-b1b8-5857-8f7a-764967d21f17'
 
-function resetFixture() {
+// Created by seed_p33_scenario.
+const storeManager = { username: 'e2e_store_manager_task7', password: 'E2eManager@123' }
+
+function resetFixture(command = 'reset_procurement_scenario') {
   execFileSync(process.env.E2E_PYTHON ?? process.env.PYTHON ?? 'python', [
     path.join(repoRoot, 'backend', 'tests', 'e2e_seed_task7.py'),
-    'reset_procurement_scenario',
+    command,
   ], {
     cwd: path.join(repoRoot, 'backend'),
     stdio: 'inherit',
@@ -26,12 +29,12 @@ function resetFixture() {
   })
 }
 
-async function login(page: Page) {
+async function login(page: Page, user = admin, landing = /dashboard/) {
   await page.goto('/login')
-  await page.getByPlaceholder(/you@hospital\.in or your username/i).fill(admin.username)
-  await page.locator('input[type="password"]').fill(admin.password)
+  await page.getByPlaceholder(/you@hospital\.in or your username/i).fill(user.username)
+  await page.locator('input[type="password"]').fill(user.password)
   await page.getByRole('button', { name: /sign in/i }).click()
-  await expect(page).toHaveURL(/dashboard/)
+  await expect(page).toHaveURL(landing)
 }
 
 async function selectBasePharmacyLocation(page: Page) {
@@ -91,5 +94,35 @@ test.describe('P26.14 procurement workflows', () => {
     await page.getByRole('button', { name: /record batch/i }).click()
     const response = await responsePromise
     expect(response.status()).toBe(422)
+  })
+
+  test('a store manager raises and submits an order but cannot approve it (HMS-R022)', async ({ page }) => {
+    resetFixture('seed_p33_scenario')
+    await login(page, storeManager, /indent/)
+    await page.goto('/admin/pharmacy/purchase-orders')
+    await page.getByLabel('Find a medicine').fill('dolo')
+    const product = page.getByLabel('Product')
+    await expect(product.getByRole('option', { name: /E2E-DOLO-500/ })).toHaveCount(1)
+    await product.selectOption({ label: 'E2E-DOLO-500 · E2E Dolo 500' })
+    const supplier = page.getByLabel('Supplier')
+    await expect(supplier.getByRole('option')).not.toHaveCount(1)
+    await supplier.selectOption({ index: 1 })
+    await page.getByPlaceholder('Qty').fill('10')
+    await page.getByPlaceholder('Price').fill('2.50')
+    await page.getByRole('button', { name: 'Add item' }).click()
+    const createResponse = page.waitForResponse(r => r.url().endsWith('/pharmacy/purchase-orders') && r.request().method() === 'POST')
+    await page.getByRole('button', { name: 'Create draft PO' }).click()
+    const created = await createResponse
+    expect(created.status(), await created.text()).toBe(201)
+    const order = await created.json()
+
+    const submitResponse = page.waitForResponse(r => r.url().endsWith(`/${order.id}/submit`))
+    await page.getByRole('button', { name: 'Submit', exact: true }).first().click()
+    expect((await submitResponse).ok()).toBeTruthy()
+    await expect(page.locator('span', { hasText: /^SUBMITTED$/ }).first()).toBeVisible()
+    await expect(page.getByRole('button', { name: 'Approve' })).toHaveCount(0)
+    const token = await (await submitResponse).request().headerValue('authorization')
+    const refused = await page.request.post(created.url() + `/${order.id}/approve`, { headers: { authorization: token ?? '' } })
+    expect(refused.status()).toBe(403)
   })
 })

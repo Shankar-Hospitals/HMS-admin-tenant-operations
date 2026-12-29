@@ -4,6 +4,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import NotificationTemplatesPage from './NotificationTemplatesPage'
 import { missingVariables, notificationTemplateService, refLabel, templateRefError } from '@/services/notificationTemplateService'
 
+vi.mock('@/services/patientMessageService', () => ({ patientMessageService: {
+  summary: () => Promise.resolve({ days: [], stuck: 0 }), failed: () => Promise.resolve([]) } }))
 vi.mock('@/services/notificationTemplateService', async (importOriginal) => {
   const actual = await importOriginal<typeof import('@/services/notificationTemplateService')>()
   return { ...actual, notificationTemplateService: { list: vi.fn(), keys: vi.fn(), create: vi.fn(), update: vi.fn() } }

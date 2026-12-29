@@ -36,18 +36,8 @@ import PatientScreenControl from '@/features/patient-screen/PatientScreenControl
 import PicturePanel from '@/features/patient-screen/PicturePanel'
 import { clearPicture, clearScreen, usePatientScreen } from '@/features/patient-screen/patientScreenStore'
 import { usePatientScreenSetting } from '@/features/patient-screen/usePatientScreenSetting'
+import PriorityBadge from '@/components/shared/PriorityBadge'
 import ListState from '@/components/shared/ListState'
-
-function PriorityBadge({ priority }: { priority?: string }) {
-  if (!priority || priority === 'normal') return null
-  if (priority === 'emergency')
-    return <span className="text-xs bg-red-100 text-red-700 px-2 py-0.5 rounded-full font-semibold border border-red-200">🚨 Emergency</span>
-  if (priority === 'urgent')
-    return <span className="text-xs bg-orange-100 text-orange-800 px-2 py-0.5 rounded-full font-semibold border border-orange-200">Urgent</span>
-  if (priority === 'senior_citizen')
-    return <span className="text-xs bg-amber-100 text-amber-700 px-2 py-0.5 rounded-full font-semibold border border-amber-200">👴 Senior</span>
-  return null
-}
 
 const NO_VISITS: Visit[] = []
 // The old statuses (prescription_done, dispatched_*, billing_pending) are all CONSULTATION_COMPLETED on the server.
@@ -194,8 +184,8 @@ export default function ConsultationPage() {
 
   // Count of patients still being prepared by nurse
   const { data: preparingVisits = [] } = useQuery({
-    queryKey: ['visits', 'vitals_recorded'],
-    queryFn: () => visitService.list({ status: 'vitals_recorded' }),
+    queryKey: ['visits', 'IN_PRE_VITAL'],
+    queryFn: () => visitService.list({ status: 'IN_PRE_VITAL' }),
     refetchInterval: 30_000,
   })
 

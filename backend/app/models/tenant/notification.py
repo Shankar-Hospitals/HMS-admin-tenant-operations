@@ -71,6 +71,7 @@ class Notification(Base, TimestampMixin):
         ),
         CheckConstraint("channel IS NULL OR channel IN ('whatsapp', 'sms')", name="ck_notifications_channel"),
         Index("ix_notifications_provider_message_id", "provider_message_id"),
+        Index("ix_notifications_created_at", "created_at"),
         Index("ix_notifications_fallback_due", "fallback_due_at", postgresql_where=text("fallback_due_at IS NOT NULL")),
     )
 

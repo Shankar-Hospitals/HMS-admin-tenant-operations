@@ -6,6 +6,8 @@ Task numbers such as R001 mean HMS-R001 in the [backlog](07_PRIORITIZED_IMPLEMEN
 
 Answered 28 Dec: BD-01 is B, for a doctor who is on leave or unavailable for long only; asking a colleague for a review is a separate flow. BD-12 is C, no import.
 
+Answered 29 Dec: BD-07, only billing refunds. One person may hold more than one role; HMS-R069 builds that after the planned Release 1 tasks.
+
 Already decided, so not asked again: allergy checks only; English prescription PDF; reception may take payments; procedures are billed only if the patient agrees; a patient sent for a test stays in consultation; no server-wide Razorpay fallback.
 
 | ID | Question | Options | Recommended | For | Against | Effect on work | Depends on | Approver |

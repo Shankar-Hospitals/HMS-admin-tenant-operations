@@ -52,7 +52,7 @@ class VisitRead(BaseModel):
     rate_plan_id: Optional[uuid.UUID] = None  # A-13: plan this visit is priced under
     doctor_consultation_fee: Optional[float] = None  # pre-filled on billing page (tariff price, A-13)
     # Queue token fields (today's token, if any)
-    priority: Optional[str] = None      # emergency | senior_citizen | normal
+    priority: Optional[str] = None      # a key of queue_sla.PRIORITY_ORDER
     token_no: Optional[int] = None      # today's queue token number
     has_lab_order: Optional[bool] = None  # True if a LabOrder exists for this visit
     # A-49: advisory abnormal-vitals flags from this visit's recorded vitals (empty when none)

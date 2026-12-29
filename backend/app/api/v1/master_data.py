@@ -642,7 +642,7 @@ async def search_medicine_products(
     q: str = Query("", max_length=100),
     limit: int = Query(20, ge=1, le=100),
     session: AsyncSession = Depends(get_session),
-    _: dict = Depends(require_role("doctor", "pharmacist", "hospital_admin")),
+    _: dict = Depends(require_role("doctor", "pharmacist", "store_manager", "hospital_admin")),
 ):
     term = q.strip()
     stmt = select(MedicineProduct).where(MedicineProduct.is_active == True)  # noqa: E712
@@ -663,7 +663,7 @@ async def search_medicine_products(
 async def get_medicine_product(
     medicine_product_id: uuid.UUID,
     session: AsyncSession = Depends(get_session),
-    _: dict = Depends(require_role("doctor", "pharmacist", "hospital_admin")),
+    _: dict = Depends(require_role("doctor", "pharmacist", "store_manager", "hospital_admin")),
 ):
     item = await session.get(MedicineProduct, medicine_product_id)
     if not item:

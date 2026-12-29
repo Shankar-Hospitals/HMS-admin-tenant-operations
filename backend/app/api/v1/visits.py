@@ -14,6 +14,7 @@ from app.core.dependencies import require_role
 from app.db.engine import get_session
 from app.models.tenant.department import Department
 from app.models.tenant.doctor import Doctor
+from app.models.tenant.invoice import Invoice
 from app.models.tenant.lab_order import LabOrder
 from app.models.tenant.patient import Patient
 from app.models.tenant.pharmacy_queue import PharmacyQueue
@@ -97,11 +98,14 @@ async def create_visit(
     except patient_merge.MergeError as exc:
         raise HTTPException(status_code=409, detail=str(exc)) from exc
     registering = await session.get(Patient, payload.patient_id)
+    if registering is None:
+        raise HTTPException(status_code=404, detail="Patient not found")
     visit = Visit(
         id=uuid.uuid4(),
         facility_id=facility_id,
-        rate_plan_id=await tariff.visit_plan_id(session, registering.rate_plan_id if registering else None),
+        rate_plan_id=await tariff.visit_plan_id(session, registering.rate_plan_id),
         patient_id=payload.patient_id,
+        uhid=registering.uhid,
         doctor_id=payload.doctor_id,
         appointment_id=payload.appointment_id,
         department_id=payload.department_id,
