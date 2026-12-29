@@ -9,6 +9,7 @@
 import { useState } from 'react'
 import type { SafetyWarning } from '@/services/clinicalService'
 import { itemsNeedingReason, reasonsComplete } from './safetyWarnings'
+import Dialog from '@/components/shared/Dialog'
 
 const SEVERITY_STYLE: Record<string, string> = {
   allergy: 'bg-red-100 text-red-800',
@@ -37,8 +38,7 @@ export default function SafetyWarningsDialog({
   const ready = reasonsComplete(warnings, reasons)
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4">
-      <div role="dialog" aria-label="Prescription safety warnings" className="w-full max-w-xl rounded-xl bg-white p-6 shadow-xl space-y-4">
+    <Dialog label="Prescription safety warnings" onClose={isSaving ? undefined : onCancel} className="w-full max-w-xl rounded-xl bg-white p-6 shadow-xl space-y-4">
         <h2 className="text-lg font-semibold text-gray-900">
           {blocking ? 'Check before prescribing' : 'Prescription warnings'}
         </h2>
@@ -84,7 +84,6 @@ export default function SafetyWarningsDialog({
             {isSaving ? 'Saving…' : blocking ? 'Prescribe anyway' : 'Save prescription'}
           </button>
         </div>
-      </div>
-    </div>
+    </Dialog>
   )
 }

@@ -7,6 +7,8 @@ import { useWorklist } from '@/hooks/useWorklist'
 import LoadMore from '@/components/shared/LoadMore'
 import { ViewOnlyBanner } from '@/components/shared/ViewOnlyBanner'
 import ListState from '@/components/shared/ListState'
+import StatusBadge from '@/components/shared/StatusBadge'
+import PageHeader from '@/components/shared/PageHeader'
 
 const TABS: { id: RouteTab; label: string; empty: string }[] = [
   { id: 'waiting', label: 'Waiting', empty: 'No patient is on the way.' },
@@ -15,19 +17,6 @@ const TABS: { id: RouteTab; label: string; empty: string }[] = [
 ]
 
 const DESTINATIONS: Record<string, string> = { PHARMACY: 'Pharmacy', LAB: 'Laboratory', BILLING: 'Billing', EXIT: 'Exit' }
-
-const STATUS: Record<string, { label: string; className: string }> = {
-  AWAITING_PATIENT: { label: 'On the way', className: 'bg-amber-50 text-amber-800' },
-  PRESENTED: { label: 'Arrived', className: 'bg-blue-50 text-blue-800' },
-  PRESENTED_LATE: { label: 'Arrived late', className: 'bg-blue-50 text-blue-800' },
-  IN_SERVICE: { label: 'Being served', className: 'bg-indigo-50 text-indigo-800' },
-  COMPLETED: { label: 'Done', className: 'bg-green-50 text-green-800' },
-  NOT_PRESENTED: { label: 'Not arrived', className: 'bg-red-50 text-red-800' },
-  DECLINED: { label: 'Declined', className: 'bg-gray-100 text-gray-700' },
-  EXTERNAL_PURCHASE_CONFIRMED: { label: 'Bought outside', className: 'bg-gray-100 text-gray-700' },
-  EXTERNAL_LAB_CONFIRMED: { label: 'Outside lab', className: 'bg-gray-100 text-gray-700' },
-  CANCELLED: { label: 'Cancelled', className: 'bg-gray-100 text-gray-700' },
-}
 
 // These steps finish with the department's own work; the server refuses to complete them by hand.
 const COMPLETES_WHEN: Record<string, string> = {
@@ -87,10 +76,7 @@ export default function PatientRoutingPage() {
 
   return (
     <div className="mx-auto max-w-6xl space-y-5 p-6">
-      <header>
-        <h1 className="text-2xl font-semibold text-gray-900">Patient Routing</h1>
-        <p className="mt-1 text-sm text-gray-600">Where patients go after the consultation, and who has not come yet.</p>
-      </header>
+      <PageHeader title="Patient Routing" note="Where patients go after the consultation, and who has not come yet." />
       <ViewOnlyBanner />
 
       <div>
@@ -125,7 +111,7 @@ export default function PatientRoutingPage() {
               <div className="min-w-0 flex-1">
                 <p className="flex flex-wrap items-center gap-2">
                   <span className="font-medium text-gray-900">{step.patient_name}</span>
-                  <span className={`rounded-full px-2 py-0.5 text-xs ${STATUS[step.status]?.className ?? 'bg-gray-100 text-gray-700'}`}>{STATUS[step.status]?.label ?? step.status}</span>
+                  <StatusBadge kind="route" status={step.status} />
                 </p>
                 <p className="mt-1 text-xs text-gray-600">
                   {[step.uhid, step.token_no != null && `Token ${step.token_no}`, step.doctor_name && `Dr. ${step.doctor_name.replace(/^dr\.?\s+/i, '')}`].filter(Boolean).join(' · ')}

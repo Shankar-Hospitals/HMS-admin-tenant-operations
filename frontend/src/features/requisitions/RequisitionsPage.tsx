@@ -7,6 +7,10 @@ import { useWebSocket } from '@/hooks/useWebSocket'
 import ListState from '@/components/shared/ListState'
 import { localDay } from '@/lib/localDay'
 import ListTable from '@/components/shared/ListTable'
+import StatusBadge from '@/components/shared/StatusBadge'
+import { statusText, statusTone, TONE_CLASS } from '@/lib/statuses'
+import Dialog from '@/components/shared/Dialog'
+import PageHeader from '@/components/shared/PageHeader'
 
 // ── Types ──────────────────────────────────────────────────────────────────
 
@@ -118,22 +122,6 @@ function serializeItemRows(rows: { item: string; qty: string }[]): string {
     .join(', ')
 }
 
-// ── Status badge ───────────────────────────────────────────────────────────
-
-const STATUS_BADGE: Record<string, string> = {
-  pending:   'bg-yellow-100 text-yellow-700',
-  approved:  'bg-blue-100 text-blue-700',
-  rejected:  'bg-red-100 text-red-600',
-  fulfilled: 'bg-green-100 text-green-700',
-}
-
-const STATUS_LABEL: Record<string, string> = {
-  pending:   'Pending',
-  approved:  'Approved',
-  rejected:  'Rejected',
-  fulfilled:  'Fulfilled',
-}
-
 const TO_LOCATIONS = ['Pharmacy', 'General Store']
 
 // ── Add Indent Modal ──────────────────────────────────────────────────
@@ -181,8 +169,7 @@ function AddRequisitionModal({
   const isValid = !!fromLocation && !!needByDate && itemRows.some(r => r.item.trim())
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 backdrop-blur-sm">
-      <div className="bg-white rounded-2xl shadow-xl w-full max-w-md mx-4 overflow-hidden">
+    <Dialog label="New indent" onClose={onClose} className="bg-white rounded-2xl shadow-xl w-full max-w-md overflow-hidden">
         {/* Header */}
         <div className="flex items-center justify-between px-6 py-4 border-b border-gray-100">
           <h2 className="text-base font-semibold text-gray-900">New Indent</h2>
@@ -348,8 +335,7 @@ function AddRequisitionModal({
             {submitting ? 'Submitting…' : 'Submit Indent'}
           </button>
         </div>
-      </div>
-    </div>
+    </Dialog>
   )
 }
 
@@ -362,9 +348,9 @@ function StatusDropdown({ requisition, onUpdate }: { requisition: Requisition; o
       <select aria-label={`Status of ${requisition.indent_number}`}
         value={requisition.status}
         onChange={e => onUpdate(requisition.id, e.target.value)}
-        className={`appearance-none text-xs font-medium px-2.5 py-1 rounded-full border-0 cursor-pointer focus:outline-none focus:ring-2 focus:ring-blue-500 ${STATUS_BADGE[requisition.status] ?? 'bg-gray-100 text-gray-600'}`}
+        className={`appearance-none text-xs font-medium px-2.5 py-1 rounded-full border-0 cursor-pointer focus:outline-none focus:ring-2 focus:ring-blue-500 ${TONE_CLASS[statusTone('indent', requisition.status)]}`}
       >
-        {statuses.map(s => <option key={s} value={s}>{STATUS_LABEL[s]}</option>)}
+        {statuses.map(s => <option key={s} value={s}>{statusText('indent', s)}</option>)}
       </select>
     </div>
   )
@@ -421,8 +407,7 @@ function IndentDetailModal({
   )
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 backdrop-blur-sm" onClick={onClose}>
-      <div className="bg-white rounded-2xl shadow-xl w-full max-w-lg mx-4 overflow-hidden max-h-[90vh] flex flex-col" onClick={e => e.stopPropagation()}>
+    <Dialog label={`Indent ${indent.indent_number}`} onClose={onClose} closeOnBackdrop className="bg-white rounded-2xl shadow-xl w-full max-w-lg overflow-hidden max-h-[90vh] flex flex-col">
         {/* Header */}
         <div className="flex items-center justify-between px-6 py-4 border-b border-gray-100 shrink-0">
           <div>
@@ -505,9 +490,9 @@ function IndentDetailModal({
             <select aria-label={`Status of ${indent.indent_number}`}
               value={indent.status}
               onChange={e => onStatusUpdate(indent.id, e.target.value)}
-              className={`appearance-none text-xs font-medium px-2.5 py-1 rounded-full border-0 cursor-pointer focus:outline-none focus:ring-2 focus:ring-blue-500 ${STATUS_BADGE[indent.status] ?? 'bg-gray-100 text-gray-600'}`}
+              className={`appearance-none text-xs font-medium px-2.5 py-1 rounded-full border-0 cursor-pointer focus:outline-none focus:ring-2 focus:ring-blue-500 ${TONE_CLASS[statusTone('indent', indent.status)]}`}
             >
-              {statuses.map(s => <option key={s} value={s}>{STATUS_LABEL[s]}</option>)}
+              {statuses.map(s => <option key={s} value={s}>{statusText('indent', s)}</option>)}
             </select>
           </div>
 
@@ -539,8 +524,7 @@ function IndentDetailModal({
             Close
           </button>
         </div>
-      </div>
-    </div>
+    </Dialog>
   )
 }
 
@@ -620,10 +604,7 @@ export default function RequisitionsPage() {
     <div className="p-6 flex flex-col gap-6">
       {/* Page header */}
       <div className="flex items-center justify-between">
-        <div>
-          <h1 className="text-xl font-semibold text-gray-900">Indent</h1>
-          <p className="text-sm text-gray-500 mt-0.5">Raise and track internal supply requests across departments.</p>
-        </div>
+        <PageHeader title="Indent" note="Raise and track internal supply requests across departments." />
         {!isAdmin && (
           <button
             onClick={() => setShowAdd(true)}
@@ -716,9 +697,7 @@ export default function RequisitionsPage() {
                       {isAdmin ? (
                         <StatusDropdown requisition={req} onUpdate={handleStatusUpdate} />
                       ) : (
-                        <span className={`inline-block text-xs font-medium px-2.5 py-1 rounded-full ${STATUS_BADGE[req.status] ?? 'bg-gray-100 text-gray-600'}`}>
-                          {STATUS_LABEL[req.status] ?? req.status}
-                        </span>
+                        <StatusBadge kind="indent" status={req.status} />
                       )}
                     </td>
                   </tr>

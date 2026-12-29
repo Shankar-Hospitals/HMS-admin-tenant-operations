@@ -15,7 +15,9 @@ import apiClient from '@/services/apiClient'
 import { tenantService } from '@/services/tenantService'
 import { CopyButton } from '@/components/shared/CopyButton'
 import { useViewOnly } from '@/hooks/useViewOnly'
+import ConfirmDialog from '@/components/shared/ConfirmDialog'
 import ListTable from '@/components/shared/ListTable'
+import PageHeader from '@/components/shared/PageHeader'
 
 interface StaffRole { role: string; count: number }
 interface DeptStat { name: string; total: number; completed: number; in_progress: number }
@@ -115,9 +117,11 @@ function DisplayBoardCard() {
     queryFn: () => tenantService.getDisplayToken(),
   })
 
+  const [asking, setAsking] = useState(false)
   const { mutate: rotate, isPending: rotating } = useMutation({
     meta: { failed: 'The display link was not changed.' },
     mutationFn: () => tenantService.rotateDisplayToken(),
+    onSettled: () => setAsking(false),
     onSuccess: () => qc.invalidateQueries({ queryKey: ['display-token'] }),
   })
 
@@ -145,9 +149,7 @@ function DisplayBoardCard() {
               className="px-3 py-2 rounded-lg border border-gray-300 text-xs font-medium text-gray-700 hover:bg-gray-50"
             />
             <button
-              onClick={() => {
-                if (confirm('Rotating will immediately disconnect any TV boards using the current URL. Continue?')) rotate()
-              }}
+              onClick={() => setAsking(true)}
               disabled={rotating}
               className="px-3 py-2 rounded-lg border border-red-200 text-xs font-medium text-red-700 hover:bg-red-50 disabled:opacity-60"
             >
@@ -159,6 +161,11 @@ function DisplayBoardCard() {
       <p className="text-xs text-gray-400 mt-2">
         Open this URL on the waiting-area TV/display board. Rotating immediately revokes the old link.
       </p>
+      {asking && (
+        <ConfirmDialog title="Change the display link?" confirmLabel="Change the link" danger pending={rotating} onConfirm={() => rotate()} onClose={() => setAsking(false)}>
+          Every TV board that uses the current address stops at once and needs the new one.
+        </ConfirmDialog>
+      )}
     </div>
   )
 }
@@ -216,10 +223,7 @@ export default function AdminDashboard() {
     <div className="p-6 space-y-6">
       {/* Header */}
       <div className="flex items-start justify-between">
-        <div>
-          <h1 className="text-2xl font-bold text-gray-900">Command Center</h1>
-          <p className="text-sm text-gray-500 mt-0.5">{todayLabel}</p>
-        </div>
+        <PageHeader title="Command Center" note={<>{todayLabel}</>} />
         {lastRefresh && (
           <span className="text-xs text-gray-400 mt-1">Last updated {lastRefresh} · auto-refreshes every 60s</span>
         )}

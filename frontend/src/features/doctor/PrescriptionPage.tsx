@@ -27,6 +27,7 @@ import PatientScreenControl from '@/features/patient-screen/PatientScreenControl
 import { clearPrescription, clearScreen, usePatientScreen } from '@/features/patient-screen/patientScreenStore'
 import { usePatientScreenSetting } from '@/features/patient-screen/usePatientScreenSetting'
 import PatientHeader from '@/components/shared/PatientHeader'
+import PageHeader from '@/components/shared/PageHeader'
 
 type AfterSave = 'leave' | 'display' | 'complete' | 'test' | 'amend'
 
@@ -632,7 +633,7 @@ export default function PrescriptionPage() {
       <div key="work" className={`space-y-6 ${notesFirst ? 'flex-1 min-w-0' : ''}`}>
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
-          <h1 className="text-2xl font-semibold text-gray-900">Prescription Builder</h1>
+          <PageHeader title="Prescription Builder" />
           {visit && (
             <p className="text-sm text-gray-500 mt-0.5">{visit.doctor_name && `Dr. ${visit.doctor_name.replace(/^dr\.?\s+/i, '')}`}</p>
           )}

@@ -24,12 +24,9 @@ import ListState, { StaleNote } from '@/components/shared/ListState'
 import ListTable from '@/components/shared/ListTable'
 import { PatientIdentityLine } from '@/components/shared/PatientHeader'
 import { fullName, identityText, prefillFrom } from '@/lib/patientLabel'
-
-const STATUS_BADGE: Record<string, string> = {
-  checked_in: 'bg-blue-50 text-blue-700',
-  completed: 'bg-green-50 text-green-700',
-  cancelled: 'bg-red-50 text-red-600',
-}
+import StatusBadge from '@/components/shared/StatusBadge'
+import Dialog from '@/components/shared/Dialog'
+import PageHeader from '@/components/shared/PageHeader'
 
 export default function QueuePage() {
   const viewOnly = useViewOnly()
@@ -320,10 +317,7 @@ export default function QueuePage() {
   return (
     <div className="p-4 sm:p-6 space-y-6">
       <div className="flex flex-wrap items-center justify-between gap-3">
-        <div>
-          <h1 className="text-2xl font-semibold text-gray-900">OPD Queue Dashboard</h1>
-          <p className="text-sm text-gray-500 mt-0.5">Real-time patient queue management</p>
-        </div>
+        <PageHeader title="OPD Queue Dashboard" note="Real-time patient queue management" />
         {!viewOnly && <button
           onClick={() => setIssueForm(true)}
           className="flex items-center gap-2 bg-primary text-white px-4 py-2 rounded-lg text-sm font-medium hover:bg-primary/90"
@@ -363,7 +357,7 @@ export default function QueuePage() {
 
       {/* Stats */}
       <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
-        <StatCard label="Checked In" value={checkedIn} color="blue" />
+        <StatCard label="In queue" value={checkedIn} color="blue" />
         <StatCard label="Completed" value={completed} color="green" />
         <StatCard label="Cancelled" value={cancelled} color="red" />
       </div>
@@ -408,14 +402,9 @@ export default function QueuePage() {
                 <td className="px-4 py-3 text-gray-500 text-xs">{token.department_name || '—'}</td>
                 <td className="px-4 py-3 text-gray-500 text-xs">{token.doctor_name || '—'}</td>
                 <td className="px-4 py-3">
-                  <span
-                    title={token.status === 'cancelled' && token.notes ? `Reason: ${token.notes}` : undefined}
-                    className={`px-2 py-0.5 rounded-full text-xs font-medium cursor-default ${STATUS_BADGE[token.status] || 'bg-gray-100 text-gray-600'}`}
-                  >
-                    {token.status.replace('_', ' ')}
-                    {token.status === 'cancelled' && token.notes && (
-                      <span className="ml-1 text-red-400">ⓘ</span>
-                    )}
+                  <span title={token.status === 'cancelled' && token.notes ? `Reason: ${token.notes}` : undefined}>
+                    <StatusBadge kind="token" status={token.status} />
+                    {token.status === 'cancelled' && token.notes && <span className="ml-1 text-red-700">ⓘ</span>}
                   </span>
                 </td>
                 <td className="px-4 py-3">
@@ -580,8 +569,7 @@ export default function QueuePage() {
 
       {/* Issue Token Modal */}
       {issueForm && issueStep === 'form' && (
-        <div className="fixed inset-0 bg-black/40 z-40 flex items-center justify-center p-4" onClick={closeIssue}>
-          <div className="bg-white rounded-2xl shadow-xl w-full max-w-md" onClick={e => e.stopPropagation()}>
+        <Dialog label="Issue queue token" onClose={closeIssue} closeOnBackdrop overlayClass="z-40 bg-black/40" className="bg-white rounded-2xl shadow-xl w-full max-w-md">
             <div className="p-5 border-b border-gray-100 flex items-center justify-between">
               <h2 className="font-semibold text-gray-900">Issue Queue Token</h2>
               <button aria-label="Close" onClick={closeIssue} className="text-gray-400 hover:text-gray-700">
@@ -701,8 +689,7 @@ export default function QueuePage() {
                 </button>
               </div>
             </div>
-          </div>
-        </div>
+        </Dialog>
       )}
 
       {/* Issue Token — Confirm Step */}
@@ -724,8 +711,7 @@ export default function QueuePage() {
           : null
 
         return (
-          <div className="fixed inset-0 bg-black/40 z-40 flex items-center justify-center p-4">
-            <div className="bg-white rounded-2xl shadow-xl w-full max-w-md">
+          <Dialog label="Confirm token issuance" onClose={closeIssue} overlayClass="z-40 bg-black/40" className="bg-white rounded-2xl shadow-xl w-full max-w-md">
               <div className="p-5 border-b border-gray-100 flex items-center justify-between">
                 <h2 className="font-semibold text-gray-900">Confirm Token Issuance</h2>
                 <button aria-label="Close" onClick={closeIssue} className="text-gray-400 hover:text-gray-700">
@@ -874,15 +860,13 @@ export default function QueuePage() {
                   </button>
                 </div>
               </div>
-            </div>
-          </div>
+          </Dialog>
         )
       })()}
 
       {/* Edit Token Modal */}
       {editToken && (
-        <div className="fixed inset-0 bg-black/40 z-40 flex items-center justify-center p-4" onClick={() => setEditToken(null)}>
-          <div className="bg-white rounded-2xl shadow-xl w-full max-w-md" onClick={e => e.stopPropagation()}>
+        <Dialog label={`Edit token ${editToken.token_no}`} onClose={() => setEditToken(null)} closeOnBackdrop overlayClass="z-40 bg-black/40" className="bg-white rounded-2xl shadow-xl w-full max-w-md">
             <div className="p-5 border-b border-gray-100 flex items-center justify-between">
               <h2 className="font-semibold text-gray-900">Edit Token #{editToken.token_no}</h2>
               <button aria-label="Close" onClick={() => setEditToken(null)} className="text-gray-400 hover:text-gray-700">
@@ -962,14 +946,12 @@ export default function QueuePage() {
                 </button>
               </div>
             </div>
-          </div>
-        </div>
+        </Dialog>
       )}
 
       {/* Cancel Confirmation Modal */}
       {cancelToken && (
-        <div className="fixed inset-0 bg-black/40 z-40 flex items-center justify-center p-4" onClick={() => { setCancelToken(null); setCancelStep('confirm'); setCancelNotes('') }}>
-          <div className="bg-white rounded-2xl shadow-xl w-full max-w-sm" onClick={e => e.stopPropagation()}>
+        <Dialog label="Cancel visit" onClose={() => { setCancelToken(null); setCancelStep('confirm'); setCancelNotes('') }} closeOnBackdrop overlayClass="z-40 bg-black/40" className="bg-white rounded-2xl shadow-xl w-full max-w-sm">
             {cancelStep === 'confirm' ? (
               <>
                 <div className="p-5 space-y-3">
@@ -1041,8 +1023,7 @@ export default function QueuePage() {
                 </div>
               </>
             )}
-          </div>
-        </div>
+        </Dialog>
       )}
 
       {showRegisterModal && (

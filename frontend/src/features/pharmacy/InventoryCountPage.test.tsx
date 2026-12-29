@@ -81,7 +81,7 @@ describe('P33 inventory count workflow', () => {
     service.counts.mockResolvedValue({ items: [{ ...base, status: 'SUBMITTED' }], total: 1, page: 1, page_size: 25 })
     service.count.mockResolvedValue({ ...base, status: 'SUBMITTED' })
     renderPage(); await userEvent.setup().click(await screen.findByText('SC-001'))
-    expect(await screen.findByText('SUBMITTED', { selector: 'span' })).toBeInTheDocument()
+    await waitFor(() => expect(screen.getAllByText('Waiting for review', { selector: 'span' })).toHaveLength(2))   // register and details
     expect(screen.queryByRole('button', { name: 'Cancel count' })).toBeNull()
   })
 

@@ -1,4 +1,4 @@
-import { useEffect, useRef } from 'react'
+import Dialog from './Dialog'
 
 export interface CompleteConsultationDialogProps {
   open: boolean
@@ -20,36 +20,14 @@ export default function CompleteConsultationDialog({
   onCancel,
   onConfirm,
 }: CompleteConsultationDialogProps) {
-  const cancelRef = useRef<HTMLButtonElement>(null)
-
-  useEffect(() => {
-    if (open) cancelRef.current?.focus()
-  }, [open])
-
-  useEffect(() => {
-    if (!open) return
-    const handleKeyDown = (event: KeyboardEvent) => {
-      if (event.key === 'Escape' && !isSubmitting) onCancel()
-    }
-    window.addEventListener('keydown', handleKeyDown)
-    return () => window.removeEventListener('keydown', handleKeyDown)
-  }, [open, isSubmitting, onCancel])
-
   if (!open) return null
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4">
-      <div
-        role="dialog"
-        aria-modal="true"
-        aria-labelledby="complete-consultation-title"
-        aria-describedby="complete-consultation-description"
-        className="bg-white rounded-2xl shadow-2xl max-w-md w-full p-6 space-y-4"
-      >
-        <h2 id="complete-consultation-title" className="text-lg font-semibold text-gray-900">
+    <Dialog label="Complete consultation" onClose={isSubmitting ? undefined : onCancel} className="bg-white rounded-2xl shadow-2xl max-w-md w-full p-6 space-y-4">
+        <h2 className="text-lg font-semibold text-gray-900">
           Complete Consultation?
         </h2>
-        <ul id="complete-consultation-description" className="text-sm text-gray-600 space-y-2 list-disc pl-5">
+        <ul className="text-sm text-gray-600 space-y-2 list-disc pl-5">
           <li>The OPD consultation will be closed.</li>
           <li>The patient will be routed independently to applicable departments.</li>
           <li>Further clinical changes require the controlled amendment workflow.</li>
@@ -61,7 +39,7 @@ export default function CompleteConsultationDialog({
         )}
         <div className="flex gap-3 justify-end pt-2">
           <button
-            ref={cancelRef}
+            data-autofocus
             type="button"
             onClick={onCancel}
             disabled={isSubmitting}
@@ -79,7 +57,6 @@ export default function CompleteConsultationDialog({
             {isSubmitting ? 'Completing…' : 'Yes, Complete Consultation'}
           </button>
         </div>
-      </div>
-    </div>
+    </Dialog>
   )
 }

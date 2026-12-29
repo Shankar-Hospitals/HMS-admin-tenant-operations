@@ -19,6 +19,8 @@ import BillingHome from './BillingHome'
 import { ProceduresToBill } from '@/features/procedures/ProcedurePanels'
 import OpinionDesk from '@/features/opinions/OpinionDesk'
 import PatientHeader from '@/components/shared/PatientHeader'
+import StatusBadge from '@/components/shared/StatusBadge'
+import PageHeader from '@/components/shared/PageHeader'
 
 const PAYMENT_METHODS = [
   { value: 'cash', label: 'Cash', icon: '💵' },
@@ -165,7 +167,7 @@ function VisitBilling({ visitId }: { visitId: string }) {
     <div className="p-6 max-w-3xl space-y-6">
       <div className="flex items-center justify-between">
         <div className="min-w-0 space-y-2">
-          <h1 className="text-2xl font-semibold text-gray-900">Billing</h1>
+          <PageHeader title="Billing" />
           {visit && <PatientHeader patient={visit} as="h2" />}
         </div>
         {step === 'paid' && (
@@ -215,7 +217,7 @@ function VisitBilling({ visitId }: { visitId: string }) {
             <div className="bg-white rounded-xl border border-gray-200 p-5 space-y-2">
               <div className="flex items-center justify-between">
                 <h2 className="text-sm font-semibold text-gray-700">Already on this visit&apos;s bill</h2>
-                <span className="text-xs text-gray-500 capitalize">{openBill.status.replace('_', ' ')}</span>
+                <StatusBadge kind="bill" status={openBill.status} />
               </div>
               {openBill.line_items?.map((li, i) => (
                 <SumRow key={i} label={li.description} value={`₹${Number(li.amount).toFixed(2)}`} />

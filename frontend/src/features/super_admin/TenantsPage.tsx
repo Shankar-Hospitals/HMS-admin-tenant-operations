@@ -6,7 +6,9 @@ import { useState } from 'react'
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
 import apiClient from '@/services/apiClient'
 import { CopyButton } from '@/components/shared/CopyButton'
+import Dialog from '@/components/shared/Dialog'
 import ListTable from '@/components/shared/ListTable'
+import PageHeader from '@/components/shared/PageHeader'
 
 // ── Types ─────────────────────────────────────────────────────────────────────
 
@@ -239,10 +241,7 @@ function EditTenantModal({
   }
 
   return (
-    <>
-      <div className="fixed inset-0 z-40 bg-black/40" onClick={onClose} />
-      <div className="fixed inset-0 z-50 flex items-center justify-center p-4">
-        <div className="bg-white rounded-2xl shadow-2xl w-full max-w-sm">
+    <Dialog label="Edit hospital" onClose={onClose} closeOnBackdrop className="bg-white rounded-2xl shadow-2xl w-full max-w-sm">
           <div className="flex items-center justify-between px-6 py-4 border-b border-gray-200">
             <h2 className="text-lg font-semibold text-gray-900">Edit Hospital</h2>
             <button aria-label="Close" onClick={onClose} className="p-1.5 rounded-lg hover:bg-gray-100">
@@ -353,9 +352,7 @@ function EditTenantModal({
               </button>
             </div>
           </div>
-        </div>
-      </div>
-    </>
+    </Dialog>
   )
 }
 
@@ -401,10 +398,7 @@ function CreateTenantModal({
   const canSubmit = hospitalName.trim() && schemaValid && contactEmail.trim() && !create.isPending
 
   return (
-    <>
-      <div className="fixed inset-0 z-40 bg-black/40" onClick={!createdTenant ? onClose : undefined} />
-      <div className="fixed inset-0 z-50 flex items-center justify-center p-4">
-        <div className="bg-white rounded-2xl shadow-2xl w-full max-w-md">
+    <Dialog label={createdTenant ? 'Tenant created' : 'Add new hospital'} onClose={!createdTenant ? onClose : undefined} closeOnBackdrop className="bg-white rounded-2xl shadow-2xl w-full max-w-md">
           {/* Header */}
           <div className="flex items-center justify-between px-6 py-4 border-b border-gray-200">
             <h2 className="text-lg font-semibold text-gray-900">
@@ -545,9 +539,7 @@ function CreateTenantModal({
               )}
             </div>
           )}
-        </div>
-      </div>
-    </>
+    </Dialog>
   )
 }
 
@@ -620,12 +612,7 @@ function TenantDetailPanel({
   })
 
   return (
-    <>
-      {/* Backdrop */}
-      <div className="fixed inset-0 z-40 bg-black/30" onClick={onClose} />
-
-      {/* Slide-in panel */}
-      <div className="fixed right-0 top-0 bottom-0 z-50 w-full max-w-lg bg-white shadow-2xl flex flex-col overflow-hidden">
+    <Dialog label="Hospital details" onClose={onClose} closeOnBackdrop overlayClass="z-50 bg-black/30 !justify-end !p-0" className="flex h-full w-full max-w-lg flex-col overflow-hidden bg-white shadow-2xl">
         {/* Header */}
         <div className="flex items-center justify-between px-6 py-4 border-b border-gray-200">
           <h2 className="text-lg font-semibold text-gray-900">
@@ -814,10 +801,7 @@ function TenantDetailPanel({
             </div>
           </div>
         ) : null}
-      </div>
-
-      {/* Confirm suspend dialog already inside panel — no extra modal needed */}
-    </>
+    </Dialog>
   )
 }
 
@@ -851,10 +835,7 @@ export default function TenantsPage() {
   return (
     <div className="p-6 max-w-5xl mx-auto">
       <div className="mb-6 flex items-center justify-between">
-        <div>
-          <h1 className="text-2xl font-bold text-gray-900">Tenant Hospitals</h1>
-          <p className="text-sm text-gray-500 mt-1">Manage plans, feature entitlements, and hospital accounts.</p>
-        </div>
+        <PageHeader title="Tenant Hospitals" note="Manage plans, feature entitlements, and hospital accounts." />
         <button
           onClick={() => setShowCreate(true)}
           className="flex items-center gap-2 bg-primary text-white px-4 py-2 rounded-lg text-sm font-medium hover:bg-primary/90 transition-colors"
@@ -941,10 +922,7 @@ export default function TenantsPage() {
 
       {/* Delete confirmation modal */}
       {deleteId && tenantToDelete && (
-        <>
-          <div className="fixed inset-0 z-40 bg-black/40" onClick={() => setDeleteId(null)} />
-          <div className="fixed inset-0 z-50 flex items-center justify-center p-4">
-            <div className="bg-white rounded-2xl shadow-2xl w-full max-w-sm p-6 space-y-4">
+        <Dialog label="Delete tenant" onClose={() => setDeleteId(null)} closeOnBackdrop className="bg-white rounded-2xl shadow-2xl w-full max-w-sm p-6 space-y-4">
               <div className="flex items-center gap-3">
                 <div className="w-10 h-10 bg-red-100 rounded-full flex items-center justify-center flex-shrink-0">
                   <svg className="w-5 h-5 text-red-600" fill="none" stroke="currentColor" viewBox="0 0 24 24">
@@ -975,9 +953,7 @@ export default function TenantsPage() {
                   {deleteTenant.isPending ? 'Deleting…' : 'Delete Permanently'}
                 </button>
               </div>
-            </div>
-          </div>
-        </>
+        </Dialog>
       )}
 
       {selectedId && (

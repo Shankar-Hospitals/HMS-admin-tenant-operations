@@ -6,6 +6,7 @@ import {
   type MessagingProvider, type NotificationTemplate, type TemplateChannel,
 } from '@/services/notificationTemplateService'
 import ListTable from '@/components/shared/ListTable'
+import PageHeader from '@/components/shared/PageHeader'
 
 /** A-05b: hospital admins register each message template per vendor (MSG91, Twilio) and channel. */
 
@@ -94,10 +95,7 @@ export default function NotificationTemplatesPage() {
   return (
     <div className="p-6 max-w-6xl mx-auto space-y-6">
       <div className="flex items-start justify-between gap-4">
-        <div>
-          <h1 className="text-xl font-semibold text-gray-900">Message Templates</h1>
-          <p className="text-sm text-gray-500 mt-1">Register the approved template of your messaging vendor for each message HMS sends. The vendor per channel is chosen under Integrations.</p>
-        </div>
+        <PageHeader title="Message Templates" note="Register the approved template of your messaging vendor for each message HMS sends. The vendor per channel is chosen under Integrations." />
         <button type="button" onClick={startNew} className="bg-primary text-white rounded-lg px-3 py-2 text-sm font-medium">Add template</button>
       </div>
       {message && <p role="status" className="text-sm text-green-700 bg-green-50 rounded-lg px-3 py-2">{message}</p>}

@@ -2,6 +2,7 @@ import { useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { doctorService } from '@/services/clinicalService'
 import { referralService, type Referral } from '@/services/referralService'
+import StatusBadge from './StatusBadge'
 
 function detail(err: unknown) {
   const d = (err as { response?: { data?: { detail?: unknown } } })?.response?.data?.detail
@@ -70,7 +71,7 @@ export default function ReferralPanel({ visitId, doctorId }: { visitId: string; 
             <li key={r.id} className="flex flex-wrap items-center gap-2">
               <span className="font-medium">{r.referral_number}</span>
               <span>{target(r)}</span>
-              <span className="text-xs text-gray-500">{r.status.toLowerCase()}</span>
+              <StatusBadge kind="referral" status={r.status} />
               <button type="button" className="text-xs underline" onClick={() => letter.mutate(r)}>Letter</button>
               {(r.status === 'REFERRED' || r.status === 'BOOKED') && (
                 <button type="button" className="text-xs text-red-700 underline" onClick={() => cancel.mutate(r.id)}>Cancel</button>

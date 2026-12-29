@@ -9,6 +9,7 @@
  * WAITING_FOR_NURSE — the receptionist never advances the patient straight to consultation.
  */
 import { useNavigate } from 'react-router-dom'
+import PageHeader from '@/components/shared/PageHeader'
 
 function ChoiceCard({
   title,
@@ -54,7 +55,7 @@ export default function RegisterVisitPage() {
   return (
     <div className="p-6 max-w-4xl mx-auto">
       <div className="mb-6">
-        <h1 className="text-xl font-semibold text-gray-900">Register Visit</h1>
+        <PageHeader title="Register Visit" />
         <p className="text-sm text-gray-500 mt-0.5">How is the patient arriving today?</p>
       </div>
 

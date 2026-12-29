@@ -3,6 +3,7 @@ import ListTable from '@/components/shared/ListTable'
 import LabReportButton from '@/components/shared/LabReportButton'
 import { isOpenVisit, visitStatus } from '@/lib/visitStatus'
 import type { PatientHistoryItem } from '@/types/common'
+import StatusBadge from '@/components/shared/StatusBadge'
 
 /** Earlier visits of the patient, newest first; one opens at a time. */
 export default function PatientHistoryPanel({ history, loading }: { history: PatientHistoryItem[]; loading: boolean }) {
@@ -55,9 +56,7 @@ export default function PatientHistoryPanel({ history, loading }: { history: Pat
                 )}
               </div>
               <div className="flex items-center gap-2 shrink-0">
-                <span className={`text-xs px-2 py-0.5 rounded-full font-medium ${visitStatus(v.status).badge}`}>
-                  {visitStatus(v.status).label}
-                </span>
+                <StatusBadge kind="visit" status={visitStatus(v.status)} />
                 <svg className={`w-4 h-4 text-gray-400 transition-transform ${isOpen ? 'rotate-180' : ''}`}
                   fill="none" stroke="currentColor" viewBox="0 0 24 24">
                   <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M19 9l-7 7-7-7" />

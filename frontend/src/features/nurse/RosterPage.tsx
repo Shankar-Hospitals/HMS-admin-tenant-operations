@@ -2,6 +2,7 @@ import { useState } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import { nurseRosterService } from '@/services/nurseRosterService'
 import { localDay } from '@/lib/localDay'
+import PageHeader from '@/components/shared/PageHeader'
 
 
 const SHIFT_LABELS: Record<string, string> = { morning: 'Morning', afternoon: 'Afternoon', night: 'Night' }
@@ -20,10 +21,7 @@ export default function RosterPage() {
   return (
     <div className="p-6 space-y-6">
       <div className="flex items-end justify-between gap-4">
-        <div>
-          <h1 className="text-2xl font-semibold text-gray-900">My Roster</h1>
-          <p className="text-sm text-gray-500 mt-1">Your assignments and attendance, as recorded by Hospital Admin</p>
-        </div>
+        <PageHeader title="My Roster" note="Your assignments and attendance, as recorded by Hospital Admin" />
         <label className="text-sm text-gray-600">
           Date
           <input

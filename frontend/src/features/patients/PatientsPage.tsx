@@ -11,6 +11,8 @@ import CertificatesPanel from '@/features/certificates/CertificatesPanel'
 import { useAuthStore } from '@/features/auth/authStore'
 import ListState, { StaleNote } from '@/components/shared/ListState'
 import ListTable from '@/components/shared/ListTable'
+import Dialog from '@/components/shared/Dialog'
+import PageHeader from '@/components/shared/PageHeader'
 
 export default function PatientsPage() {
   const viewOnly = useViewOnly()
@@ -42,10 +44,7 @@ export default function PatientsPage() {
   return (
     <div className="p-6 space-y-6">
       <div className="flex items-center justify-between">
-        <div>
-          <h1 className="text-2xl font-semibold text-gray-900">Patient Registration</h1>
-          <p className="text-sm text-gray-500 mt-0.5">Register new patients or search by UHID, name, or phone</p>
-        </div>
+        <PageHeader title="Patient Registration" note="Register new patients or search by UHID, name, or phone" />
         {!viewOnly && <button
           onClick={() => { setShowForm(true); setSelected(null) }}
           className="flex items-center gap-2 bg-primary text-white px-4 py-2 rounded-lg text-sm font-medium hover:bg-primary/90 transition-colors"
@@ -126,8 +125,7 @@ export default function PatientsPage() {
 
       {/* Patient detail panel */}
       {selected && (
-        <div className="fixed inset-0 bg-black/40 z-40 flex items-center justify-end" onClick={() => setSelected(null)}>
-          <div className="bg-white w-full max-w-md h-full shadow-xl overflow-y-auto" onClick={e => e.stopPropagation()}>
+        <Dialog label="Patient details" onClose={() => setSelected(null)} closeOnBackdrop overlayClass="z-40 bg-black/40 !justify-end !p-0" className="bg-white w-full max-w-md h-full shadow-xl overflow-y-auto">
             <div className="p-6 border-b border-gray-100 flex items-center justify-between">
               <div>
                 <h2 className="font-semibold text-gray-900">{fullName(selected)}</h2>
@@ -184,8 +182,7 @@ export default function PatientsPage() {
                 canSign={!viewOnly && ['doctor', 'nurse', 'receptionist'].includes(role ?? '')}
                 canCancel={!viewOnly && ['doctor', 'hospital_admin'].includes(role ?? '')} />
             </div>
-          </div>
-        </div>
+        </Dialog>
       )}
 
       {/* Registration form modal */}

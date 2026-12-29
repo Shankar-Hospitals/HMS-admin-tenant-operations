@@ -13,6 +13,7 @@ import { localDay } from '@/lib/localDay'
 import FormField from '@/components/shared/FormField'
 import { PatientIdentityLine } from '@/components/shared/PatientHeader'
 import { fullName } from '@/lib/patientLabel'
+import Dialog from './Dialog'
 
 const LABEL = 'block text-xs font-medium text-gray-700 mb-1'
 
@@ -183,17 +184,9 @@ export function RegisterPatientModal({
   }
 
   return (
-    <div
-      className="fixed inset-0 !m-0 bg-black/40 z-50 flex items-center justify-center p-4"
-      onClick={close}
-    >
-      <div
-        role="dialog" aria-modal="true" aria-labelledby="register-patient-title"
-        className="bg-white rounded-2xl shadow-xl w-full max-w-2xl overflow-y-auto max-h-[90vh]"
-        onClick={e => e.stopPropagation()}
-      >
+    <Dialog label="Register New Patient" onClose={close} closeOnBackdrop guardTyping={false} className="bg-white rounded-2xl shadow-xl w-full max-w-2xl overflow-y-auto max-h-[90vh]">
         <div className="p-6 border-b border-gray-100 flex items-center justify-between">
-          <h2 id="register-patient-title" className="font-semibold text-gray-900">Register New Patient</h2>
+          <h2 className="font-semibold text-gray-900">Register New Patient</h2>
           <button aria-label="Close" onClick={close} className="text-gray-400 hover:text-gray-700">
             <svg className="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
               <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M6 18L18 6M6 6l12 12" />
@@ -403,7 +396,6 @@ export function RegisterPatientModal({
             </button>
           </div>
         </form>
-      </div>
-    </div>
+    </Dialog>
   )
 }

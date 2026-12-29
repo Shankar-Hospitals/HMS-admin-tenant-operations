@@ -4,6 +4,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { format } from 'date-fns'
 import { doctorService } from '@/services/clinicalService'
 import { doctorScheduleService, type DoctorSchedule } from '@/services/doctorScheduleService'
+import PageHeader from '@/components/shared/PageHeader'
 
 const DAYS = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday']
 const EMPTY = { start_time: '09:00', end_time: '13:00', slot_duration_minutes: 15, capacity: 1, overflow_capacity: 0, room: '', appointment_type: 'consultation', notes: '' }
@@ -69,7 +70,7 @@ export default function DoctorSchedulesPage() {
   return (
     <div className="p-6 max-w-7xl mx-auto space-y-6">
       <div className="flex items-start justify-between gap-4">
-        <div><h1 className="text-xl font-semibold text-gray-900">Doctor Schedules</h1><p className="text-sm text-gray-500 mt-1">Configure recurring consultation sessions and preview valid availability.</p></div>
+        <PageHeader title="Doctor Schedules" note="Configure recurring consultation sessions and preview valid availability." />
         <select aria-label="Doctor" value={doctorId} onChange={e => setDoctorId(e.target.value)} className="border border-gray-300 rounded-lg px-3 py-2 text-sm w-full sm:w-auto sm:min-w-64">
           <option value="">Select doctor</option>{doctors.map(d => <option key={d.id} value={d.id}>{d.full_name} · {d.specialization}</option>)}
         </select>

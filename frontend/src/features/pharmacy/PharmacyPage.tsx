@@ -18,6 +18,7 @@ import type { PharmacyQueueItem } from '@/types/common'
 import ClinicalAlertBanner from '@/components/shared/ClinicalAlertBanner'
 import ListState from '@/components/shared/ListState'
 import { PatientIdentityLine } from '@/components/shared/PatientHeader'
+import PageHeader from '@/components/shared/PageHeader'
 
 function isToday(timestamp: string): boolean {
   const d = new Date(timestamp)
@@ -64,12 +65,7 @@ export default function PharmacyPage() {
 
   return (
     <div className="p-6 space-y-6">
-      <div>
-        <h1 className="text-2xl font-semibold text-gray-900">Pharmacy Queue</h1>
-        <p className="text-sm text-gray-500 mt-0.5">
-          {active.length} active · {dispensed.length} dispensed today
-        </p>
-      </div>
+      <PageHeader title="Pharmacy Queue" note={<>{active.length} active · {dispensed.length} dispensed today</>} />
 
       {/* Active orders */}
       <ListState list={worklist} isEmpty={active.length === 0} empty={

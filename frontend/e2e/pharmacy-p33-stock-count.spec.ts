@@ -61,7 +61,7 @@ async function createAndSubmitCount(page: Page) {
   const submitted = page.waitForResponse(response => response.url().endsWith('/submit') && response.request().method() === 'POST')
   await page.getByRole('button', { name: 'Submit count' }).click()
   expect((await submitted).ok()).toBeTruthy()
-  await expect(page.getByText('SUBMITTED', { exact: true }).last()).toBeVisible()
+  await expect(page.getByText('Waiting for review', { exact: true }).last()).toBeVisible()
 }
 
 test.describe.serial('P33 stock count and variance adjustment', () => {
@@ -85,7 +85,7 @@ test.describe.serial('P33 stock count and variance adjustment', () => {
     const applied = page.waitForResponse(response => response.url().endsWith('/apply') && response.request().method() === 'POST')
     await page.getByRole('button', { name: 'Apply adjustments' }).click()
     expect((await applied).ok()).toBeTruthy()
-    await expect(page.getByText('APPLIED', { exact: true }).last()).toBeVisible()
+    await expect(page.getByText('Applied to stock', { exact: true }).last()).toBeVisible()
 
     const snapshot = snapshotP33()
     expect(snapshot.counts).toHaveLength(1)

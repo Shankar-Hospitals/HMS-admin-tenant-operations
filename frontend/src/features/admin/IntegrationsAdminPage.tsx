@@ -4,6 +4,8 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import type { ReactNode } from 'react'
 import { integrationService, type CommunicationRoutes, type IntegrationConnection, type SupportedProvider } from '@/services/integrationService'
 import { routeOptions, routeValue } from './integrationRouting'
+import StatusBadge from '@/components/shared/StatusBadge'
+import PageHeader from '@/components/shared/PageHeader'
 
 const CAPABILITIES = [['communication', 'Communication'], ['payment', 'Payments'], ['document_storage', 'Document Storage']] as const
 const COMMUNICATION_CHANNELS: { key: keyof CommunicationRoutes; label: string }[] = [
@@ -104,7 +106,7 @@ export default function IntegrationsAdminPage() {
   const providerName = (code: string) => providers.data?.find(provider => provider.provider_code === code)?.display_name ?? code
 
   return <div className="mx-auto max-w-6xl space-y-5 p-6">
-    <div><h1 className="text-2xl font-bold text-gray-900">Integrations</h1><p className="mt-1 text-sm text-gray-500">Add and configure supported provider connections for this hospital.</p></div>
+    <PageHeader title="Integrations" note="Add and configure supported provider connections for this hospital." />
 
     <Card title="Communication channel routing" description="Choose which provider sends this hospital's SMS and WhatsApp messages. Credentials remain write-only.">
       <div className="space-y-4 p-5">
@@ -141,7 +143,7 @@ export default function IntegrationsAdminPage() {
         {connections.isLoading ? <p className="p-5 text-sm text-gray-500">Loading connections...</p> : connections.data?.length ? <div className="divide-y divide-gray-100">{connections.data.map(connection => <div key={connection.id} className="px-5 py-4 text-sm">
           <div className="flex items-start justify-between gap-3">
             <div><p className="font-medium text-gray-900">{connection.connection_name || providerName(connection.provider)}</p><p className="text-gray-500">{providerName(connection.provider)} · {connection.capability} · {connection.environment}</p></div>
-            <span className={`rounded-full px-2 py-0.5 text-xs font-medium ${connection.status === 'DISABLED' ? 'bg-gray-100 text-gray-600' : 'bg-green-50 text-green-700'}`}>{connection.status === 'DISABLED' ? 'Disabled' : `Enabled · ${connection.status}`}</span>
+            <StatusBadge kind="integration" status={connection.status} />
           </div>
           {detailsId === connection.id && <div className="mt-3 rounded-md bg-gray-50 p-3 text-xs text-gray-600"><p className="font-medium text-gray-700">Public configuration</p>{Object.entries(connection.public_configuration).map(([key, value]) => <p key={key} className="mt-1"><span className="font-medium">{key}:</span> {value}</p>)}<p className="mt-2"><span className="font-medium">Secrets:</span> configured and write-only</p><p className="mt-1"><span className="font-medium">Credential version:</span> {connection.credential_version ?? 1}</p></div>}
           <div className="mt-3 flex flex-wrap gap-2">

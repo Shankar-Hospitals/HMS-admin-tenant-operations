@@ -205,7 +205,7 @@ test.describe.serial('Release A deterministic OPD chain', () => {
 
     await page.locator('main input[type="date"]').fill(fixture.slot_date)
     const patientCard = page.getByText('RA5 Chain Patient', { exact: true }).locator('..').locator('..')
-    await expect(patientCard).toContainText('scheduled')
+    await expect(patientCard).toContainText('Booked')
     await patientCard.getByRole('button', { name: 'Check In' }).click()
     await expect(page.getByRole('heading', { name: 'Confirm Check-In' })).toBeVisible()
     const checkInResponse = page.waitForResponse(response =>
@@ -219,7 +219,7 @@ test.describe.serial('Release A deterministic OPD chain', () => {
     expect(visitId).toMatch(/^[0-9a-f-]{36}$/)
     await expect(page).toHaveURL(/queue/)
     const queueRow = page.getByRole('row').filter({ hasText: 'RA5 Chain Patient' })
-    await expect(queueRow).toContainText('checked in')
+    await expect(queueRow).toContainText('In queue')
   })
 
   test('Nurse records complete pre-vitals and hands the same visit to Doctor', async ({ page, request }) => {
@@ -425,7 +425,7 @@ test.describe.serial('Release A deterministic OPD chain', () => {
     await page.getByRole('button', { name: 'Verify Results' }).click()
     const verified = await verifyResponse
     expect(verified.ok(), await verified.text()).toBeTruthy()
-    await expect(page.getByText('verified', { exact: true })).toBeVisible()
+    await expect(page.getByText('Verified', { exact: true }).first()).toBeVisible()
 
     const labHeaders = await authHeaders(request, labTechnician)
     const ordersResponse = await request.get('/api/v1/lab', { headers: labHeaders, params: { visit_id: visitId } })
@@ -440,7 +440,7 @@ test.describe.serial('Release A deterministic OPD chain', () => {
     const resultRow = page.getByRole('row').filter({ hasText: 'RA5-CBC' })
     await expect(resultRow).toContainText('RA5 Complete Blood Count')
     await expect(resultRow).toContainText('7.4')
-    await expect(resultRow).toContainText('VERIFIED')
+    await expect(resultRow).toContainText('Verified')
   })
 
   test('Billing receives the exact Lab charge and records payment', async ({ page, request }) => {

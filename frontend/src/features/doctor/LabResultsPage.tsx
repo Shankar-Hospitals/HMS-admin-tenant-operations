@@ -19,6 +19,8 @@ import { flagLabel } from '@/features/lab/criticalText'
 import ListState from '@/components/shared/ListState'
 import { localDay } from '@/lib/localDay'
 import ListTable from '@/components/shared/ListTable'
+import StatusBadge from '@/components/shared/StatusBadge'
+import PageHeader from '@/components/shared/PageHeader'
 
 interface ResultEncounter {
   visit: Visit
@@ -63,19 +65,6 @@ function CriticalBadge({ isCritical, flag }: { isCritical?: boolean; flag?: LabR
       : <span className="text-gray-400">—</span>
   }
   return <span className="inline-block px-2 py-1 text-xs font-semibold text-red-700 bg-red-100 rounded">CRITICAL</span>
-}
-
-function StatusBadge({ status }: { status: string }) {
-  const styles: Record<string, string> = {
-    verified: 'bg-green-100 text-green-700',
-    result_ready: 'bg-yellow-100 text-yellow-700',
-    processing: 'bg-purple-100 text-purple-700',
-  }
-  return (
-    <span className={`inline-block px-2 py-1 text-xs font-semibold rounded ${styles[status] || 'bg-gray-100 text-gray-600'}`}>
-      {status?.toUpperCase() || 'UNKNOWN'}
-    </span>
-  )
 }
 
 export default function DoctorLabResultsPage() {
@@ -165,7 +154,7 @@ export default function DoctorLabResultsPage() {
       <div className="max-w-7xl mx-auto">
         {/* Header */}
         <div className="mb-6">
-          <h1 className="text-3xl font-bold text-gray-900">Lab Results</h1>
+          <PageHeader title="Lab Results" />
           <p className="mt-2 text-sm text-gray-600">View verified lab test results for your patients</p>
         </div>
 
@@ -267,7 +256,7 @@ export default function DoctorLabResultsPage() {
                         <CriticalBadge isCritical={row.criticalFlag} flag={row.flag} />
                       </td>
                       <td className="px-6 py-4 whitespace-nowrap text-sm">
-                        <StatusBadge status={row.status} />
+                        <StatusBadge kind="lab" status={row.status} />
                       </td>
                       <td className="px-6 py-4 whitespace-nowrap text-sm text-gray-600">{formatDate(row.verifiedAt)}</td>
                     </tr>

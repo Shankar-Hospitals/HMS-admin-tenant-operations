@@ -7,6 +7,7 @@ import { useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { billingService, type BillingApprovalRequest } from '@/services/clinicalService'
 import ListState from '@/components/shared/ListState'
+import PageHeader from '@/components/shared/PageHeader'
 
 function errorText(err: unknown): string {
   const detail = (err as { response?: { data?: { detail?: unknown } } })?.response?.data?.detail
@@ -32,7 +33,7 @@ export default function BillingApprovalsPage() {
 
   return (
     <div className="p-6 max-w-4xl space-y-4">
-      <h1 className="text-2xl font-semibold text-gray-900">Billing approvals</h1>
+      <PageHeader title="Billing approvals" />
       {decision.isError && (
         <div role="alert" className="rounded-lg border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700">
           {errorText(decision.error)}

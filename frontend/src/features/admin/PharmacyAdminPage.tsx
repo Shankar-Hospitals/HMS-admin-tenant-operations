@@ -3,6 +3,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { masterDataService } from '@/services/masterDataService'
 import apiClient from '@/services/apiClient'
 import ListTable from '@/components/shared/ListTable'
+import PageHeader from '@/components/shared/PageHeader'
 
 type Tab = 'locations' | 'suppliers' | 'generic-medicines' | 'dosage-forms' | 'routes' | 'manufacturers' | 'medicine-products' | 'formulary'
 type FormValue = string | boolean
@@ -119,10 +120,7 @@ export default function PharmacyAdminPage() {
     <div className="p-6 space-y-5">
       <div>
         <div className="flex items-center justify-between gap-4">
-          <div>
-            <h1 className="text-2xl font-bold text-gray-900">Pharmacy Master Data</h1>
-            <p className="text-sm text-gray-500 mt-1">Set up pharmacy locations, medicines, products, and formulary records.</p>
-          </div>
+          <PageHeader title="Pharmacy Master Data" note="Set up pharmacy locations, medicines, products, and formulary records." />
           <a href="/admin/pharmacy/purchase-orders" className="px-3 py-2 rounded-lg border border-primary text-primary text-sm font-medium hover:bg-primary/5 whitespace-nowrap">
             Purchase Orders
           </a>

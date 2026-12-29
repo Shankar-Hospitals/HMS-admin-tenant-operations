@@ -1,6 +1,7 @@
 import { Suspense } from 'react'
 import { createBrowserRouter, RouterProvider, Routes, Route, Navigate, useNavigate } from 'react-router-dom'
 import ProtectedRoute from '@/components/shared/ProtectedRoute'
+import Dialog from '@/components/shared/Dialog'
 import NotFoundPage from '@/components/shared/NotFoundPage'
 import RoleGuard from '@/components/shared/RoleGuard'
 import FeatureGuard from '@/components/shared/FeatureGuard'
@@ -88,8 +89,7 @@ function SessionExpiredModal() {
     navigate('/login', { replace: true })
   }
   return (
-    <div className="fixed inset-0 z-[9999] flex items-center justify-center bg-black/50 backdrop-blur-sm">
-      <div className="bg-white rounded-2xl shadow-2xl max-w-sm w-full mx-4 p-8 text-center space-y-5">
+    <Dialog alert label="Session expired" overlayClass="z-[9999] bg-black/50" className="bg-white rounded-2xl shadow-2xl max-w-sm w-full p-8 text-center space-y-5">
         <div className="flex justify-center">
           <div className="w-16 h-16 bg-amber-100 rounded-full flex items-center justify-center">
             <svg className="w-8 h-8 text-amber-500" fill="none" stroke="currentColor" viewBox="0 0 24 24">
@@ -109,8 +109,7 @@ function SessionExpiredModal() {
         >
           Log In Again
         </button>
-      </div>
-    </div>
+    </Dialog>
   )
 }
 

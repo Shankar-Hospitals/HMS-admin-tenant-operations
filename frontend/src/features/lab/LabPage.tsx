@@ -19,6 +19,9 @@ import ListState from '@/components/shared/ListState'
 import LabReportButton from '@/components/shared/LabReportButton'
 import RejectSampleDialog from './RejectSampleDialog'
 import PatientHeader, { PatientIdentityLine } from '@/components/shared/PatientHeader'
+import StatusBadge from '@/components/shared/StatusBadge'
+import Dialog from '@/components/shared/Dialog'
+import PageHeader from '@/components/shared/PageHeader'
 
 const STATUS_FLOW: Record<string, { next: string; label: string; color: string } | null> = {
   ordered:          { next: 'sample_pending',   label: 'Await Sample',     color: 'blue' },
@@ -29,17 +32,6 @@ const STATUS_FLOW: Record<string, { next: string; label: string; color: string }
   verified:         { next: 'completed',         label: 'Complete Order',   color: 'green' },
   completed:        null,
   rejected:         { next: 'sample_pending',    label: 'Take new sample',  color: 'blue' },
-}
-
-const STATUS_BADGE: Record<string, string> = {
-  ordered:          'bg-gray-100 text-gray-600',
-  sample_pending:   'bg-gray-100 text-gray-600',
-  sample_collected: 'bg-blue-100 text-blue-700',
-  processing:       'bg-purple-100 text-purple-700',
-  result_ready:     'bg-green-100 text-green-700',
-  verified:         'bg-green-100 text-green-700',
-  completed:        'bg-green-100 text-green-700',
-  rejected:         'bg-red-100 text-red-600',
 }
 
 export default function LabPage() {
@@ -140,12 +132,7 @@ export default function LabPage() {
 
   return (
     <div className="p-6 space-y-6">
-      <div>
-        <h1 className="text-2xl font-semibold text-gray-900">Laboratory Orders</h1>
-        <p className="text-sm text-gray-500 mt-0.5">
-          {active.length - rejected.length} active · {resulted.length} resulted · {rejected.length} to take again
-        </p>
-      </div>
+      <PageHeader title="Laboratory Orders" note={<>{active.length - rejected.length} active · {resulted.length} resulted · {rejected.length} to take again</>} />
 
       {verifyError && !toConfirm && (
         <p role="alert" className="text-sm text-red-700">{errorMessage(verifyError, 'The results could not be verified. Try again.')}</p>
@@ -186,9 +173,8 @@ export default function LabPage() {
       {rejecting && <RejectSampleDialog order={rejecting} onClose={() => setRejecting(null)} />}
 
       {toConfirm && (
-        <div className="fixed inset-0 !mt-0 bg-black/40 z-50 flex items-center justify-center p-4">
-          <div role="alertdialog" aria-modal="true" aria-labelledby="confirm-critical" className="bg-white rounded-2xl shadow-xl w-full max-w-lg p-5 space-y-4">
-            <h2 id="confirm-critical" className="font-semibold text-red-800">Critical result for {toConfirm.order.patient_name || 'this patient'}</h2>
+        <Dialog alert label="Confirm critical values" onClose={() => setToConfirm(null)} className="bg-white rounded-2xl shadow-xl w-full max-w-lg p-5 space-y-4">
+            <h2 className="font-semibold text-red-800">Critical result for {toConfirm.order.patient_name || 'this patient'}</h2>
             <PatientIdentityLine patient={toConfirm.order} />
             <ul className="space-y-1 text-sm font-medium text-gray-900">
               {toConfirm.critical.map(value => <li key={value.key}>{criticalText(value)}</li>)}
@@ -204,14 +190,12 @@ export default function LabPage() {
                 {verifying ? 'Saving…' : 'Values are correct, verify'}
               </button>
             </div>
-          </div>
-        </div>
+        </Dialog>
       )}
 
       {/* Enter Results Modal */}
       {enterResultsFor && (
-        <div className="fixed inset-0 bg-black/40 z-50 flex items-center justify-center p-4" onClick={() => setEnterResultsFor(null)}>
-          <div className="bg-white rounded-2xl shadow-xl w-full max-w-2xl max-h-[90vh] flex flex-col" onClick={e => e.stopPropagation()}>
+        <Dialog label="Enter lab results" onClose={() => setEnterResultsFor(null)} closeOnBackdrop className="bg-white rounded-2xl shadow-xl w-full max-w-2xl max-h-[90vh] flex flex-col">
             {/* Header */}
             <div className="p-5 border-b border-gray-100 flex items-center justify-between shrink-0">
               <div>
@@ -308,8 +292,7 @@ export default function LabPage() {
                 {submitting ? 'Saving…' : 'Save Results'}
               </button>
             </div>
-          </div>
-        </div>
+        </Dialog>
       )}
     </div>
   )
@@ -419,9 +402,7 @@ function LabOrderCard({
         <div className="flex-1">
           <div className="flex items-center gap-2 mb-1">
             <p className="font-semibold text-gray-900">{order.patient_name || 'Patient'}</p>
-            <span className={`px-2 py-0.5 rounded-full text-xs font-medium ${STATUS_BADGE[order.status] || ''}`}>
-              {order.status.replace(/_/g, ' ')}
-            </span>
+            <StatusBadge kind="lab" status={order.status} />
           </div>
           <PatientIdentityLine patient={order} />
           <p className="text-xs text-gray-400">

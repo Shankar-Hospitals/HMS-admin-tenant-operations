@@ -8,6 +8,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { cashShiftService } from '@/services/cashShiftService'
 import { useAuthStore } from '@/features/auth/authStore'
 import ListTable from '@/components/shared/ListTable'
+import PageHeader from '@/components/shared/PageHeader'
 
 const MODES = ['cash', 'upi', 'card', 'insurance']
 const REPORT_ROLES = ['billing_officer', 'hospital_admin']
@@ -38,7 +39,7 @@ export default function CashShiftPage() {
 
   return (
     <div className="p-6 max-w-3xl space-y-6">
-      <h1 className="text-2xl font-semibold text-gray-900">Cash shift</h1>
+      <PageHeader title="Cash shift" />
       {error && <div role="alert" className="rounded-lg border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700">{detail(error)}</div>}
       {isLoading ? <p className="text-sm text-gray-500">Loading…</p> : !shift ? (
         <div className="rounded-xl border border-gray-200 bg-white p-5 space-y-3">

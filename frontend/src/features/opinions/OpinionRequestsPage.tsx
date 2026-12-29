@@ -7,6 +7,7 @@ import { opinionService, type OpinionCase, type OpinionText } from '@/services/o
 import { errorText, useRefreshOpinions } from './opinionHelpers'
 import { ReasonAction, UrgentBadge } from './shared'
 import ListState from '@/components/shared/ListState'
+import PageHeader from '@/components/shared/PageHeader'
 
 const VITALS: [string, string, string][] = [
   ['pulse', 'Pulse', '/min'], ['spo2', 'SpO₂', '%'], ['temperature', 'Temp', '°C'], ['respiratory_rate', 'Resp. rate', '/min'],
@@ -184,7 +185,7 @@ export default function OpinionRequestsPage() {
   return (
     <div className="flex flex-col gap-6 p-6 lg:flex-row">
       <div className="w-full shrink-0 space-y-4 lg:w-80">
-        <h1 className="text-xl font-semibold text-gray-900">Opinion requests</h1>
+        <PageHeader title="Opinion requests" />
         {isError && <ListState list={list} isEmpty={items.length === 0} empty={null} />}
         {groups.map(({ title, rows }, i) => (i === 0 || rows.length > 0) && (
           <section key={title} aria-label={title} className="overflow-hidden rounded-xl border border-gray-200 bg-white">

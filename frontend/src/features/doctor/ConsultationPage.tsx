@@ -43,6 +43,8 @@ import PriorityBadge from '@/components/shared/PriorityBadge'
 import ListState from '@/components/shared/ListState'
 import FormField from '@/components/shared/FormField'
 import PatientHeader, { PatientIdentityLine } from '@/components/shared/PatientHeader'
+import StatusBadge from '@/components/shared/StatusBadge'
+import PageHeader from '@/components/shared/PageHeader'
 
 const NO_VISITS: Visit[] = []
 const COMPLETED_STATUSES = 'CONSULTATION_COMPLETED,CLOSED'
@@ -698,9 +700,7 @@ export default function ConsultationPage() {
                 <PatientIdentityLine patient={v} />
                 <div className="flex items-center justify-between mt-0.5">
                   <p className="text-xs text-gray-400">{new Date(v.created_at).toLocaleTimeString()}</p>
-                  <span className={`text-xs px-2 py-0.5 rounded-full font-medium ${visitStatus(v.status).badge}`}>
-                    {visitStatus(v.status).label}
-                  </span>
+                  <StatusBadge kind="visit" status={visitStatus(v.status)} />
                 </div>
               </button>
             ))}
@@ -738,7 +738,7 @@ export default function ConsultationPage() {
         <div className="flex flex-wrap items-center justify-between gap-3">
           {selectedVisit
             ? <PatientHeader patient={selectedVisit} title="Consultation" editAllergies />
-            : <h1 className="text-2xl font-semibold text-gray-900">Doctor Consultation</h1>}
+            : <PageHeader title="Doctor Consultation" />}
           {!selectedVisit && layout.canChoose && (
             <button type="button" disabled={layout.saving} onClick={layout.toggle}
               className="rounded-lg border border-gray-300 bg-white px-3 py-1.5 text-sm font-medium text-gray-700 hover:bg-gray-50 disabled:opacity-60">

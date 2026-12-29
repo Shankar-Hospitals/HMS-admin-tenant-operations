@@ -3,6 +3,7 @@ import { useState } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import { clinicalReportService, type TimeStats } from '@/services/clinicalReportService'
 import ListTable from '@/components/shared/ListTable'
+import PageHeader from '@/components/shared/PageHeader'
 
 const inputCls = 'rounded border border-gray-300 px-2 py-1 text-sm'
 const fmt = (v: number | null | undefined, unit = ' min') => (v == null ? '—' : `${v}${unit}`)
@@ -33,10 +34,7 @@ export default function ClinicalReportsPage() {
   const tabs: [Tab, string][] = [['diagnoses', 'Top diagnoses'], ['registers', 'Chronic registers'], ['quality', 'OPD quality (NABH)']]
   return (
     <div className="max-w-5xl space-y-4 p-6">
-      <div>
-        <h1 className="text-2xl font-semibold text-gray-900">Clinical reports</h1>
-        <p className="text-sm text-gray-500">From final ICD-10 diagnoses on completed consultations. Doctors see only their own patients.</p>
-      </div>
+      <PageHeader title="Clinical reports" note="From final ICD-10 diagnoses on completed consultations. Doctors see only their own patients." />
       <div role="tablist" className="flex gap-2">
         {tabs.map(([id, label]) => (
           <button key={id} role="tab" aria-selected={tab === id} type="button" onClick={() => setTab(id)}

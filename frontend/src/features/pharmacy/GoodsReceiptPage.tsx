@@ -6,6 +6,9 @@ import { goodsReceiptService } from "@/services/goodsReceiptService";
 import { purchaseOrderService } from "@/services/purchaseOrderService";
 import { masterDataService } from "@/services/masterDataService";
 import { localDay } from "@/lib/localDay";
+import StatusBadge from '@/components/shared/StatusBadge'
+import { statusText } from '@/lib/statuses'
+import PageHeader from '@/components/shared/PageHeader'
 
 function money(value: string) {
   return Number(value).toLocaleString("en-IN", {
@@ -116,12 +119,7 @@ export default function GoodsReceiptPage() {
 
   return (
     <div className="p-6 space-y-6">
-      <div>
-        <h1 className="text-2xl font-bold text-gray-900">Goods Receipts</h1>
-        <p className="text-sm text-gray-500 mt-1">
-          Receive approved purchase orders with batch and expiry details.
-        </p>
-      </div>
+      <PageHeader title="Goods Receipts" note="Receive approved purchase orders with batch and expiry details." />
       <ViewOnlyBanner />
       <div className={`grid grid-cols-1 gap-5 items-start ${viewOnly ? "" : "xl:grid-cols-[minmax(0,1fr)_420px]"}`}>
         <section className="bg-white border border-gray-200 rounded-xl overflow-hidden">
@@ -141,7 +139,7 @@ export default function GoodsReceiptPage() {
                 >
                   <div className="flex justify-between">
                     <span className="font-semibold">{item.grn_number}</span>
-                    <span className="text-xs font-semibold">{item.status}</span>
+                    <StatusBadge kind="purchase" status={item.status} />
                   </div>
                   <p className="text-xs text-gray-500 mt-1">
                     PO {item.purchase_order_id} · {item.items.length} receipt
@@ -200,7 +198,7 @@ export default function GoodsReceiptPage() {
                 )
                 .map((item) => (
                   <option key={item.id} value={item.id}>
-                    {item.po_number} · {item.status}
+                    {item.po_number} · {statusText("purchase", item.status)}
                   </option>
                 ))}
             </select>

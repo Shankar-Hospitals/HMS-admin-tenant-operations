@@ -5,6 +5,7 @@ import { usePharmacyCapabilities } from '@/hooks/usePharmacyCapabilities'
 import { homePath } from '@/lib/home'
 import { lazyPage } from '@/lib/lazyPage'
 import { P34_PERMISSIONS } from '@/services/pharmacyDashboardService'
+import PageHeader from '@/components/shared/PageHeader'
 
 const AdminDashboard = lazyPage(() => import('@/features/admin/AdminDashboard'))
 
@@ -23,7 +24,7 @@ export default function HomePage() {
   if (to) return <Navigate to={to} replace />
   return (
     <div className="space-y-2 p-6">
-      <h1 className="text-2xl font-semibold text-gray-900">Welcome</h1>
+      <PageHeader title="Welcome" />
       <p className="text-sm text-gray-600">No screens are set up for your role. Ask your hospital admin.</p>
     </div>
   )

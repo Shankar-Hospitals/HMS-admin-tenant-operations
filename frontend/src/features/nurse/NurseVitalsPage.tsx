@@ -16,6 +16,7 @@ import { nurseDeptService } from '@/services/nurseDeptService'
 import { useWebSocket } from '@/hooks/useWebSocket'
 import { useRefreshSoon } from '@/hooks/useRefreshSoon'
 import { formNumber, numberRangeMessage } from '@/lib/formNumber'
+import StatusBadge from '@/components/shared/StatusBadge'
 import { visitStatus } from '@/lib/visitStatus'
 import type { Visit } from '@/types/common'
 import { ProcedureNurseQueue } from '@/features/procedures/ProcedurePanels'
@@ -24,6 +25,7 @@ import ListState from '@/components/shared/ListState'
 import { ALL_REQUIRED, ALL_VITALS, isMeasurement, MEASUREMENTS, NOT_TAKEN_REASONS, VITAL_NAMES, type Measurement, type VitalName } from '@/lib/vitalRequirements'
 import FormField from '@/components/shared/FormField'
 import PatientHeader, { PatientIdentityLine } from '@/components/shared/PatientHeader'
+import PageHeader from '@/components/shared/PageHeader'
 
 const LABEL = 'block text-xs font-medium text-gray-600 mb-1'
 
@@ -325,16 +327,7 @@ export default function NurseVitalsPage() {
     <div className="p-6 space-y-6">
       {/* Header */}
       <div className="flex items-center justify-between">
-        <div>
-          <h1 className="text-2xl font-semibold text-gray-900">Nurse Station</h1>
-          <p className="text-sm text-gray-500 mt-0.5">
-            {myDepts.length === 0
-              ? 'No department assigned'
-              : myDepts.length === 1
-              ? `Department: ${myDepts[0].department_name}`
-              : `${myDepts.length} departments assigned`}
-          </p>
-        </div>
+        <PageHeader title="Nurse Station" note={<>{myDepts.length === 0 ? 'No department assigned' : myDepts.length === 1 ? `Department: ${myDepts[0].department_name}` : `${myDepts.length} departments assigned`}</>} />
         <div className="flex items-center gap-3">
           {myDepts.length > 1 && (
             <select aria-label="Department"
@@ -621,7 +614,6 @@ export default function NurseVitalsPage() {
                 <ListState list={completedList} isEmpty={completedVisits.length === 0}
                   empty={<div className="p-6 text-center text-gray-400 text-sm">No completed visits yet today</div>} />
                 {completedVisits.map(v => {
-                  const { label, badge } = visitStatus(v.status)
                   return (
                     <div key={v.id} className="flex items-center justify-between px-4 py-3">
                       <div>
@@ -631,9 +623,7 @@ export default function NurseVitalsPage() {
                           {v.doctor_name ? `Dr. ${v.doctor_name}` : ''}{v.doctor_name && v.department_name ? ' · ' : ''}{v.department_name || ''} · {new Date(v.created_at).toLocaleTimeString()}
                         </p>
                       </div>
-                      <span className={`text-xs px-2 py-0.5 rounded-full font-medium shrink-0 ml-3 ${badge}`}>
-                        {label}
-                      </span>
+                      <span className="ml-3 shrink-0"><StatusBadge kind="visit" status={visitStatus(v.status)} /></span>
                     </div>
                   )
                 })}

@@ -29,23 +29,13 @@ import type { NewVisit, NewVisitState } from '@/features/queue/newVisit'
 import ListState, { StaleNote } from '@/components/shared/ListState'
 import { PatientIdentityLine } from '@/components/shared/PatientHeader'
 import { fullName, identityText, prefillFrom } from '@/lib/patientLabel'
+import StatusBadge from '@/components/shared/StatusBadge'
+import Dialog from '@/components/shared/Dialog'
+import { serverMessage } from '@/lib/serverMessage'
+import ConfirmDialog from '@/components/shared/ConfirmDialog'
+import PageHeader from '@/components/shared/PageHeader'
 
 // ── Helpers ───────────────────────────────────────────────────────────────────
-
-const STATUS_STYLES: Record<string, string> = {
-  scheduled:  'bg-blue-100 text-blue-700',
-  confirmed:  'bg-indigo-100 text-indigo-700',
-  checked_in: 'bg-yellow-100 text-yellow-700',
-  completed:  'bg-green-100 text-green-700',
-  cancelled:  'bg-red-100 text-red-600',
-  no_show:    'bg-gray-100 text-gray-500',
-}
-
-const StatusBadge = ({ status }: { status: string }) => (
-  <span className={`inline-flex px-2 py-0.5 rounded-full text-xs font-medium capitalize ${STATUS_STYLES[status] ?? 'bg-gray-100 text-gray-500'}`}>
-    {status.replace('_', ' ')}
-  </span>
-)
 
 const inputCls = 'w-full px-3 py-2 border border-gray-300 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-primary/30 focus:border-primary'
 
@@ -153,8 +143,7 @@ function CheckInConfirmModal({
   const isError = checkinMut.isError || admitCash.isError
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40">
-      <div className="bg-white rounded-2xl shadow-xl w-full max-w-md mx-4">
+    <Dialog label="Confirm check-in" onClose={isPending ? undefined : onClose} className="bg-white rounded-2xl shadow-xl w-full max-w-md">
         <div className="p-5 border-b border-gray-100 flex items-center justify-between">
           <h2 className="font-semibold text-gray-900">Confirm Check-In</h2>
           <button aria-label="Close" onClick={onClose} className="text-gray-400 hover:text-gray-700 text-xl leading-none">×</button>
@@ -249,8 +238,7 @@ function CheckInConfirmModal({
             </button>
           </div>
         </div>
-      </div>
-    </div>
+    </Dialog>
   )
 }
 
@@ -273,8 +261,7 @@ function RescheduleModal({ appt, onClose }: { appt: Appointment; onClose: () => 
   })
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40">
-      <div className="bg-white rounded-xl shadow-xl w-full max-w-md mx-4">
+    <Dialog label="Reschedule appointment" onClose={onClose} className="bg-white rounded-xl shadow-xl w-full max-w-md">
         <div className="flex items-center justify-between px-6 py-4 border-b border-gray-200">
           <h2 className="text-base font-semibold text-gray-900">Reschedule Appointment</h2>
           <button aria-label="Close" onClick={onClose} className="text-gray-400 hover:text-gray-600 text-lg leading-none">×</button>
@@ -355,8 +342,7 @@ function RescheduleModal({ appt, onClose }: { appt: Appointment; onClose: () => 
             </button>
           </div>
         </div>
-      </div>
-    </div>
+    </Dialog>
   )
 }
 
@@ -517,8 +503,8 @@ function BookModal({
   }, [prefillDoctorId, setValue])
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40">
-      <div className="bg-white rounded-xl shadow-xl w-full max-w-lg mx-4 max-h-[90vh] overflow-y-auto">
+    <>
+      <Dialog label="Book appointment" onClose={onClose} className="bg-white rounded-xl shadow-xl w-full max-w-lg max-h-[90vh] overflow-y-auto">
         <div className="flex items-center justify-between px-6 py-4 border-b border-gray-200">
           <h2 className="text-base font-semibold text-gray-900">Book Appointment</h2>
           <button aria-label="Close" onClick={onClose} className="text-gray-400 hover:text-gray-600 text-lg leading-none">×</button>
@@ -787,7 +773,7 @@ function BookModal({
             </button>
           </div>
         </form>
-      </div>
+      </Dialog>
       {showRegisterModal && (
         <RegisterPatientModal
           onClose={() => setShowRegisterModal(false)}
@@ -798,7 +784,7 @@ function BookModal({
           }}
         />
       )}
-    </div>
+    </>
   )
 }
 
@@ -907,13 +893,9 @@ export default function AppointmentsPage() {
   })
   const undoNoShowMut = useMutation({
     mutationFn: ({ id, reason }: { id: string; reason: string }) => appointmentService.revertNoShow(id, reason),
-    onSuccess: () => { setActionError(''); qc.invalidateQueries({ queryKey: ['appointments'] }) },
-    onError: (e: any) => setActionError(typeof e?.response?.data?.detail === 'string' ? e.response.data.detail : 'Could not undo the no-show'),
+    onSuccess: () => { setUndoing(null); setActionError(''); qc.invalidateQueries({ queryKey: ['appointments'] }) },
   })
-  const undoNoShow = (id: string) => {
-    const reason = window.prompt('Reason for undoing the no-show (required):')?.trim()
-    if (reason) undoNoShowMut.mutate({ id, reason })
-  }
+  const [undoing, setUndoing] = useState<Appointment | null>(null)
 
   const prevDay = () => setSelectedDate(format(subDays(new Date(selectedDate), 1), 'yyyy-MM-dd'))
   const nextDay = () => setSelectedDate(format(addDays(new Date(selectedDate), 1), 'yyyy-MM-dd'))
@@ -929,10 +911,7 @@ export default function AppointmentsPage() {
     <div className="p-4 sm:p-6 max-w-7xl mx-auto">
       {/* Header */}
       <div className="flex flex-wrap items-start justify-between gap-3 mb-6">
-        <div>
-          <h1 className="text-xl font-semibold text-gray-900">Appointments</h1>
-          <p className="text-sm text-gray-500 mt-0.5">Schedule, manage and check-in patients</p>
-        </div>
+        <PageHeader title="Appointments" note="Schedule, manage and check-in patients" />
         {!viewOnly && <button
           onClick={() => setShowBook(true)}
           className="px-4 py-2 bg-primary text-white rounded-lg text-sm font-medium hover:bg-primary/90"
@@ -1051,7 +1030,7 @@ export default function AppointmentsPage() {
                   </div>
 
                   {/* Status */}
-                  <StatusBadge status={appt.status} />
+                  <StatusBadge kind="appointment" status={appt.status} />
 
                   {/* Actions */}
                   <div className="flex flex-wrap items-center gap-2 w-full xl:w-auto xl:flex-shrink-0">
@@ -1089,7 +1068,7 @@ export default function AppointmentsPage() {
                     )}
                     {canUndoNoShow(appt, role) && (
                       <button
-                        onClick={() => undoNoShow(appt.id)}
+                        onClick={() => { undoNoShowMut.reset(); setUndoing(appt) }}
                         disabled={undoNoShowMut.isPending}
                         className="px-3 py-1.5 bg-amber-50 text-amber-700 rounded-lg text-xs font-medium hover:bg-amber-100 disabled:opacity-50"
                       >
@@ -1140,6 +1119,12 @@ export default function AppointmentsPage() {
           doctor={doctors.find(d => d.id === checkInAppt.doctor_id)}
           onClose={() => setCheckInAppt(null)}
         />
+      )}
+
+      {undoing && (
+        <ConfirmDialog title={`Undo the no-show of ${undoing.patient_name || 'this patient'}?`} askReason="Reason (required)" confirmLabel="Undo no-show"
+          pending={undoNoShowMut.isPending} error={undoNoShowMut.isError ? serverMessage(undoNoShowMut.error, 'Could not undo the no-show.') : undefined}
+          onConfirm={reason => undoNoShowMut.mutate({ id: undoing.id, reason })} onClose={() => setUndoing(null)} />
       )}
     </div>
   )

@@ -15,6 +15,8 @@ import { SEND_VIA, type SendVia } from '@/lib/signInMessage'
 import { nurseDeptService } from '@/services/nurseDeptService'
 import ListTable from '@/components/shared/ListTable'
 import FormField from '@/components/shared/FormField'
+import Dialog from '@/components/shared/Dialog'
+import PageHeader from '@/components/shared/PageHeader'
 
 // ── Zod schemas ───────────────────────────────────────────────────────────────
 
@@ -86,8 +88,7 @@ const Modal = ({
   onClose: () => void
   children: React.ReactNode
 }) => (
-  <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40">
-    <div className="bg-white rounded-xl shadow-xl w-full max-w-lg mx-4">
+  <Dialog label={title} onClose={onClose} className="bg-white rounded-xl shadow-xl w-full max-w-lg">
       <div className="flex items-center justify-between px-6 py-4 border-b border-gray-200">
         <h2 className="text-base font-semibold text-gray-900">{title}</h2>
         <button aria-label="Close" onClick={onClose} className="text-gray-400 hover:text-gray-600 text-lg leading-none">
@@ -95,8 +96,7 @@ const Modal = ({
         </button>
       </div>
       <div className="px-6 py-5">{children}</div>
-    </div>
-  </div>
+  </Dialog>
 )
 
 const inputCls =
@@ -227,12 +227,7 @@ export default function UsersAdminPage() {
     <div className="p-6 max-w-5xl mx-auto space-y-6">
       {/* Header */}
       <div className="flex items-center justify-between">
-        <div>
-          <h1 className="text-xl font-bold text-gray-900">Manage Staff</h1>
-          <p className="text-sm text-gray-500 mt-0.5">
-            Create and manage hospital staff accounts
-          </p>
-        </div>
+        <PageHeader title="Manage Staff" note="Create and manage hospital staff accounts" />
         <button
           onClick={() => { setShowCreate(true); createForm.reset() }}
           className="px-4 py-2 bg-primary text-white rounded-lg text-sm font-medium hover:bg-primary/90"

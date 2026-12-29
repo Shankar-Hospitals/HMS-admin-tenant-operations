@@ -13,6 +13,7 @@ import {
   type RevenueGroup,
 } from '@/services/misReportService'
 import ListTable from '@/components/shared/ListTable'
+import PageHeader from '@/components/shared/PageHeader'
 
 type Tab = 'census' | 'revenue' | 'collections' | 'no-shows'
 const FINANCE_ROLES = ['billing_officer', 'hospital_admin']
@@ -82,7 +83,7 @@ export default function MisReportsPage() {
 
   return (
     <div className="max-w-5xl space-y-5 p-6">
-      <h1 className="text-2xl font-semibold text-gray-900">MIS reports</h1>
+      <PageHeader title="MIS reports" />
       <div className="flex flex-wrap items-end gap-3">
         <label className="text-sm text-gray-700">From
           <input aria-label="From date" type="date" value={start} max={end} onChange={e => setStart(e.target.value)} className="mt-1 block rounded-md border px-3 py-2" />

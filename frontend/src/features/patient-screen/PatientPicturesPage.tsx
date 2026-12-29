@@ -3,8 +3,10 @@ import { useState, type FormEvent } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useAuthStore } from '@/features/auth/authStore'
 import { patientPictureService, type PatientPicture, type PictureUpload } from '@/services/patientPictureService'
+import Dialog from '@/components/shared/Dialog'
+import StatusBadge from '@/components/shared/StatusBadge'
+import PageHeader from '@/components/shared/PageHeader'
 
-const STATUS_LABEL = { PENDING: 'Waiting for a doctor', APPROVED: 'Approved', RETIRED: 'Retired' }
 const FIELDS: { name: Exclude<keyof PictureUpload, 'file'>; label: string; hint: string; required: boolean }[] = [
   { name: 'title', label: 'Title', hint: 'Knee arthritis', required: true },
   { name: 'icd10_codes', label: 'ICD-10 codes', hint: 'M17, M25.5 (M17 also covers M17.1)', required: true },
@@ -38,12 +40,7 @@ export default function PatientPicturesPage() {
 
   return (
     <div className="p-6 max-w-5xl space-y-6">
-      <div>
-        <h1 className="text-2xl font-semibold text-gray-900">Patient pictures</h1>
-        <p className="text-sm text-gray-500">
-          Doctors can show a picture to a patient only after a doctor has approved it and its diagnosis codes.
-        </p>
-      </div>
+      <PageHeader title="Patient pictures" note="Doctors can show a picture to a patient only after a doctor has approved it and its diagnosis codes." />
       {error && <p role="alert" className="text-sm text-red-700 bg-red-50 border border-red-200 rounded-lg px-3 py-2">{errorText(error)}</p>}
       <form onSubmit={submit} className="bg-white rounded-xl border border-gray-200 p-5 grid gap-4 sm:grid-cols-2">
         {FIELDS.map(f => (
@@ -70,7 +67,7 @@ export default function PatientPicturesPage() {
             <p className="font-semibold text-gray-900">{p.title}</p>
             <p className="text-gray-600">{p.icd10_codes.join(', ')}</p>
             <p className="text-xs text-gray-500">{p.source}, {p.licence}</p>
-            <p className={p.status === 'APPROVED' ? 'text-emerald-700' : 'text-amber-700'}>{STATUS_LABEL[p.status]}</p>
+            <p><StatusBadge kind="picture" status={p.status} /></p>
             <div className="flex gap-3">
               {isDoctor && p.status === 'PENDING' && (
                 <button type="button" onClick={() => approve.mutate(p.id)} disabled={approve.isPending}
@@ -98,11 +95,10 @@ function Preview({ picture }: { picture: PatientPicture }) {
         <img src={data} alt={picture.title} className="h-40 w-full object-contain" />
       </button>
       {large && (
-        <div role="dialog" aria-label={picture.title} onClick={() => setLarge(false)}
-          className="fixed inset-0 z-50 bg-black/70 flex flex-col items-center justify-center gap-4 p-6">
+        <Dialog label={picture.title} onClose={() => setLarge(false)} closeOnBackdrop overlayClass="z-50 bg-black/70" className="flex flex-col items-center gap-4">
           <img src={data} alt={picture.title} className="max-h-[85vh] max-w-full bg-white" />
-          <button type="button" className="bg-white px-4 py-2 rounded-lg text-sm">Close</button>
-        </div>
+          <button type="button" onClick={() => setLarge(false)} className="bg-white px-4 py-2 rounded-lg text-sm">Close</button>
+        </Dialog>
       )}
     </>
   )

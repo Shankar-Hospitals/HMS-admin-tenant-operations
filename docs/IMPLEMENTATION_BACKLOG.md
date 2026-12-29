@@ -1058,6 +1058,13 @@ Each screen's code is fetched when it is first opened. The scripts needed to sig
 before compression, and the build fails above 400 kB. The sign-in form no longer needs the form libraries. If a screen's
 file is gone because HMS was updated while the tab was open, the page says so and offers a reload.
 
+### [x] HMS-R039 Shared screen parts
+One dictionary (`frontend/src/lib/statuses.ts`) names every status in words, and StatusBadge shows it. Dialog and
+ConfirmDialog are the only pop-up windows: the keyboard moves into them and back, Escape closes them unless something
+was typed, and the browser's own confirm and prompt boxes are gone. PageHeader titles the staff pages. ListTable,
+ListState, FormField and PatientHeader came with R010, R032, R033 and R034. `sharedParts.test.ts` fails when a page goes
+round them.
+
 ### [ ] HMS-R069 One login, several roles
 Approved 29 Dec, after the planned Release 1 tasks. See the review backlog.
 

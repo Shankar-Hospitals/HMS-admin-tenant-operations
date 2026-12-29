@@ -6,8 +6,10 @@ import {
   affectedState, canAct, disruptionService, localIso,
   type AffectedAppointment, type Alternative, type Disruption, type DisruptionType,
 } from '@/services/disruptionService'
+import ConfirmDialog from '@/components/shared/ConfirmDialog'
 import ListState from '@/components/shared/ListState'
 import ListTable from '@/components/shared/ListTable'
+import PageHeader from '@/components/shared/PageHeader'
 
 /** A-12: front desk — doctor delays, blocked periods and leave, and the affected patients. */
 
@@ -56,8 +58,10 @@ export default function DisruptionsPage() {
     onSuccess: d => { setPreview(null); setSelected(d); ok(`Disruption applied — ${d.affected_count} appointment(s) affected`) },
     onError: fail('Could not apply the disruption'),
   })
+  const [undoing, setUndoing] = useState<Disruption | null>(null)
   const undo = useMutation({
     mutationFn: (d: Disruption) => disruptionService.undo(d.id),
+    onSettled: () => setUndoing(null),
     onSuccess: () => { setSelected(null); ok('Disruption undone — waiting patients are told the doctor is available') },
     onError: fail('Could not undo'),
   })
@@ -81,10 +85,7 @@ export default function DisruptionsPage() {
 
   return (
     <div className="p-6 max-w-7xl mx-auto space-y-6">
-      <div>
-        <h1 className="text-xl font-semibold text-gray-900">Doctor Disruptions</h1>
-        <p className="text-sm text-gray-500 mt-1">Tell patients when a doctor is late or unavailable. Checked-in patients are not messaged — tell them at the desk.</p>
-      </div>
+      <PageHeader title="Doctor Disruptions" note="Tell patients when a doctor is late or unavailable. Checked-in patients are not messaged — tell them at the desk." />
       {message && <p role="status" className="text-sm text-green-700 bg-green-50 rounded-lg px-3 py-2">{message}</p>}
       {error && <p role="alert" className="text-sm text-red-700 bg-red-50 rounded-lg px-3 py-2">{error}</p>}
 
@@ -128,7 +129,7 @@ export default function DisruptionsPage() {
               <span>{d.doctor_name} · {TYPES.find(t => t[0] === d.disruption_type)?.[1]}{d.delay_minutes ? ` (+${d.delay_minutes} min)` : ''} · {format(new Date(d.start_at), 'dd MMM')} {time(d.start_at)}–{time(d.end_at)} · {d.affected_count} affected</span>
               <span className="flex gap-3">
                 <button type="button" onClick={() => { setSelected(d); setPicked([]); setMoving(null) }} className="text-primary text-xs">View patients</button>
-                <button type="button" disabled={undo.isPending} onClick={() => { if (window.confirm('Undo this disruption? Patients still waiting will be told the doctor is available.')) undo.mutate(d) }} className="text-red-600 text-xs">Undo</button>
+                <button type="button" disabled={undo.isPending} onClick={() => setUndoing(d)} className="text-red-600 text-xs">Undo</button>
               </span>
             </li>
           ))}</ul>
@@ -179,6 +180,13 @@ export default function DisruptionsPage() {
             </div>
           )}
         </section>
+      )}
+
+      {undoing && (
+        <ConfirmDialog title="Undo this disruption?" confirmLabel="Undo disruption" danger pending={undo.isPending}
+          onConfirm={() => undo.mutate(undoing)} onClose={() => setUndoing(null)}>
+          {undoing.doctor_name}: patients still waiting will be told the doctor is available.
+        </ConfirmDialog>
       )}
     </div>
   )
