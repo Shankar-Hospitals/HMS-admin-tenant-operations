@@ -1,12 +1,11 @@
-# Runs hms-backup.service every night at 01:30 server time.
+# Runs hms-backup.service every 15 minutes: at most about 15 minutes of work can be lost (HMS-R019).
 # Install: sudo cp infra/systemd/hms-backup.{service,timer} /etc/systemd/system/ && sudo systemctl enable --now hms-backup.timer
 [Unit]
-Description=Nightly HMS database backup
+Description=HMS backup every 15 minutes
 
 [Timer]
-OnCalendar=*-*-* 01:30:00
+OnCalendar=*:0/15
 Persistent=true
-RandomizedDelaySec=10m
 
 [Install]
 WantedBy=timers.target

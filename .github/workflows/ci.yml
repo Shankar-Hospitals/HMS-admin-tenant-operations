@@ -209,6 +209,14 @@ jobs:
           test "$restored_head" = "$source_head"
           pg dropdb -U hospital_user release_a_restore
           rm -f release-a.dump
+          # HMS-R019: the real backup and restore scripts, documents included, with the same client tools.
+          mkdir -p "$RUNNER_TEMP/pg"
+          for tool in pg_dump pg_restore psql; do
+            printf '#!/bin/bash\nexec docker exec -i %s %s "${@//:5433/:5432}"\n' "$PG_CONTAINER" "$tool" > "$RUNNER_TEMP/pg/$tool"
+            chmod +x "$RUNNER_TEMP/pg/$tool"
+          done
+          PATH="$RUNNER_TEMP/pg:$PATH" REHEARSAL_URL=postgresql://hospital_user:release_a_ci_only_password@localhost:5433/hospital_test \
+            scripts/ci/backup-rehearsal.sh
       - name: Install Playwright Chromium
         working-directory: frontend
         run: npx playwright install --with-deps chromium

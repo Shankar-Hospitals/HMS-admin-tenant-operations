@@ -13,8 +13,8 @@ Deployment model: standalone (systemd services behind nginx, native PostgreSQL a
 - [ ] **Install, deploy and rollback** follow `docs/STANDALONE_DEPLOYMENT.md` (A-23).
 - [ ] **API service.** Install and enable `infra/systemd/hms-api.service` (uvicorn, 2 workers, `127.0.0.1:8100`)
       and the HMS nginx site `infra/nginx/hms-site.conf.example` with HTTPS for the HMS domain.
-- [ ] **Backups.** `hms-backup.timer` enabled, `/etc/hms/backup.env` names the off-server target, one restore test
-      recorded in `docs/STANDALONE_DEPLOYMENT.md` section 4. The integration master key is backed up separately.
+- [ ] **Backups.** `hms-backup.timer` enabled (every 15 minutes), `/etc/hms/backup.env` names the off-server target and
+      the public key, the private key is kept off the server in two places, one restore test with documents recorded in `docs/STANDALONE_DEPLOYMENT.md` section 4. The integration master key is backed up separately.
 - [ ] **Monitoring.** `hms-healthcheck.timer` enabled with `HMS_ALERT_WEBHOOK`; an external uptime check on
       `https://<HMS domain>/health/ready`.
 - [ ] **Security settings.** `ENVIRONMENT=production`, `ALLOWED_ORIGINS` lists only the HMS domain; open items in
@@ -37,7 +37,7 @@ Deployment model: standalone (systemd services behind nginx, native PostgreSQL a
 
 ## 2. Database and migrations
 
-- [ ] **Backup before every migration run** (`pg_dump` of the HMS database).
+- [ ] **Backup before every migration run** (`sudo systemctl start hms-backup`; stop the timer while migrating).
 - [ ] **Rehearse on a copy of staging data first**: `alembic upgrade head` (public, then every tenant schema).
       Migration **0100** rewrites facility ids into one default facility per tenant; a unique constraint that
       includes `facility_id` with rows under two old ids would fail it — the rehearsal shows this before production.

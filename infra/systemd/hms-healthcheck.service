@@ -5,5 +5,6 @@ Description=HMS health check
 [Service]
 Type=oneshot
 User=devuser
+EnvironmentFile=-/etc/hms/backup.env
 EnvironmentFile=-/etc/hms/monitoring.env
 ExecStart=/app/HMS/infra/monitoring/hms-healthcheck.sh
