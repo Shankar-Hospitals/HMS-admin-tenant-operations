@@ -372,7 +372,7 @@ async def verify_lab_results(
             patient_id=visit.patient_id if visit else None,
             current_user=current_user,
         )
-    except Exception:
+    except Exception as exc:
         import logging
         logging.getLogger(__name__).exception("Failed to create lab invoice for order %s", order_id)
         await session.rollback()

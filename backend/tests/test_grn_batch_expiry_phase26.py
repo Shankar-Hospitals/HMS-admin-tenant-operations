@@ -1,23 +1,17 @@
-from datetime import datetime, timedelta, timezone
+from datetime import datetime, timedelta
 from decimal import Decimal
+from zoneinfo import ZoneInfo
 
 import pytest
-import pytest_asyncio
 
 from app.api.v1.pharmacy import create_goods_receipt, finalize_goods_receipt, receive_goods_receipt_item
 from app.schemas.goods_receipt import GoodsReceiptCreate, GoodsReceiptItemCreate
 
-from test_goods_receipt_workflow_phase26 import grn_context as _grn_context
-from test_goods_receipt_workflow_phase26 import sent_order
+from test_goods_receipt_workflow_phase26 import grn_context, sent_order  # noqa: F401
 
 
 def _business_date():
-    return datetime.now(timezone.utc).date()
-
-@pytest_asyncio.fixture(name="grn_context")
-async def _local_grn_context():
-    async for value in _grn_context.__pytest_wrapped__.obj():
-        yield value
+    return datetime.now(ZoneInfo("Asia/Kolkata")).date()   # the hospital's day (HMS-R028)
 
 
 @pytest.mark.asyncio
