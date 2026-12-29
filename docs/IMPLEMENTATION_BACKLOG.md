@@ -965,6 +965,12 @@ No migration. nginx lets 60 people sign in at once from one address and gives se
 renews its session once, not once for every list, and a busy or unreachable server no longer signs people out. The
 sign-in page says when a password was not checked. The account lock is unchanged.
 
+### [x] HMS-R026 Libraries with known security advisories
+No migration. Pillow 13, python-multipart 0.0.37, FastAPI 0.136.3 with Starlette 1.11.2, axios 1.23 and pytest 9.2;
+PyJWT replaces python-jose, which has advisories without a fix. Open sessions stay valid. reportlab stays at 4.2.5. The
+workflow `library-audit.yml` checks both lists on every pull request and every Monday. One Pillow advisory has no fixed
+version yet and is excepted there: it concerns ImageMath, which HMS does not use.
+
 ### [ ] HMS-R069 One login, several roles
 Approved 29 Dec, after the planned Release 1 tasks. See the review backlog.
 

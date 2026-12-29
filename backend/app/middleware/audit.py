@@ -17,7 +17,7 @@ the local nginx, and ``X-Forwarded-For`` is never trusted.
 import logging
 import threading
 import uuid
-from jose import JWTError
+from jwt import PyJWTError
 
 from starlette.background import BackgroundTask, BackgroundTasks
 from starlette.middleware.base import BaseHTTPMiddleware
@@ -114,7 +114,7 @@ class AuditLogMiddleware(BaseHTTPMiddleware):
                 payload = decode_token(auth_header[7:])
                 user_id = payload.get("sub")
                 role = payload.get("role")
-            except JWTError:
+            except PyJWTError:
                 pass
 
         # Tenant schema is set by TenantMiddleware via ContextVar

@@ -5,6 +5,8 @@ Provides fixtures for database, settings, and async session management.
 """
 
 import os
+import sys
+
 import pytest
 import pytest_asyncio
 from unittest.mock import patch, MagicMock
@@ -33,6 +35,15 @@ if not (os.environ.get("INTEGRATION_MASTER_KEY") or os.environ.get("INTEGRATION_
 
 # Now safe to import app config
 from app.core.config import settings
+
+
+@pytest.fixture(autouse=True)
+def _no_connection_from_another_test():
+    """Every test has its own event loop, and a database connection works only in the loop that opened it."""
+    yield
+    engine_module = sys.modules.get("app.db.engine")
+    if engine_module is not None:
+        engine_module.engine.sync_engine.dispose(close=False)
 
 
 @pytest_asyncio.fixture

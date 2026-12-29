@@ -15,7 +15,8 @@ import uuid
 from datetime import datetime, timedelta, timezone
 from typing import Optional
 
-from jose import JWTError, jwt
+import jwt
+from jwt import PyJWTError
 
 from app.core.config import settings
 
@@ -53,7 +54,7 @@ def verify_document_token(token: str) -> tuple[str, uuid.UUID]:
         return schema, uuid.UUID(str(claims["doc"]))
     except DocumentLinkError:
         raise
-    except (JWTError, KeyError, ValueError, TypeError):
+    except (PyJWTError, KeyError, ValueError, TypeError):
         raise DocumentLinkError("invalid or expired document link") from None
 
 

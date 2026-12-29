@@ -300,7 +300,7 @@ async def test_malformed_token_rejected():
 
 @pytest.mark.asyncio
 async def test_expired_token_rejected():
-    from jose import jwt
+    import jwt
     from app.core.config import settings
     user, tenant = _state()
     now = datetime.now(timezone.utc)

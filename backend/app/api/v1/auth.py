@@ -187,12 +187,12 @@ async def login(payload: LoginRequest, session: AsyncSession = Depends(get_sessi
 
 @router.post("/refresh", response_model=TokenResponse)
 async def refresh(payload: RefreshRequest, session: AsyncSession = Depends(get_session)):
-    from jose import JWTError
+    from jwt import PyJWTError
     try:
         token_data = decode_token(payload.refresh_token)
         if token_data.get("type") != "refresh":
             raise ValueError
-    except (JWTError, ValueError):
+    except (PyJWTError, ValueError):
         raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Invalid refresh token")
 
     # Blocklist check — reject logged-out tokens immediately
@@ -295,10 +295,10 @@ async def logout(payload: LogoutRequest):
     so Redis memory is self-managed.
     """
     from datetime import datetime, timezone
-    from jose import JWTError
+    from jwt import PyJWTError
     try:
         token_data = decode_token(payload.refresh_token)
-    except JWTError:
+    except PyJWTError:
         # Already invalid — treat as successfully logged out
         return
 

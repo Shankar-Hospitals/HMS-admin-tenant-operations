@@ -704,7 +704,7 @@ Priority: P0 must be fixed before the stage it blocks, P1 next, P2 useful, P3 la
 | Risks | Library behaviour changes; reportlab stays at 4.2.5 by decision |
 | Rollback | Pin the old versions |
 | Business approval required | No |
-| Status | Proposed, not started |
+| Status | Done, waiting for review; the server needs `pip install` and `npm ci` on the next update |
 
 ### HMS-R027
 
