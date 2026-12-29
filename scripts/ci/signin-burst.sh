@@ -24,6 +24,7 @@ pid $work/nginx.pid;
 error_log $work/error.log;
 events {}
 http {
+    access_log off;   # nginx opens its own /var/log/nginx otherwise, which needs root
     client_body_temp_path $work/t1; proxy_temp_path $work/t2; fastcgi_temp_path $work/t3;
     uwsgi_temp_path $work/t4; scgi_temp_path $work/t5;
     include $work/site.conf;
@@ -45,7 +46,7 @@ class Server(ThreadingHTTPServer):
 Server(("127.0.0.1", int(sys.argv[1])), Api).serve_forever()
 PY
 python3 "$work/api.py" "$api" & stub=$!
-nginx -p "$work" -c "$work/nginx.conf"
+nginx -e "$work/error.log" -p "$work" -c "$work/nginx.conf"
 sleep 1
 
 # count <path> <requests>: how many were let through
