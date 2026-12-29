@@ -17,7 +17,16 @@ const api = async (page: Page, method: 'post' | 'get', path: string, data?: obje
   return page.request[method](`/api/v1/billing${path}`, { headers: { Authorization: `Bearer ${token}` }, ...(data && { data }) })
 }
 
-/** The visit has one open bill; the tests leave it returned or cancelled, so each starts on a new one. */
+/** Other tests leave a bill on this visit, and new charges would join it. Pay and return it, so that the next one is new. */
+const settleOldBill = async (page: Page) => {
+  const bills = await (await api(page, 'get', `?visit_id=${VISIT}`)).json() as { id: string; source: string; status: string; balance: number }[]
+  const old = bills.find(b => b.source === 'visit' && !['cancelled', 'refunded'].includes(b.status))
+  if (!old) return
+  if (old.balance > 0) expect((await api(page, 'post', `/${old.id}/pay`, { payment_method: 'cash' })).status()).toBe(200)
+  const back = await api(page, 'post', `/${old.id}/credit-notes`, { reason: 'left by another test', refund_method: 'cash' })
+  expect(back.status(), await back.text()).toBe(201)
+}
+
 const makeBill = async (page: Page, lines: { description: string; amount: number }[]) => {
   const response = await api(page, 'post', '', { visit_id: VISIT, line_items: lines })
   expect(response.status(), await response.text()).toBe(201)
@@ -29,6 +38,7 @@ test.describe.configure({ mode: 'serial' })
 test('a split payment is taken in two ways, and part and then all of it is returned', async ({ page }) => {
   await signIn(page, 'e2e_billing_task7', 'E2eBilling@123')
   await ensureCashShift(page)
+  await settleOldBill(page)
   const bill = await makeBill(page, [{ description: 'Dressing', amount: 300 }, { description: 'Injection', amount: 200 }])
   expect(bill).toMatchObject({ total: 500, paid_amount: 0 })
   await page.goto(`/billing?visitId=${VISIT}&invoiceId=${bill.id}`)
@@ -64,6 +74,8 @@ test('a split payment is taken in two ways, and part and then all of it is retur
 
 test('a discount above the limit and a cancellation wait for a hospital admin', async ({ page, browser }) => {
   await signIn(page, 'e2e_billing_task7', 'E2eBilling@123')
+  await ensureCashShift(page)
+  await settleOldBill(page)
   const bill = await makeBill(page, [{ description: 'Dressing', amount: 100 }])
   await page.goto(`/billing?visitId=${VISIT}&invoiceId=${bill.id}`)
   await page.getByRole('button', { name: 'Give a discount' }).click()
