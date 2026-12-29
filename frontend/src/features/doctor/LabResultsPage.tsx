@@ -16,6 +16,7 @@ import { labService } from '@/services/labService'
 import { visitService } from '@/services/visitService'
 import type { LabOrder, LabResultFlag, Visit } from '@/types/common'
 import { flagLabel } from '@/features/lab/criticalText'
+import ListState from '@/components/shared/ListState'
 
 interface ResultEncounter {
   visit: Visit
@@ -220,10 +221,8 @@ export default function DoctorLabResultsPage() {
           <div className="bg-white rounded-lg shadow p-12 text-center" role="status">
             <p className="text-gray-500 text-base">Loading verified Lab results…</p>
           </div>
-        ) : encountersError ? (
-          <div className="bg-white rounded-lg shadow p-12 text-center" role="alert">
-            <p className="text-red-600 text-base">Could not load verified Lab results. Please try again.</p>
-          </div>
+        ) : encountersError && encounters.length === 0 ? (
+          <ListState list={worklist} isEmpty empty={null} />
         ) : encounters.length === 0 ? (
           <div className="bg-white rounded-lg shadow p-12 text-center">
             <p className="text-gray-500 text-base">No verified Lab results available</p>

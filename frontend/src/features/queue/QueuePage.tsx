@@ -17,6 +17,7 @@ import PatientConsentPanel from '@/features/privacy/PatientConsentPanel'
 import { ProceduresToBill } from '@/features/procedures/ProcedurePanels'
 import OpinionDesk from '@/features/opinions/OpinionDesk'
 import { useAuthStore } from '@/features/auth/authStore'
+import ListState, { StaleNote } from '@/components/shared/ListState'
 
 const PRIORITY_BADGE: Record<string, string> = {
   emergency: 'bg-red-100 text-red-700',
@@ -79,11 +80,13 @@ export default function QueuePage() {
     queryFn: () => departmentService.list(),
   })
 
-  const { data: tokens = [], refetch } = useQuery<QueueToken[]>({
+  const tokenList = useQuery<QueueToken[]>({
     queryKey: ['queue', filterDeptId],
     queryFn: () => queueService.list({ department_id: filterDeptId || undefined }),
     refetchInterval: 30_000,
   })
+
+  const { data: tokens = [], refetch } = tokenList
 
   const { data: queueSummary } = useQuery({
     queryKey: ['queue-summary'],
@@ -216,11 +219,13 @@ export default function QueuePage() {
       priority: editPriority || undefined,
       priority_reason: editPriorityReason || undefined,
     }),
+    meta: { failed: 'The token was not changed.' },
     onSuccess: () => { qc.invalidateQueries({ queryKey: ['queue'] }); setEditToken(null) },
   })
 
   const { mutate: cancelMut, isPending: cancelling } = useMutation({
     mutationFn: () => queueService.cancel(cancelToken!.id, cancelNotes),
+    meta: { failed: 'The token was not cancelled.' },
     onSuccess: () => {
       qc.invalidateQueries({ queryKey: ['queue'] })
       setCancelToken(null)
@@ -232,11 +237,13 @@ export default function QueuePage() {
   // ── Payment recovery actions (receptionist) ────────────────────────────────
   const { mutate: resendPos } = useMutation({
     mutationFn: (invoiceId: string) => billingService.resendPos(invoiceId),
+    meta: { failed: 'The payment request was not sent.' },
     onSuccess: () => qc.invalidateQueries({ queryKey: ['queue-bills'] }),
   })
 
   const { mutate: admitPatient } = useMutation({
     mutationFn: (invoiceId: string) => billingService.admitPatient(invoiceId),
+    meta: { failed: 'The patient was not admitted to the queue.' },
     onSuccess: () => {
       qc.invalidateQueries({ queryKey: ['queue'] })
       qc.invalidateQueries({ queryKey: ['queue-bills'] })
@@ -245,6 +252,7 @@ export default function QueuePage() {
 
   const { mutate: syncAndAdmit } = useMutation({
     mutationFn: (invoiceId: string) => billingService.syncPayment(invoiceId),
+    meta: { failed: 'The payment was not confirmed.' },
     onSuccess: () => {
       qc.invalidateQueries({ queryKey: ['queue'] })
       qc.invalidateQueries({ queryKey: ['queue-bills'] })
@@ -325,6 +333,8 @@ export default function QueuePage() {
         </div>
       )}
 
+      {tokens.length > 0 && <StaleNote list={tokenList} />}
+
       {/* Token table — active only */}
       <div className="bg-white rounded-xl border border-gray-200 overflow-hidden">
         <table className="w-full text-sm">
@@ -338,7 +348,7 @@ export default function QueuePage() {
           <tbody className="divide-y divide-gray-100">
             {activeTokens.length === 0 ? (
               <tr>
-                <td colSpan={10} className="px-4 py-10 text-center text-gray-400">No active tokens</td>
+                <td colSpan={10} className="px-4 py-10 text-center text-gray-400"><ListState list={tokenList} isEmpty empty="No active tokens" /></td>
               </tr>
             ) : activeTokens.map((token) => (
               <tr

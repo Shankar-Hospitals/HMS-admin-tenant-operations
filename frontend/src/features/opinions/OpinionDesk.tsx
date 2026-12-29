@@ -8,6 +8,7 @@ import type { NewVisitState } from '@/features/queue/newVisit'
 import { opinionService, type OpinionDeskItem } from '@/services/opinionService'
 import { errorText, useRefreshOpinions } from './opinionHelpers'
 import { ReasonAction, UrgentBadge } from './shared'
+import ListState from '@/components/shared/ListState'
 
 const rupees = (value: string | number) => `₹${Number(value).toFixed(2)}`
 
@@ -56,12 +57,13 @@ function ToSee({ item }: { item: OpinionDeskItem }) {
 
 export default function OpinionDesk({ visitId }: { visitId?: string }) {
   const refresh = useRefreshOpinions()
-  const { data = [] } = useQuery({ queryKey: ['opinions', 'reception'], queryFn: opinionService.reception, refetchInterval: 60_000 })
+  const list = useQuery({ queryKey: ['opinions', 'reception'], queryFn: opinionService.reception, refetchInterval: 60_000 })
   const refreshSoon = useRefreshSoon(refresh)
   useWebSocket('visit:update', refreshSoon)
   useWebSocket('appointment:update', refreshSoon)
+  const { data = [] } = list
   const rows = visitId ? data.filter(i => i.visit_id === visitId) : data
-  if (rows.length === 0) return null
+  if (rows.length === 0) return list.isError ? <ListState list={list} isEmpty empty={null} what="Specialist opinions" /> : null
   return (
     <section aria-label="Specialist opinions" className="rounded-xl border border-gray-200 bg-white">
       <div className="border-b border-gray-100 bg-gray-50 px-4 py-3">

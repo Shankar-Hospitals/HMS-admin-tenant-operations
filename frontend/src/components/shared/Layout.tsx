@@ -5,6 +5,7 @@ import { useAuthStore } from '@/features/auth/authStore'
 import { useTenantBranding } from '@/hooks/useTenantBranding'
 import { mayLeave } from '@/lib/leaveGuard'
 import CriticalLabAlerts from '@/features/lab/CriticalLabAlerts'
+import { ConnectionBanner, WriteErrorNotice } from './FailureNotices'
 import Sidebar from './Sidebar'
 import hospitalLogo from '../../../logo/hospital-logo-design-vector-medical-cross_53876-136743.avif'
 
@@ -133,6 +134,8 @@ export default function AppLayout() {
           </div>
         </header>
 
+        <ConnectionBanner />
+        <WriteErrorNotice />
         <CriticalLabAlerts />
 
         {/* Page content */}

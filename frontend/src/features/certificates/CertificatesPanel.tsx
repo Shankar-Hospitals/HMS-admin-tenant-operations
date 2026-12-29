@@ -189,8 +189,8 @@ export default function CertificatesPanel({ visitId, patientId, canIssue = false
     mutationFn: ({ fetcher, name }: { fetcher: () => Promise<Blob>; name: string }) => fetcher().then(blob => ({ blob, name })),
     onSuccess: ({ blob, name }) => download(blob, name),
   })
-  const cancelCert = useMutation({ mutationFn: ({ id, reason }: { id: string; reason: string }) => certificateService.cancel(id, reason), onSuccess: refresh })
-  const cancelConsent = useMutation({ mutationFn: ({ id, reason }: { id: string; reason: string }) => certificateService.cancelConsent(id, reason), onSuccess: refresh })
+  const cancelCert = useMutation({ meta: { failed: 'The certificate was not cancelled.' }, mutationFn: ({ id, reason }: { id: string; reason: string }) => certificateService.cancel(id, reason), onSuccess: refresh })
+  const cancelConsent = useMutation({ meta: { failed: 'The consent form was not cancelled.' }, mutationFn: ({ id, reason }: { id: string; reason: string }) => certificateService.cancelConsent(id, reason), onSuccess: refresh })
   const certificates = data?.certificates ?? []
   const consents = data?.consent_forms ?? []
 

@@ -78,6 +78,7 @@ function Dashboard() {
   if (role === 'lab_technician') return <Navigate to="/lab" replace />
   if (role === 'receptionist') return <Navigate to="/patients" replace />
   if (role === 'hospital_admin' || role === 'operations_manager') return <AdminDashboard />
+  if (role === 'billing_officer') return <Navigate to="/billing" replace />
   if (role === 'store_manager') return <Navigate to="/indent" replace />
   if (role === 'super_admin') return <Navigate to="/super/hospitals" replace />
   return <div className="p-6"><h1 className="text-2xl font-semibold">Command Center</h1></div>
@@ -104,7 +105,7 @@ function SessionExpiredModal() {
         <div>
           <h2 className="text-lg font-semibold text-gray-900">Session Expired</h2>
           <p className="text-sm text-gray-500 mt-1.5">
-            Your session is no longer valid — the server security key may have been rotated. Please log in again to continue.
+            You have been signed out because your session ended. Please log in again to continue.
           </p>
         </div>
         <button

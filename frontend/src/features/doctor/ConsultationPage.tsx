@@ -36,6 +36,7 @@ import PatientScreenControl from '@/features/patient-screen/PatientScreenControl
 import PicturePanel from '@/features/patient-screen/PicturePanel'
 import { clearPicture, clearScreen, usePatientScreen } from '@/features/patient-screen/patientScreenStore'
 import { usePatientScreenSetting } from '@/features/patient-screen/usePatientScreenSetting'
+import ListState from '@/components/shared/ListState'
 
 function PriorityBadge({ priority }: { priority?: string }) {
   if (!priority || priority === 'normal') return null
@@ -48,6 +49,7 @@ function PriorityBadge({ priority }: { priority?: string }) {
   return null
 }
 
+const NO_VISITS: Visit[] = []
 // The old statuses (prescription_done, dispatched_*, billing_pending) are all CONSULTATION_COMPLETED on the server.
 const COMPLETED_STATUSES = 'CONSULTATION_COMPLETED,closed'
 
@@ -205,11 +207,12 @@ export default function ConsultationPage() {
   const location = useLocation()
 
   // Waiting, and already with the doctor (called in, or saved but not yet completed): one request (HMS-R005)
-  const { data: openVisits = [], refetch } = useQuery({
+  const openList = useQuery({
     queryKey: ['visits', 'doctor-open'],
     queryFn: () => visitService.list({ status: 'vitals_done,in_consultation' }),
     refetchInterval: 30_000,
   })
+  const { data: openVisits = NO_VISITS, refetch } = openList
   const inConsultationVisits = useMemo(() => openVisits.filter(v => v.status === 'IN_CONSULTATION'), [openVisits])
   const visits = openVisits.filter(v => v.status !== 'IN_CONSULTATION')
 
@@ -222,13 +225,13 @@ export default function ConsultationPage() {
 
   // All statuses that come after consultation (completed for the day)
   // Only history: the doctor's own actions and its interval refresh it, live updates do not.
-  const { data: finishedVisits = [] } = useQuery({
+  const finishedList = useQuery({
     queryKey: ['visits', 'doctor-finished'],
     queryFn: () => visitService.list({ status: COMPLETED_STATUSES }),
     refetchInterval: 30_000,
   })
   const todayStr = new Date().toLocaleDateString('en-CA')
-  const completedVisits = finishedVisits
+  const completedVisits = (finishedList.data ?? [])
     .filter(v => new Date(v.created_at).toLocaleDateString('en-CA') === todayStr)
     .sort((a, b) => new Date(b.created_at).getTime() - new Date(a.created_at).getTime())
 
@@ -584,9 +587,9 @@ export default function ConsultationPage() {
         </div>
         <div className="bg-white rounded-xl border border-gray-200 overflow-hidden">
           <div className="divide-y divide-gray-100">
-            {visits.length === 0 ? (
-              <div className="p-6 text-center text-gray-400 text-sm">No patients waiting</div>
-            ) : visits.map(v => (
+            <ListState list={openList} isEmpty={visits.length === 0}
+              empty={<div className="p-6 text-center text-gray-400 text-sm">No patients waiting</div>} />
+            {visits.map(v => (
               <div
                 key={v.id}
                 className={`px-4 py-3 text-sm border-l-2 transition-colors ${
@@ -682,9 +685,9 @@ export default function ConsultationPage() {
           </button>
           {completedOpen && (
             <div className="divide-y divide-gray-100 border-t border-gray-100">
-              {completedVisits.length === 0 ? (
-                <div className="p-4 text-center text-gray-400 text-xs">No completed consultations yet today</div>
-              ) : completedVisits.map(v => (
+              <ListState list={finishedList} isEmpty={completedVisits.length === 0}
+                empty={<div className="p-4 text-center text-gray-400 text-xs">No completed consultations yet today</div>} />
+              {completedVisits.map(v => (
                 <button type="button" key={v.id} onClick={() => keepNotesThen(v, resumeVisit)}
                   className={`block w-full text-left px-4 py-3 hover:bg-gray-50 ${selectedVisit?.id === v.id ? 'bg-blue-50' : ''}`}>
                   <p className="font-medium text-gray-900 text-sm">{v.patient_name}</p>

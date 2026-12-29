@@ -889,6 +889,20 @@ Also closes a second shortcut: `verify-payment` set "dispensed" without taking s
 **Default used (BD-05, not yet confirmed):** if a department starts work on a patient nobody confirmed, the patient is
 recorded as arrived. No migration; steps left open before this change are not corrected.
 
+### [x] HMS-R008 The routing screen finds patients by name, phone, UHID or token
+Tabs for waiting, arrived and not arrived; departments also see patients on their way. No migration.
+**Out of scope:** an EXIT step can be confirmed as arrived, but no role can finish it.
+
+### [x] HMS-R009 Billing home with today's dues and search
+Billing officers land on it. The insurance payment button is hidden until claims exist (R052). No migration.
+Does not depend on BD-06 (pay before the doctor), which stays with R043.
+
+### [x] HMS-R010 Failures are shown instead of empty lists or silence
+Every worklist uses `components/shared/ListState` (loading, error with retry, possibly out of date, empty). A banner says
+when HMS cannot be reached. A save without its own error text on the page sets `meta: { failed: '…' }` on the mutation,
+and the shared notice shows it with the server's reason. Requests no longer wait silently for the network. No migration.
+**Out of scope:** billing officers are offered Indents in the menu, but the API refuses them the list; the screen now says so.
+
 ## Track A — Billing (weeks 3–6)
 
 ### [ ] A-13 Service/tariff master and rate plans — week 3

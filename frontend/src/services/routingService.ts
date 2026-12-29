@@ -19,6 +19,18 @@ export interface PatientRouteStep {
   late_presentation: boolean
 }
 
+export type RouteTab = 'waiting' | 'arrived' | 'not_arrived'
+export type RouteAction = 'present' | 'start' | 'complete'
+
+/** A step on the routing screen (HMS-R008): who it is, and what this user may do with it now. */
+export interface RouteWorkItem extends PatientRouteStep {
+  patient_name: string
+  uhid: string
+  token_no?: number
+  doctor_name?: string
+  actions: RouteAction[]
+}
+
 export interface PatientRoute {
   id: string
   visit_id: string
@@ -40,6 +52,8 @@ export interface PrescriptionDocument {
 export const routingService = {
   getForVisit: (visitId: string) => apiClient.get<PatientRoute>(`/visits/${visitId}/routing`).then(r => r.data),
   listSteps: (params?: { destination?: string; status?: string }) => apiClient.get<PatientRouteStep[]>('/routing/steps', { params }).then(r => r.data),
+  worklist: (params: { tab?: RouteTab; q?: string; page: number; page_size: number }) =>
+    apiClient.get<RouteWorkItem[]>('/routing/steps', { params }).then(r => r.data),
   present: (stepId: string, channel = 'RECEPTION') => apiClient.post<PatientRouteStep>(`/routing/steps/${stepId}/present`, { channel }).then(r => r.data),
   start: (stepId: string) => apiClient.post<PatientRouteStep>(`/routing/steps/${stepId}/start`).then(r => r.data),
   complete: (stepId: string) => apiClient.post<PatientRouteStep>(`/routing/steps/${stepId}/complete`).then(r => r.data),

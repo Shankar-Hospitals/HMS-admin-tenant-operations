@@ -104,7 +104,7 @@ export default function PharmacyAdminPage() {
       if (tab === 'locations') setSetupMessage('Location created. Sign out and sign in again to activate facility context.')
     },
   })
-  const deactivateMutation = useMutation({ mutationFn: async (id: string): Promise<unknown> => api.deactivate(tab, id), onSuccess: () => qc.invalidateQueries({ queryKey: ['pharmacy-admin', tab] }) })
+  const deactivateMutation = useMutation({ meta: { failed: 'The entry was not deactivated.' }, mutationFn: async (id: string): Promise<unknown> => api.deactivate(tab, id), onSuccess: () => qc.invalidateQueries({ queryKey: ['pharmacy-admin', tab] }) })
   const config = fields[tab]
 
   const beginEdit = (item: Record<string, unknown>) => {

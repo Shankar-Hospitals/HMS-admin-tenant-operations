@@ -81,3 +81,5 @@ class DayEndReport(BaseModel):
     total_variance: Decimal
     not_in_shift_by_mode: Dict[str, str]
     not_in_shift_total: Decimal
+    dues_total: Decimal = Decimal("0")      # HMS-R009: still to collect on the bills made that day
+    dues_count: int = 0

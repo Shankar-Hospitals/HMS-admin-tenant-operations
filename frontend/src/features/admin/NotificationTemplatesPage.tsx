@@ -64,6 +64,7 @@ export default function NotificationTemplatesPage() {
     onSuccess: () => done('Template saved'),
   })
   const toggle = useMutation({
+    meta: { failed: 'The template was not changed.' },
     mutationFn: (t: NotificationTemplate) => notificationTemplateService.update(t.id, { is_active: !t.is_active }),
     onSuccess: (t) => done(t.is_active ? 'Template reactivated' : 'Template deactivated'),
   })

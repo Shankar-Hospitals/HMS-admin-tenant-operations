@@ -16,6 +16,7 @@ import PharmacyDispenseModal from './PharmacyDispenseModal'
 import { errorMessage } from './errorMessage'
 import type { PharmacyQueueItem } from '@/types/common'
 import ClinicalAlertBanner from '@/components/shared/ClinicalAlertBanner'
+import ListState from '@/components/shared/ListState'
 
 function isToday(timestamp: string): boolean {
   const d = new Date(timestamp)
@@ -70,15 +71,15 @@ export default function PharmacyPage() {
       </div>
 
       {/* Active orders */}
-      {active.length === 0 ? (
+      <ListState list={worklist} isEmpty={active.length === 0} empty={
         <div className="bg-white rounded-xl border border-gray-200 p-10 text-center text-gray-400">
           No pending pharmacy orders
         </div>
-      ) : (
+      }>
         <div className="space-y-3">
           {active.map((item: PharmacyQueueItem) => <PharmacyCard key={item.id} item={item} onCancel={handleCancel} onDispense={handleDispense} />)}
         </div>
-      )}
+      </ListState>
 
       <LoadMore list={worklist} label="Load older orders" />
 

@@ -27,6 +27,7 @@ from app.db.engine import tenant_schema_var
 from app.models.tenant.cashier_shift import CashierShift
 from app.models.tenant.invoice import Invoice, Payment, Refund
 from app.models.tenant.visit import Visit
+from app.services import billing_worklist
 from app.services.doctor_availability_service import tenant_timezone
 from app.services.invoice_lines import ZERO, d, q
 
@@ -213,7 +214,9 @@ async def day_end_report(session: AsyncSession, facility_id: uuid.UUID | None, d
         outside = outside.join(Invoice, Invoice.id == Payment.invoice_id).join(Visit, Visit.id == Invoice.visit_id) \
             .where(Visit.facility_id == facility_id)
     not_in_shift = {m: d(t) for m, t in (await session.execute(outside.group_by(Payment.payment_method))).all()}
+    dues_total, dues_count = await billing_worklist.dues(session, facility_id, start=start, end=end)
     return {
+        "dues_total": dues_total, "dues_count": dues_count,
         "facility_id": facility_id, "date": day, "shifts": shift_rows,
         "open_shifts": sum(1 for s in shifts if s.status == "OPEN"),
         "collections_by_mode": money_map(by_mode),

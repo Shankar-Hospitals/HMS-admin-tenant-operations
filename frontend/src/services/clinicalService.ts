@@ -97,6 +97,27 @@ export interface BillingApprovalRequest {
   decision_note?: string | null
 }
 
+export type BillState = 'unpaid' | 'part_paid' | 'paid'
+
+/** A row of the billing home (HMS-R009). `no_bill`: a visit of today that nobody has billed yet. Money is text, as sent. */
+export interface BillingWorkItem {
+  id: string
+  visit_id: string
+  patient_name: string
+  uhid: string
+  token_no?: number
+  doctor_name?: string
+  status: string
+  source?: string
+  total: string
+  paid_amount: string
+  balance: string
+  receipt_number?: string
+  created_at: string
+}
+
+export interface BillingDues { today_total: string; today_count: number; older_total: string; older_count: number }
+
 export type QueueBill = Pick<Invoice, 'visit_id' | 'id' | 'status'> & { total: string; razorpay_order_id?: string | null }
 
 export const billingService = {
@@ -112,6 +133,11 @@ export const billingService = {
 
   createInvoice: (data: InvoiceCreate) =>
     apiClient.post<Invoice>('/billing', data).then(r => r.data),
+
+  worklist: (params: { state: BillState; older?: boolean; q?: string; page: number; page_size: number }) =>
+    apiClient.get<BillingWorkItem[]>('/billing/worklist', { params }).then(r => r.data),
+
+  dues: () => apiClient.get<BillingDues>('/billing/dues').then(r => r.data),
 
   listByVisit: (visitId: string) =>
     apiClient.get<Invoice[]>('/billing', { params: { visit_id: visitId } }).then(r => r.data),

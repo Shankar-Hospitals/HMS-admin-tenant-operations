@@ -1,18 +1,21 @@
 /**
  * Billing Screen
  *
- * Route: /billing?visitId=<uuid>
+ * Route: /billing (dues and search, BillingHome) and /billing?visitId=<uuid>[&invoiceId=<uuid>]
  * - Shows consultation + prescription details
  * - Adds charges to the visit's one open bill (A-14); GST is computed per line on the server
- * - Processes payment (cash / UPI / card / insurance)
+ * - Processes payment (cash / UPI / card)
  * - Closes the visit
  */
 import { useState, useEffect } from 'react'
-import { useSearchParams, useNavigate } from 'react-router-dom'
+import { Link, useSearchParams, useNavigate } from 'react-router-dom'
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
+import { fromProxy } from '@/lib/connectionStore'
+import { serverMessage } from '@/lib/serverMessage'
 import { visitService } from '@/services/visitService'
 import { billingService } from '@/services/clinicalService'
 import type { Invoice } from '@/types/common'
+import BillingHome from './BillingHome'
 import { ProceduresToBill } from '@/features/procedures/ProcedurePanels'
 import OpinionDesk from '@/features/opinions/OpinionDesk'
 
@@ -20,7 +23,7 @@ const PAYMENT_METHODS = [
   { value: 'cash', label: 'Cash', icon: '💵' },
   { value: 'upi', label: 'UPI', icon: '📱' },
   { value: 'card', label: 'Card', icon: '💳' },
-  { value: 'insurance', label: 'Insurance', icon: '🏥' },
+  // Insurance comes back with claims (HMS-R052).
 ]
 
 interface LineItemRow {
@@ -31,6 +34,14 @@ interface LineItemRow {
 export default function BillingPage() {
   const [params] = useSearchParams()
   const visitId = params.get('visitId') ?? ''
+  if (!visitId) return <BillingHome />
+  // A new visit or bill starts from a clean form.
+  return <VisitBilling key={`${visitId}/${params.get('invoiceId') ?? ''}`} visitId={visitId} />
+}
+
+function VisitBilling({ visitId }: { visitId: string }) {
+  const [params] = useSearchParams()
+  const invoiceId = params.get('invoiceId') ?? ''
   const invoiceSource = params.get('source') ?? ''
   const returnTo = params.get('returnTo') ?? ''
   const navigate = useNavigate()
@@ -48,20 +59,19 @@ export default function BillingPage() {
   const { data: visit } = useQuery({
     queryKey: ['visit', visitId],
     queryFn: () => visitService.get(visitId),
-    enabled: !!visitId,
   })
 
   const { data: visitInvoices } = useQuery({
     queryKey: ['billing', visitId],
     queryFn: () => billingService.listByVisit(visitId),
-    enabled: !!visitId && !!invoiceSource,
+    enabled: !!invoiceSource || !!invoiceId,
   })
 
   // A-14: one open bill per visit. New charges are added to it, so do not pre-fill a consultation fee it already has.
   const { data: openBill } = useQuery({
     queryKey: ['billing', 'open', visitId],
     queryFn: () => billingService.getOpenBill(visitId),
-    enabled: !!visitId && !invoiceSource,
+    enabled: !invoiceSource,
     retry: false,
   })
   const billHasConsultation = !!openBill?.line_items?.some(li => li.source === 'consultation')
@@ -76,6 +86,16 @@ export default function BillingPage() {
     setInvoice(existingInvoice)
     setStep(existingInvoice.status === 'paid' ? 'paid' : 'confirm')
   }, [invoice, invoiceSource, visitInvoices])
+
+  // HMS-R009: opened from the billing home, straight at that bill
+  const chosen = invoiceId ? visitInvoices?.find(item => item.id === invoiceId) : undefined
+  useEffect(() => {
+    if (!chosen) return
+    setInvoice(chosen)
+    setStep(chosen.status === 'paid' ? 'paid' : 'confirm')
+  // Once: a later refresh must not take the cashier back to this step.
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [chosen?.id])
 
   // Auto-fill consultation fee from doctor's settings on first load
   useEffect(() => {
@@ -109,7 +129,7 @@ export default function BillingPage() {
     },
   })
 
-  const { mutate: processPayment, isPending: paying } = useMutation({
+  const { mutate: processPayment, isPending: paying, error: payError, reset: resetPayment } = useMutation({
     mutationFn: () => billingService.pay(invoice!.id, paymentMethod),
     onSuccess: (paid) => {
       setInvoice(paid)
@@ -139,16 +159,6 @@ export default function BillingPage() {
   const updateRow = (i: number, field: 'description' | 'amount', val: string) =>
     setLineItems(prev => prev.map((r, idx) => idx === i ? { ...r, [field]: val } : r))
   const removeRow = (i: number) => setLineItems(prev => prev.filter((_, idx) => idx !== i))
-
-  if (!visitId) {
-    return (
-      <div className="p-6">
-        <h1 className="text-2xl font-semibold text-gray-900 mb-4">Billing</h1>
-        <p className="text-gray-500">No visit selected. Search for an active visit to process billing.</p>
-        <div className="mt-6 space-y-6"><ProceduresToBill /><OpinionDesk /></div>
-      </div>
-    )
-  }
 
   return (
     <div className="p-6 max-w-3xl space-y-6">
@@ -321,7 +331,7 @@ export default function BillingPage() {
 
           <div className="bg-white rounded-xl border border-gray-200 p-5">
             <h3 className="font-semibold text-gray-900 mb-3">Payment Method</h3>
-            <div className="grid grid-cols-4 gap-3">
+            <div className="grid grid-cols-3 gap-3">
               {PAYMENT_METHODS.map(pm => (
                 <button
                   key={pm.value}
@@ -363,8 +373,10 @@ export default function BillingPage() {
             </div>
           )}
 
+          {payError && <PaymentRefused error={payError} />}
+
           <div className="flex gap-3">
-            <button onClick={() => setStep('build')}
+            <button onClick={() => { resetPayment(); setStep('build') }}
               className="border border-gray-300 text-gray-700 px-5 py-2.5 rounded-lg text-sm font-medium hover:bg-gray-50">
               Back
             </button>
@@ -375,6 +387,19 @@ export default function BillingPage() {
           </div>
         </div>
       )}
+    </div>
+  )
+}
+
+function PaymentRefused({ error }: { error: Error }) {
+  const { response } = error as { response?: { status: number; data?: unknown } }
+  const answered = !!response && !fromProxy(response)
+  const reason = serverMessage(error, 'The payment was not recorded.')
+  return (
+    <div role="alert" className="mb-4 rounded-lg border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700">
+      {/* Without an answer the payment may have been saved, so it must not be collected again blindly. */}
+      {answered ? reason : 'HMS did not answer, so the payment may or may not be recorded. Reload this page and check the balance before collecting again.'}
+      {/cash shift/i.test(reason) && <> <Link to="/cash-shift" className="font-medium underline">Open cash shift</Link></>}
     </div>
   )
 }

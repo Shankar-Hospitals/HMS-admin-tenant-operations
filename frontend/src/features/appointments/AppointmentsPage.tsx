@@ -25,6 +25,7 @@ import type { Appointment, AppointmentSlot, Doctor, Patient, Department } from '
 import { useAuthStore } from '@/features/auth/authStore'
 import { canMarkNoShow, canUndoNoShow } from './appointmentActions'
 import type { NewVisit, NewVisitState } from '@/features/queue/newVisit'
+import ListState, { StaleNote } from '@/components/shared/ListState'
 
 // ── Helpers ───────────────────────────────────────────────────────────────────
 
@@ -870,13 +871,15 @@ export default function AppointmentsPage() {
     queryFn: () => departmentService.list(),
   })
 
-  const { data: appointments = [], isLoading } = useQuery<Appointment[]>({
+  const dayList = useQuery<Appointment[]>({
     queryKey: ['appointments', selectedDate, filterDoctorId],
     queryFn: () => appointmentService.list({
       date: selectedDate,
       doctor_id: filterDoctorId || undefined,
     }),
   })
+
+  const appointments = dayList.data ?? []
 
   // Real-time: refresh when any appointment or queue event fires
   const invalidateAppts = useRefreshSoon(() => { qc.invalidateQueries({ queryKey: ['appointments'] }) })
@@ -885,6 +888,7 @@ export default function AppointmentsPage() {
 
   const cancelMut = useMutation({
     mutationFn: appointmentService.cancel,
+    meta: { failed: 'The appointment was not cancelled.' },
     onSuccess: () => qc.invalidateQueries({ queryKey: ['appointments'] }),
   })
   const [actionError, setActionError] = useState('')
@@ -997,8 +1001,9 @@ export default function AppointmentsPage() {
             <p role="alert" className="mb-3 text-sm text-red-700 bg-red-50 rounded-lg px-3 py-2">{actionError}</p>
           )}
 
-          {isLoading ? (
-            <p className="text-sm text-gray-400 text-center py-12">Loading…</p>
+          {appointments.length > 0 && <StaleNote list={dayList} />}
+          {appointments.length === 0 && (dayList.isLoading || dayList.isError) ? (
+            <ListState list={dayList} isEmpty empty={null} />
           ) : appointments.length === 0 ? (
             <div className="border border-dashed border-gray-200 rounded-xl py-16 text-center">
               <p className="text-gray-400 text-sm">No appointments for this day</p>

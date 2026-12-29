@@ -80,6 +80,7 @@ export default function CashShiftPage() {
             collected ₹{report.data.collections_total} · refunded ₹{report.data.refunds_total ?? '0.00'} ·
             net ₹{report.data.net_total ?? report.data.collections_total} · variance ₹{report.data.total_variance} ·
             online/not in a shift ₹{report.data.not_in_shift_total}</p>
+          {report.data.dues_total != null && <p className="text-sm text-gray-600">Still to collect on today&apos;s bills: ₹{report.data.dues_total} ({report.data.dues_count} bills)</p>}
           <ul className="text-sm text-gray-700">
             {Object.entries(report.data.collections_by_mode).map(([m, v]) => <li key={m} className="capitalize">{m}: ₹{v}</li>)}
           </ul>

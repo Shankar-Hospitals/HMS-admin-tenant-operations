@@ -4,6 +4,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { procedureService, type ProcedureOrder } from '@/services/procedureService'
 import { useRefreshSoon } from '@/hooks/useRefreshSoon'
 import { useWebSocket } from '@/hooks/useWebSocket'
+import ListState from '@/components/shared/ListState'
 
 const inputCls = 'rounded border border-gray-300 px-2 py-1 text-sm'
 const rupees = (v: string | number | null | undefined) => `₹${Number(v ?? 0).toFixed(2)}`
@@ -131,20 +132,21 @@ function BillActions({ order, onChanged }: { order: ProcedureOrder; onChanged: (
 /** Reception / billing: procedures waiting for the patient's yes or no. With ``visitId``, that visit's only. */
 export function ProceduresToBill({ visitId }: { visitId?: string }) {
   const refresh = useRefresh()
-  const { data = [] } = useQuery({
+  const list = useQuery({
     queryKey: ['procedures', visitId ? ['visit', visitId] : 'billing'],
     queryFn: () => (visitId ? procedureService.forVisit(visitId) : procedureService.pending('billing')),
   })
   useWebSocket('visit:update', useRefreshSoon(refresh))
+  const { data = [] } = list
   const rows = data.filter(o => o.billing_status === 'UNBILLED' && o.status !== 'CANCELLED')
-  if (visitId && rows.length === 0) return null
+  if (visitId && rows.length === 0 && !list.isError) return null
   return (
     <section aria-label="Procedures to bill" className="rounded-xl border border-gray-200 bg-white">
       <div className="border-b border-gray-100 bg-gray-50 px-4 py-3">
         <h2 className="text-sm font-semibold text-gray-700">Procedures to bill ({rows.length})</h2>
         <p className="text-xs text-gray-500">Add to the bill only if the patient wants it. A patient who declines pays nothing.</p>
       </div>
-      {rows.length === 0 ? <p className="px-4 py-3 text-sm text-gray-400">Nothing waiting.</p> : (
+      <ListState list={list} isEmpty={rows.length === 0} empty={<p className="px-4 py-3 text-sm text-gray-400">Nothing waiting.</p>}>
         <ul className="divide-y divide-gray-100 text-sm">
           {rows.map(o => (
             <li key={o.id} className="flex flex-wrap items-center justify-between gap-2 px-4 py-2">
@@ -158,7 +160,7 @@ export function ProceduresToBill({ visitId }: { visitId?: string }) {
             </li>
           ))}
         </ul>
-      )}
+      </ListState>
     </section>
   )
 }
@@ -196,14 +198,15 @@ function DoneActions({ order, onChanged }: { order: ProcedureOrder; onChanged: (
 /** Nurse station: ordered procedures. Done once paid; urgent ones can be done first and billed later. */
 export function ProcedureNurseQueue() {
   const refresh = useRefresh()
-  const { data = [] } = useQuery({ queryKey: ['procedures', 'nurse'], queryFn: () => procedureService.pending('nurse') })
+  const list = useQuery({ queryKey: ['procedures', 'nurse'], queryFn: () => procedureService.pending('nurse') })
+  const { data = [] } = list
   useWebSocket('visit:update', useRefreshSoon(refresh))
   return (
     <section aria-label="Procedures" className="overflow-hidden rounded-xl border border-gray-200 bg-white">
       <div className="border-b border-gray-100 bg-gray-50 px-4 py-3">
         <h2 className="text-sm font-semibold text-gray-700">Procedures ({data.length})</h2>
       </div>
-      {data.length === 0 ? <p className="px-4 py-3 text-sm text-gray-400">No procedures waiting.</p> : (
+      <ListState list={list} isEmpty={data.length === 0} empty={<p className="px-4 py-3 text-sm text-gray-400">No procedures waiting.</p>}>
         <ul className="divide-y divide-gray-100 text-sm">
           {data.map(o => (
             <li key={o.id} className="flex flex-wrap items-center justify-between gap-2 px-4 py-2">
@@ -215,7 +218,7 @@ export function ProcedureNurseQueue() {
             </li>
           ))}
         </ul>
-      )}
+      </ListState>
     </section>
   )
 }

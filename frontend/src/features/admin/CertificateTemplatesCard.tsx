@@ -31,6 +31,7 @@ export default function CertificateTemplatesCard() {
     onSuccess: () => { setEditing(null); refresh() },
   })
   const toggle = useMutation({
+    meta: { failed: 'The template was not changed.' },
     mutationFn: (t: CertificateTemplate) => certificateService.updateTemplate(t.id, { is_active: !t.is_active }),
     onSuccess: refresh,
   })

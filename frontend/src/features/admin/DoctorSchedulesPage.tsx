@@ -52,10 +52,12 @@ export default function DoctorSchedulesPage() {
     onError: (e: any) => setError(typeof e?.response?.data?.detail === 'string' ? e.response.data.detail : 'Could not save overflow capacity'),
   })
   const deactivate = useMutation({
+    meta: { failed: 'The schedule was not removed.' },
     mutationFn: doctorScheduleService.deactivateDoctorSchedule,
     onSuccess: () => qc.invalidateQueries({ queryKey: ['doctor-schedules', doctorId] }),
   })
   const addException = useMutation({
+    meta: { failed: 'The exception was not saved.' },
     mutationFn: () => doctorScheduleService.createScheduleException(doctorId, { exception_type: exceptionType, start_datetime: exceptionStart, end_datetime: exceptionEnd, reason: exceptionReason.trim() || null, is_active: true }),
     onSuccess: () => { qc.invalidateQueries({ queryKey: ['doctor-exceptions', doctorId] }); setShowExceptionForm(false); setExceptionReason('') },
   })

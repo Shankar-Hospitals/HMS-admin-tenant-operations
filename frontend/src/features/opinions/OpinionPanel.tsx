@@ -75,7 +75,7 @@ export default function OpinionPanel({ visitId, doctorId, canAsk, saveNotes }: {
     onSuccess: () => { setOpen(false); setTarget(''); setQuestion(''); setUrgent(false); setFiles([]) },
     onSettled: refresh,
   })
-  const attach = useMutation({ mutationFn: ({ id, chosen }: { id: string; chosen: File[] }) => attachAll(id, chosen), onSettled: refresh })
+  const attach = useMutation({ meta: { failed: 'The file was not attached.' }, mutationFn: ({ id, chosen }: { id: string; chosen: File[] }) => attachAll(id, chosen), onSettled: refresh })
   const cancel = useMutation({ mutationFn: ({ id, reason }: { id: string; reason: string }) => opinionService.cancel(id, reason), onSettled: refresh })
   const read = useMutation({ mutationFn: (id: string) => opinionService.markRead(id), onSettled: refresh })
   const openFile = useMutation({ mutationFn: ({ id, fileId }: { id: string; fileId: string }) => opinionService.openFile(id, fileId) })

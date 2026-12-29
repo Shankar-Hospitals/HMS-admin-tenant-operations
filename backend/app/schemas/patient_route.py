@@ -27,6 +27,15 @@ class PatientRouteStepRead(BaseModel):
     model_config = {"from_attributes": True}
 
 
+class PatientRouteWorkItem(PatientRouteStepRead):
+    """A step on the routing screen (HMS-R008). The fields below are filled when ``tab`` or ``q`` is given."""
+    patient_name: Optional[str] = None
+    uhid: Optional[str] = None
+    token_no: Optional[int] = None
+    doctor_name: Optional[str] = None
+    actions: list[str] = Field(default_factory=list)     # what this user may do now: present, start, complete
+
+
 class PatientRouteRead(BaseModel):
     id: uuid.UUID
     visit_id: uuid.UUID

@@ -6,6 +6,7 @@ import { useLeaveGuard } from '@/lib/leaveGuard'
 import { opinionService, type OpinionCase, type OpinionText } from '@/services/opinionService'
 import { errorText, useRefreshOpinions } from './opinionHelpers'
 import { ReasonAction, UrgentBadge } from './shared'
+import ListState from '@/components/shared/ListState'
 
 const VITALS: [string, string, string][] = [
   ['pulse', 'Pulse', '/min'], ['spo2', 'SpO₂', '%'], ['temperature', 'Temp', '°C'], ['respiratory_rate', 'Resp. rate', '/min'],
@@ -169,7 +170,8 @@ export default function OpinionRequestsPage() {
   const [selected, setSelected] = useState<string | null>(null)
   const [message, setMessage] = useState<string | null>(null)
   const guard = useRef<() => Promise<boolean>>(async () => true)
-  const { data: items = [], isLoading, isError } = useQuery({ queryKey: ['opinions', 'incoming'], queryFn: opinionService.incoming, refetchInterval: 60_000 })
+  const list = useQuery({ queryKey: ['opinions', 'incoming'], queryFn: opinionService.incoming, refetchInterval: 60_000 })
+  const { data: items = [], isLoading, isError } = list
   const { data, error } = useQuery({ queryKey: ['opinions', 'case', selected], queryFn: () => opinionService.case(selected!), enabled: !!selected, retry: false })
   useWebSocket('visit:update', refresh)
   const open = async (id: string) => {
@@ -185,7 +187,7 @@ export default function OpinionRequestsPage() {
     <div className="flex flex-col gap-6 p-6 lg:flex-row">
       <div className="w-full shrink-0 space-y-4 lg:w-80">
         <h1 className="text-xl font-semibold text-gray-900">Opinion requests</h1>
-        {isError && <p role="alert" className="text-sm text-red-700">The requests could not be loaded.</p>}
+        {isError && <ListState list={list} isEmpty={items.length === 0} empty={null} />}
         {groups.map(({ title, rows }, i) => (i === 0 || rows.length > 0) && (
           <section key={title} aria-label={title} className="overflow-hidden rounded-xl border border-gray-200 bg-white">
             <h2 className="border-b border-gray-100 bg-gray-50 px-4 py-2 text-sm font-semibold text-gray-700">{title} ({rows.length})</h2>

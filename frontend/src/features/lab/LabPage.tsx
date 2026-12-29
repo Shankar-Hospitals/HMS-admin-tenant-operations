@@ -15,6 +15,7 @@ import { useWorklist } from '@/hooks/useWorklist'
 import type { CriticalValue, LabOrder } from '@/types/common'
 import { errorMessage } from '@/features/pharmacy/errorMessage'
 import { criticalText, flagLabel } from './criticalText'
+import ListState from '@/components/shared/ListState'
 
 const STATUS_FLOW: Record<string, { next: string; label: string; color: string } | null> = {
   ordered:          { next: 'sample_pending',   label: 'Await Sample',     color: 'blue' },
@@ -81,6 +82,7 @@ export default function LabPage() {
   })
 
   const { mutate: advance } = useMutation({
+    meta: { failed: 'The lab order was not moved on.' },
     mutationFn: ({ id, status }: { id: string; status: string }) => {
       if (status === 'result_ready') {
         const order = orders.find(o => o.id === id)
@@ -102,11 +104,13 @@ export default function LabPage() {
   }
 
   const { mutate: rejectOrder } = useMutation({
+    meta: { failed: 'The sample was not rejected.' },
     mutationFn: (id: string) => labService.rejectOrder(id),
     onSuccess: () => qc.invalidateQueries({ queryKey: ['lab-orders'] }),
   })
 
   const { mutate: submitResults, isPending: submitting } = useMutation({
+    meta: { failed: 'The results were not saved completely.' },
     mutationFn: async () => {
       const results: Record<string, string> = {}
       Object.entries(testResults).forEach(([test, val]) => {
@@ -145,17 +149,17 @@ export default function LabPage() {
         <p role="alert" className="text-sm text-red-700">{errorMessage(verifyError, 'The results could not be verified. Try again.')}</p>
       )}
 
-      {active.length === 0 ? (
+      <ListState list={worklist} isEmpty={active.length === 0} empty={
         <div className="bg-white rounded-xl border border-gray-200 p-10 text-center text-gray-400">
           No pending lab orders
         </div>
-      ) : (
+      }>
         <div className="space-y-3">
           {active.map(order => (
             <LabOrderCard key={order.id} order={order} onAdvance={advanceOrder} onReject={rejectOrder} />
           ))}
         </div>
-      )}
+      </ListState>
 
       <LoadMore list={worklist} label="Load older orders" />
 

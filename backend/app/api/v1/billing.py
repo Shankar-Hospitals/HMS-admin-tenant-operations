@@ -7,7 +7,7 @@ import logging
 import uuid
 from datetime import datetime, timedelta, timezone
 from decimal import Decimal
-from typing import Annotated, List
+from typing import Annotated, List, Literal
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request, status
 from fastapi.encoders import jsonable_encoder
@@ -16,6 +16,7 @@ from fastapi.responses import Response
 from sqlalchemy import select, text
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.api.dependencies import get_facility_id
 from app.core.dependencies import require_permission, require_role, require_feature
 from app.core.invoice_pdf_service import (
     build_invoice_pdf,
@@ -45,6 +46,8 @@ from app.models.tenant.queue_token import QueueToken
 from app.models.tenant.visit import Visit
 from app.schemas.document import DocumentVersionRead
 from app.schemas.invoice import (
+    BillingDues,
+    BillingWorkItem,
     ApprovalDecision,
     ApprovalRequestRead,
     CreditNoteCreate,
@@ -61,7 +64,7 @@ from app.schemas.invoice import (
     RefundCreate,
     VisitStatement,
 )
-from app.services import billing_controls, worklist
+from app.services import billing_controls, billing_worklist, worklist
 from app.services.invoice_lines import (
     LineInput,
     add_lines,
@@ -177,6 +180,36 @@ async def list_invoices(
         stmt = stmt.where(Invoice.status == status_filter)
     return await worklist.fetch(session, stmt, order_by=(Invoice.created_at.desc(),), key=Invoice.id,
                                 page=page, page_size=page_size, response=response)
+
+
+@router.get("/worklist", response_model=List[BillingWorkItem])
+async def billing_worklist_page(
+    state: Literal["unpaid", "part_paid", "paid"] = "unpaid",
+    older: Annotated[bool, Query(description="Unpaid or part-paid bills from before today instead of today's")] = False,
+    q: Annotated[str | None, Query(max_length=100, description="Name, phone, UHID, today's token or receipt number; any date and state")] = None,
+    page: worklist.Page = 1,
+    page_size: worklist.PageSize = worklist.DEFAULT_PAGE_SIZE,
+    response: Response = None,
+    session: AsyncSession = Depends(get_session),
+    _: dict = Depends(require_role("receptionist", "billing_officer", "hospital_admin")),
+    facility_id: uuid.UUID = Depends(get_facility_id),
+):
+    """HMS-R009: the billing home. A search also finds today's patients who have no bill yet."""
+    return await billing_worklist.bills(session, facility_id, state=state, older=older, q=(q or "").strip(), page=page,
+                                        page_size=page_size, response=response)
+
+
+@router.get("/dues", response_model=BillingDues)
+async def billing_dues(
+    session: AsyncSession = Depends(get_session),
+    _: dict = Depends(require_role("receptionist", "billing_officer", "hospital_admin")),
+    facility_id: uuid.UUID = Depends(get_facility_id),
+):
+    """HMS-R009: what is still to collect, from today's bills and from older ones."""
+    start = await worklist.today_start(session)
+    today, today_count = await billing_worklist.dues(session, facility_id, start=start)
+    older, older_count = await billing_worklist.dues(session, facility_id, end=start)
+    return BillingDues(today_total=today, today_count=today_count, older_total=older, older_count=older_count)
 
 
 def _invoice_to_snapshot(invoice: Invoice, visit: Visit | None, patient: Patient | None,

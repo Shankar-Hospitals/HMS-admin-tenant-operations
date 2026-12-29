@@ -447,7 +447,10 @@ test.describe.serial('Release A deterministic OPD chain', () => {
     expect(visitId).toBeTruthy()
     await login(page, billingOfficer)
     await ensureCashShift(page)   // A-16: counter payments need an open shift
-    await page.goto(`/billing?visitId=${visitId}&source=lab`)
+    // HMS-R009: the billing officer finds the patient by name and goes straight to collecting.
+    await page.goto('/billing')
+    await page.getByLabel('Find a patient or bill').fill('RA5 Chain')
+    await page.getByRole('row').filter({ hasText: 'RA5 Chain Patient' }).getByRole('link', { name: 'Collect' }).click()
     await expect(page.getByRole('heading', { name: 'Invoice Summary' })).toBeVisible()
     await expect(page.getByText('RA5-CBC: RA5 Complete Blood Count')).toBeVisible()
     await expect(page.getByText('₹250.00', { exact: true }).first()).toBeVisible()
@@ -484,13 +487,17 @@ test.describe.serial('Release A deterministic OPD chain', () => {
     const pharmacyStep = routeForPharmacyBody.steps.find(step => step.destination === 'PHARMACY')
     expect(pharmacyStep, JSON.stringify(routeForPharmacyBody)).toBeTruthy()
     expect(pharmacyStep!.status).toBe('AWAITING_PATIENT')
-    const pharmacyPresentResponse = await request.post(`/api/v1/routing/steps/${pharmacyStep!.id}/present`, {
-      headers: nurseHeaders,
-      data: { channel: 'RECEPTION' },
-    })
-    expect(pharmacyPresentResponse.ok(), await pharmacyPresentResponse.text()).toBeTruthy()
 
+    // HMS-R008: the pharmacist finds the patient by name on the routing screen; no internal id is shown.
     await login(page, pharmacist)
+    await page.goto('/routing')
+    await page.getByLabel('Find a patient').fill('RA5 Chain')
+    const row = page.getByRole('listitem').filter({ hasText: 'RA5 Chain Patient' })
+    await expect(row).toHaveCount(1)
+    await expect(page.locator('main')).not.toContainText(visitId)
+    await row.getByRole('button', { name: 'Confirm arrival' }).click()
+    await expect(row.getByText('Arrived')).toBeVisible()
+
     await ensureCashShift(page)   // A-16: the pharmacy invoice is paid at the counter
     await page.goto('/pharmacy')
     await expect(page.getByText('RA5 Chain Patient', { exact: true })).toBeVisible()
