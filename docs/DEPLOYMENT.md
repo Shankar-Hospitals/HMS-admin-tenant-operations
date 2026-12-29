@@ -16,7 +16,7 @@
 
 ## Required configuration
 
-Set a strong `SECRET_KEY`, PostgreSQL credentials, `DATABASE_URL`, and `REDIS_URL`. Configure `RAZORPAY_WEBHOOK_SECRET` before enabling online payments. Optional Cloudinary and Twilio credentials enable report storage and messaging. Never commit `.env` or payment secrets.
+Set a strong `SECRET_KEY`, PostgreSQL credentials, `DATABASE_URL`, and `REDIS_URL`. Configure `RAZORPAY_WEBHOOK_SECRET` before enabling online payments. Optional Twilio credentials enable messaging. Never commit `.env` or payment secrets.
 
 Compose requires `POSTGRES_USER`, `POSTGRES_DB`, `POSTGRES_DB_URL_PASSWORD`,
 `PGADMIN_DEFAULT_EMAIL`, and `PGADMIN_DEFAULT_PASSWORD` from the shell or root

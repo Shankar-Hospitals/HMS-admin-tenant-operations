@@ -16,6 +16,8 @@ import type { CriticalValue, LabOrder } from '@/types/common'
 import { errorMessage } from '@/features/pharmacy/errorMessage'
 import { criticalText, flagLabel } from './criticalText'
 import ListState from '@/components/shared/ListState'
+import LabReportButton from '@/components/shared/LabReportButton'
+import RejectSampleDialog from './RejectSampleDialog'
 
 const STATUS_FLOW: Record<string, { next: string; label: string; color: string } | null> = {
   ordered:          { next: 'sample_pending',   label: 'Await Sample',     color: 'blue' },
@@ -25,7 +27,7 @@ const STATUS_FLOW: Record<string, { next: string; label: string; color: string }
   result_ready:     { next: 'verified',          label: 'Verify Results',   color: 'green' },
   verified:         { next: 'completed',         label: 'Complete Order',   color: 'green' },
   completed:        null,
-  rejected:         null,
+  rejected:         { next: 'sample_pending',    label: 'Take new sample',  color: 'blue' },
 }
 
 const STATUS_BADGE: Record<string, string> = {
@@ -33,7 +35,9 @@ const STATUS_BADGE: Record<string, string> = {
   sample_pending:   'bg-gray-100 text-gray-600',
   sample_collected: 'bg-blue-100 text-blue-700',
   processing:       'bg-purple-100 text-purple-700',
-  resulted:         'bg-green-100 text-green-700',
+  result_ready:     'bg-green-100 text-green-700',
+  verified:         'bg-green-100 text-green-700',
+  completed:        'bg-green-100 text-green-700',
   rejected:         'bg-red-100 text-red-600',
 }
 
@@ -103,11 +107,8 @@ export default function LabPage() {
     verify({ order, confirmed: false })
   }
 
-  const { mutate: rejectOrder } = useMutation({
-    meta: { failed: 'The sample was not rejected.' },
-    mutationFn: (id: string) => labService.rejectOrder(id),
-    onSuccess: () => qc.invalidateQueries({ queryKey: ['lab-orders'] }),
-  })
+  const [rejecting, setRejecting] = useState<LabOrder | null>(null)
+  const [reportError, setReportError] = useState('')
 
   const { mutate: submitResults, isPending: submitting } = useMutation({
     meta: { failed: 'The results were not saved completely.' },
@@ -121,18 +122,18 @@ export default function LabPage() {
         notes: labNotes.trim() || undefined,
         ...(Object.values(markedCritical).some(Boolean) && { critical_flags: markedCritical }),
       })
-      if (reportFile) {
-        await labService.uploadReport(enterResultsFor!.id, reportFile)
-      }
-      return labResult
+      // The results are saved by now, so a refused file must not look as if they were not.
+      const refused = reportFile ? await labService.uploadReport(enterResultsFor!.id, reportFile).then(() => '', uploadError) : ''
+      return { labResult, refused }
     },
-    onSuccess: () => {
+    onSuccess: ({ refused }) => {
+      setReportError(refused && `The results are saved, but the report file is not: ${refused} Add it from the order under "resulted orders".`)
       qc.invalidateQueries({ queryKey: ['lab-orders'] })
       setEnterResultsFor(null)
     },
   })
 
-  const active = orders.filter(o => !['result_ready', 'verified', 'completed', 'rejected'].includes(o.status))
+  const active = orders.filter(o => !['result_ready', 'verified', 'completed'].includes(o.status))
   const resulted = orders.filter(o => ['result_ready', 'verified', 'completed'].includes(o.status))
   const rejected = orders.filter(o => o.status === 'rejected')
 
@@ -141,13 +142,15 @@ export default function LabPage() {
       <div>
         <h1 className="text-2xl font-semibold text-gray-900">Laboratory Orders</h1>
         <p className="text-sm text-gray-500 mt-0.5">
-          {active.length} active · {resulted.length} resulted · {rejected.length} rejected
+          {active.length - rejected.length} active · {resulted.length} resulted · {rejected.length} to take again
         </p>
       </div>
 
       {verifyError && !toConfirm && (
         <p role="alert" className="text-sm text-red-700">{errorMessage(verifyError, 'The results could not be verified. Try again.')}</p>
       )}
+
+      {reportError && <p role="alert" className="text-sm text-red-700">{reportError}</p>}
 
       <ListState list={worklist} isEmpty={active.length === 0} empty={
         <div className="bg-white rounded-xl border border-gray-200 p-10 text-center text-gray-400">
@@ -156,7 +159,7 @@ export default function LabPage() {
       }>
         <div className="space-y-3">
           {active.map(order => (
-            <LabOrderCard key={order.id} order={order} onAdvance={advanceOrder} onReject={rejectOrder} />
+            <LabOrderCard key={order.id} order={order} onAdvance={advanceOrder} onReject={setRejecting} />
           ))}
         </div>
       </ListState>
@@ -173,27 +176,13 @@ export default function LabPage() {
           </summary>
           <div className="mt-2 space-y-2">
             {resulted.map(order => (
-              <LabOrderCard key={order.id} order={order} onAdvance={advanceOrder} onReject={rejectOrder} />
+              <LabOrderCard key={order.id} order={order} onAdvance={advanceOrder} onReject={setRejecting} />
             ))}
           </div>
         </details>
       )}
 
-      {rejected.length > 0 && (
-        <details className="group">
-          <summary className="cursor-pointer text-sm text-red-400 hover:text-red-600 list-none flex items-center gap-1">
-            <svg className="w-4 h-4 transition-transform group-open:rotate-90" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-              <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M9 5l7 7-7 7" />
-            </svg>
-            {rejected.length} rejected samples
-          </summary>
-          <div className="mt-2 space-y-2">
-            {rejected.map(order => (
-              <LabOrderCard key={order.id} order={order} onAdvance={advanceOrder} onReject={rejectOrder} />
-            ))}
-          </div>
-        </details>
-      )}
+      {rejecting && <RejectSampleDialog order={rejecting} onClose={() => setRejecting(null)} />}
 
       {toConfirm && (
         <div className="fixed inset-0 !mt-0 bg-black/40 z-50 flex items-center justify-center p-4">
@@ -275,7 +264,7 @@ export default function LabPage() {
 
               {/* File upload */}
               <div className="border-2 border-dashed border-gray-200 rounded-xl p-4">
-                <p className="text-xs font-semibold text-gray-500 mb-2 uppercase tracking-wide">Upload Report (PDF / Image) — Optional</p>
+                <p className="text-xs font-semibold text-gray-500 mb-2 uppercase tracking-wide">Upload Report (PDF or picture, up to 10 MB), optional</p>
                 {reportFile ? (
                   <div className="flex items-center justify-between bg-blue-50 rounded-lg px-3 py-2">
                     <span className="text-sm text-blue-700 font-medium truncate">{reportFile.name}</span>
@@ -354,6 +343,57 @@ function ResultFlags({ order }: { order: LabOrder }) {
   )
 }
 
+/** Whether the patient has come, and which sample this is (HMS-R018). */
+function SampleLine({ order }: { order: LabOrder }) {
+  const time = (at: string) => new Date(at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
+  const samples = order.samples ?? []
+  const current = samples.find(sample => !sample.rejected_at)
+  const rejected = samples.filter(sample => sample.rejected_at)
+  const arrival = order.patient_arrival
+  return (
+    <div className="mt-1 space-y-0.5 text-xs text-gray-600">
+      {!current && arrival !== undefined && (
+        <p className={arrival?.presented_at ? 'font-medium text-green-700' : ''}>
+          {!arrival ? 'The patient has not been sent to the lab yet'
+            : arrival.presented_at ? `The patient came at ${time(arrival.presented_at)}` : 'The patient has not come to the lab yet'}
+        </p>
+      )}
+      {current && <p>Sample <span className="font-semibold text-gray-900">{current.label}</span>{current.collected_at && `, taken at ${time(current.collected_at)}`}</p>}
+      {rejected.map(sample => <p key={sample.id} className="text-red-700">Sample {sample.label} rejected: {sample.rejection_reason}</p>)}
+    </div>
+  )
+}
+
+/** View the report file; add or replace it until the results are verified (HMS-R016). */
+function ReportLine({ order }: { order: LabOrder }) {
+  const qc = useQueryClient()
+  const input = useRef<HTMLInputElement>(null)
+  const upload = useMutation({
+    mutationFn: (file: File) => labService.uploadReport(order.id, file),
+    onSuccess: () => qc.invalidateQueries({ queryKey: ['lab-orders'] }),
+  })
+  const has = !!order.result?.report_url
+  const canChange = order.status === 'result_ready'
+  if (!has && !canChange) return null
+  return (
+    <div className="mt-1.5 flex flex-wrap items-center gap-3 text-xs">
+      {has && <LabReportButton orderId={order.id} />}
+      {canChange && (
+        <>
+          <button type="button" disabled={upload.isPending} onClick={() => input.current?.click()} className="text-blue-600 hover:underline disabled:opacity-50">
+            {upload.isPending ? 'Saving…' : has ? 'Replace report' : 'Add report file'}
+          </button>
+          <input ref={input} type="file" accept=".pdf,.jpg,.jpeg,.png" aria-label="Report file" className="hidden"
+            onChange={e => { const file = e.target.files?.[0]; e.target.value = ''; if (file) upload.mutate(file) }} />
+        </>
+      )}
+      {upload.isError && <span role="alert" className="text-red-700">{uploadError(upload.error)}</span>}
+    </div>
+  )
+}
+
+const uploadError = (error: unknown) => errorMessage(error, 'The report file was not saved. Try again.')
+
 function LabOrderCard({
   order,
   onAdvance,
@@ -361,10 +401,9 @@ function LabOrderCard({
 }: {
   order: LabOrder
   onAdvance: (args: { id: string; status: string }) => void
-  onReject: (id: string) => void
+  onReject: (order: LabOrder) => void
 }) {
   const next = STATUS_FLOW[order.status]
-  const [reportLoading, setReportLoading] = useState(false)
   const btnColor: Record<string, string> = {
     blue:   'bg-blue-600 hover:bg-blue-700',
     purple: 'bg-purple-600 hover:bg-purple-700',
@@ -385,26 +424,8 @@ function LabOrderCard({
           <p className="text-xs text-gray-400">
             {order.doctor_name ? `Dr. ${order.doctor_name}` : ''} · {new Date(order.ordered_at).toLocaleTimeString()}
           </p>
-          {order.result?.report_url && (
-            <button
-              disabled={reportLoading}
-              onClick={async () => {
-                setReportLoading(true)
-                try {
-                  const url = await labService.getReportUrl(order.id)
-                  window.open(url, '_blank', 'noreferrer')
-                } finally {
-                  setReportLoading(false)
-                }
-              }}
-              className="inline-flex items-center gap-1 text-xs text-blue-600 hover:underline mt-1.5 disabled:opacity-50"
-            >
-              <svg className="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M12 10v6m0 0l-3-3m3 3l3-3m2 8H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z" />
-              </svg>
-              {reportLoading ? 'Opening…' : 'View Report'}
-            </button>
-          )}
+          <SampleLine order={order} />
+          <ReportLine order={order} />
           <div className="mt-3">
             <p className="text-xs font-medium text-gray-500 mb-1.5">Tests ordered:</p>
             <div className="flex flex-wrap gap-1.5">
@@ -429,7 +450,7 @@ function LabOrderCard({
           )}
           {canReject && (
             <button
-              onClick={() => onReject(order.id)}
+              onClick={() => onReject(order)}
               className="px-4 py-2 border border-red-200 text-red-600 rounded-lg text-sm font-medium hover:bg-red-50"
             >
               Reject Sample

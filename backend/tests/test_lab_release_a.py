@@ -380,13 +380,14 @@ async def test_rejection_audit_captures_status_before_mutation(ctx):
     await session.commit()
     await session.close()
 
-    response = await ctx["client"].post(f"/api/v1/lab/{order.id}/reject", headers=_auth(_token(ctx, "lab_tech_id", "lab_technician")))
+    response = await ctx["client"].post(f"/api/v1/lab/{order.id}/reject", json={"reason": "Clotted"}, headers=_auth(_token(ctx, "lab_tech_id", "lab_technician")))
     assert response.status_code == 200, response.text
     verify = ctx["maker"]()
     await verify.execute(text(f'SET search_path TO "{SCHEMA}", public'))
     audit = await verify.scalar(select(AuditLog).where(AuditLog.resource_id == str(order.id)).order_by(AuditLog.timestamp.desc()))
     assert audit.old_value == {"status": "sample_collected"}
-    assert audit.new_value == {"status": "rejected"}
+    assert audit.new_value["status"] == "rejected"
+    assert audit.reason == "Clotted"
     await verify.close()
 
 

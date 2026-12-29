@@ -422,7 +422,7 @@ asked until one of them takes the request. Every change is audited, without clin
 | POST | `/{id}/read` | visit's doctor | Marks a signed opinion as read. |
 | GET | `/incoming` | doctor | Open requests, urgent first, then those answered in the last 7 days. |
 | GET | `/{id}/case` | specialist | The visit, read only: saved notes, vitals, allergies, medicines, verified lab results. No phone number. |
-| GET | `/{id}/lab-reports/{order_id}` | specialist | Link to a verified lab report of this visit. |
+| GET | `/{id}/lab-reports/{order_id}` | specialist | The file of a verified lab report of this visit (HMS-R016). |
 | PUT | `/{id}/draft` | specialist | Saves a draft. |
 | POST | `/{id}/sign` | specialist | Final. `{findings?, advice?, suggested_medicines?, visit_needed?}`; `visit_needed` is `routine` or `urgent` when the specialist needs to see the patient. 422 without findings or `visit_needed`. |
 | POST | `/{id}/decline` | specialist | `{reason}`. |
@@ -1036,7 +1036,7 @@ whole table. By default they return today's rows (hospital time zone) plus older
 | --- | --- | --- |
 | visits | not `CLOSED` or `CANCELLED` | created |
 | pharmacy | not `dispensed` or `cancelled` | last change |
-| lab | not `completed`, `rejected` or `cancelled`; also completed today | ordered |
+| lab | not `completed` or `cancelled` (a rejected sample is still to be taken again); also completed today | ordered |
 | billing | `draft`, `pending`, `partially_paid` | created |
 
 - `date_from`, `date_to` (`YYYY-MM-DD`): every row of those days instead, whatever its status. 422 if reversed.
@@ -1065,6 +1065,21 @@ as `12-16`, and `unchecked` means that the test has limits but the result is not
 An alert is escalated when it has waited `escalation_minutes`, or at once when the visit has no doctor. It follows the
 visit's current doctor after a hand-over. When sex or age is unknown, every limit that cannot be ruled out applies.
 `GET /api/v1/lab` adds `critical_alert` (who was told, who acknowledged, when) to the order.
+
+## Lab report files, samples and verification (HMS-R016, HMS-R018)
+
+| Method | Path | Roles | Notes |
+| --- | --- | --- | --- |
+| POST | `/api/v1/lab/{order_id}/results/upload` | lab_technician, hospital_admin | Multipart `file`: PDF, JPEG or PNG up to 10 MB, judged by its content. Adds or replaces the report while the order is `result_ready`; a replaced file is kept. 413 too large, 422 wrong type, 409 before results or after verification, 503 not stored. Audited. |
+| GET | `/api/v1/lab/{order_id}/results/report` | doctor (own visits), lab_technician, hospital_admin | The file itself (`no-store`). It needs the staff login; there is no public link. 404 none, 503 missing or damaged. Before HMS-R016 this returned `{url}` of an outside service. |
+| POST | `/api/v1/lab/{order_id}/reject` | lab_technician, hospital_admin | `{reason}`, 3 to 500 characters, **required**. Only after a sample was collected (400). Audited with the reason. |
+| PATCH | `/api/v1/lab/{order_id}/status?new_status=` | lab_technician, hospital_admin | `sample_pending` after a rejection asks for a new sample; `sample_collected` records a sample with its number, time and collector, linked to the rejected one. |
+| POST | `/api/v1/lab/{order_id}/verify` | lab_technician, hospital_admin | 403 when a second person is required and the caller entered the results. |
+| GET, PUT | `/api/v1/lab/verification-settings` | lab_technician (read), hospital_admin | `{second_person, alone_from, alone_to}`; default off. Between the two times (HH:MM, hospital time, may pass midnight) one person may do both. Audited. |
+
+`result.report_url` is the path of the report file, or null. `GET /api/v1/lab` adds `samples` (`label` such as `S-000123`,
+`attempt`, `replaces_sample_id`, `collected_at`, `rejected_at`, `rejection_reason`) and `patient_arrival` (`status`,
+`presented_at`; null while the patient has not been sent to the lab).
 
 ## Follow-up recall (A-53)
 

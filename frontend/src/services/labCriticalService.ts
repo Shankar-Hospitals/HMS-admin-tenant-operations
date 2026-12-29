@@ -22,6 +22,13 @@ export interface CriticalAlertSettings {
   escalation_minutes: number
 }
 
+/** HMS-R018. Times are HH:MM, hospital time. */
+export interface LabVerificationSettings {
+  second_person: boolean
+  alone_from: string | null
+  alone_to: string | null
+}
+
 /** HMS-R017: critical lab results. */
 export const labCriticalService = {
   alerts: () => apiClient.get<CriticalAlert[]>('/lab/critical-alerts').then(r => r.data),
@@ -29,6 +36,8 @@ export const labCriticalService = {
   inform: (id: string, name: string) => apiClient.post(`/lab/critical-alerts/${id}/inform`, { name }).then(r => r.data),
   settings: () => apiClient.get<CriticalAlertSettings>('/lab/critical-settings').then(r => r.data),
   saveSettings: (data: CriticalAlertSettings) => apiClient.put<CriticalAlertSettings>('/lab/critical-settings', data).then(r => r.data),
+  verification: () => apiClient.get<LabVerificationSettings>('/lab/verification-settings').then(r => r.data),
+  saveVerification: (data: LabVerificationSettings) => apiClient.put<LabVerificationSettings>('/lab/verification-settings', data).then(r => r.data),
   saveLimits: (testId: string, limits: LabCriticalLimit[]) =>
     apiClient.put<{ limits: LabCriticalLimit[] }>(`/lab/tests/${testId}/critical-limits`, { limits }).then(r => r.data.limits),
 }

@@ -22,9 +22,7 @@ function Line({ label, value }: { label: string; value?: string | null }) {
 function CaseDetails({ data }: { data: OpinionCase }) {
   const { clinical, opinion } = data
   const openFile = useMutation({ mutationFn: (fileId: string) => opinionService.openFile(opinion.id, fileId) })
-  const openReport = useMutation({
-    mutationFn: async (orderId: string) => { window.open(await opinionService.labReportUrl(opinion.id, orderId), '_blank', 'noreferrer') },
-  })
+  const openReport = useMutation({ mutationFn: (orderId: string) => opinionService.openLabReport(opinion.id, orderId) })
   const diagnoses = [...(clinical.diagnosis ?? []), ...(clinical.provisional_diagnosis ?? [])]
     .map(d => [d.code, d.description].filter(Boolean).join(' ')).join('; ')
   const vitals = clinical.vitals ?? {}

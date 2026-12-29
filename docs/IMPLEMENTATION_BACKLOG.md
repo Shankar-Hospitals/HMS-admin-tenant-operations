@@ -927,6 +927,19 @@ confirmed. Older bills are unchanged.
 No migration. Worker job every two minutes, hold time 30 minutes (BD-08, not yet confirmed). Paid orders, and orders with
 an online payment request, keep their stock.
 
+### [x] HMS-R019 Documents are backed up with the database
+No migration. Every 15 minutes, encrypted for a key that is not on the server, each document stored once. Restore script,
+restore test and rehearsal in CI. A full dump each time instead of WAL archiving, because WAL would include the insurance
+app's database. The server still needs the key, the off-server target and one recorded restore test.
+
+### [x] HMS-R016 Lab report files stay inside the hospital
+Migration 0134 (`lab_report_files`). The outside service is removed. A report is fixed once the results are verified;
+corrections come with HMS-R050.
+
+### [x] HMS-R018 Samples, rejection reasons and second-person verification
+Migration 0135 (`lab_samples`). One sample number per order, also when its tests need different tubes. Second-person
+verification is a setting, off by default, with optional night hours (BD-04, not yet confirmed).
+
 ## Track A — Billing (weeks 3–6)
 
 ### [ ] A-13 Service/tariff master and rate plans — week 3

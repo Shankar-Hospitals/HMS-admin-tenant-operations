@@ -9,6 +9,8 @@ from app.models.tenant.consultation import Consultation, ConsultationVersion
 from app.models.tenant.prescription import Prescription, PrescriptionItem, PrescriptionVersion
 from app.models.tenant.lab_critical_alert import LabCriticalAlert
 from app.models.tenant.lab_order import LabOrder, LabResult
+from app.models.tenant.lab_report_file import LabReportFile
+from app.models.tenant.lab_sample import LabSample
 from app.models.tenant.lab_test_master import LabTestMaster
 from app.models.tenant.pharmacy_queue import PharmacyQueue
 from app.models.tenant.cashier_shift import CashierShift
@@ -105,7 +107,9 @@ __all__ = [
     "PrescriptionVersion",
     "LabCriticalAlert",
     "LabOrder",
+    "LabReportFile",
     "LabResult",
+    "LabSample",
     "LabTestMaster",
     "PharmacyQueue",
     "Invoice",

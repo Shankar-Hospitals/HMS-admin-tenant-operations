@@ -16,14 +16,14 @@ from app.api.dependencies import get_facility_id
 from app.core.dependencies import require_role
 from app.db.engine import get_session
 from app.models.tenant.doctor import Doctor
-from app.models.tenant.lab_order import LabOrder, LabResult
+from app.models.tenant.lab_order import LabOrder
 from app.models.tenant.specialist_opinion import SpecialistOpinion, SpecialistOpinionFile
 from app.models.tenant.visit import Visit
 from app.schemas.specialist_opinion import (
     OpinionCase, OpinionCreate, OpinionDraft, OpinionFees, OpinionFileRead, OpinionListItem, OpinionRead,
     OpinionReason, OpinionReceptionItem, OpinionSign,
 )
-from app.services import hospital_settings
+from app.services import hospital_settings, lab_reports
 from app.services import specialist_opinions as svc
 from app.services.appointment_status import actor_id
 from app.services.audit_service import record_audit
@@ -262,15 +262,13 @@ async def opinion_file(opinion_id: uuid.UUID, file_id: uuid.UUID, session: Async
 @router.get("/{opinion_id}/lab-reports/{order_id}")
 async def opinion_lab_report(opinion_id: uuid.UUID, order_id: uuid.UUID, session: AsyncSession = Depends(get_session),
                              current_user: dict = Depends(require_role(*DOCTOR))):
-    """A link to a verified lab report of this visit."""
-    from app.api.v1.lab import signed_report_url
-
+    """The file of a verified lab report of this visit (HMS-R016)."""
     opinion, _visit, _specialist = await _readable(session, opinion_id, current_user)
-    url = await session.scalar(select(LabResult.report_url).join(LabOrder, LabOrder.id == LabResult.lab_order_id).where(
+    found = await session.scalar(select(LabOrder.id).where(
         LabOrder.id == order_id, LabOrder.visit_id == opinion.visit_id, LabOrder.status.in_(svc.LAB_VISIBLE)))
-    if not url:
+    if found is None:
         raise HTTPException(status_code=404, detail="No report available for this order")
-    return {"url": signed_report_url(url)}
+    return await lab_reports.respond(session, order_id)
 
 
 @router.put("/{opinion_id}/draft", response_model=OpinionRead)

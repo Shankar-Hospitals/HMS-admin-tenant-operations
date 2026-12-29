@@ -57,7 +57,7 @@ class LabResult(Base):
     critical_flags: Mapped[Optional[dict]] = mapped_column(JSONB, nullable=True)
     # HMS-R017: {result key: {"level": "critical" | "abnormal" | "unchecked", "direction", "limit", "source"}}
     flags: Mapped[Optional[dict]] = mapped_column(JSONB, nullable=True)
-    # Relative path served under /uploads/lab/
+    # HMS-R016: where staff open the report file (LabReportFile), or null
     report_url: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
     reported_by_user_id: Mapped[Optional[uuid.UUID]] = mapped_column()
     reported_at: Mapped[datetime] = mapped_column(

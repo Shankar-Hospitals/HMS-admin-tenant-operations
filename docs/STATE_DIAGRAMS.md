@@ -31,6 +31,21 @@ stateDiagram-v2
     Back --> WithDoctor: POST /visits/{id}/call-back-in
 ```
 
+### Lab sample (HMS-R018)
+
+```mermaid
+stateDiagram-v2
+    [*] --> sample_pending: patient comes to the lab
+    sample_pending --> sample_collected: sample recorded with its number
+    sample_collected --> processing
+    sample_collected --> rejected: reason required
+    processing --> rejected: reason required
+    rejected --> sample_pending: take a new sample, linked to the rejected one
+    processing --> result_ready: results entered; the report file can be added or replaced
+    result_ready --> verified: by a second person when the hospital asks for it
+    verified --> completed
+```
+
 ### Critical lab result alert (HMS-R017)
 
 ```mermaid

@@ -397,6 +397,20 @@ export interface LabOrder {
     acknowledged_at?: string | null
     acknowledgement_note?: string | null
   } | null
+  /** HMS-R018: first to last. */
+  samples?: LabSample[]
+  /** HMS-R018: null while the patient has not been sent to the lab yet. */
+  patient_arrival?: { status: string; presented_at?: string | null } | null
+}
+
+export interface LabSample {
+  id: UUID
+  label: string
+  attempt: number
+  replaces_sample_id?: UUID | null
+  collected_at?: string | null
+  rejected_at?: string | null
+  rejection_reason?: string | null
 }
 
 /** HMS-R017 */

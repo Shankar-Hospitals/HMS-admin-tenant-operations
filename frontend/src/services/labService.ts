@@ -1,4 +1,5 @@
 import apiClient from './apiClient'
+import { openFile } from '@/lib/openFile'
 import type { LabOrder, LabResult } from '@/types/common'
 
 export interface LabResultPayload {
@@ -15,8 +16,8 @@ export const labService = {
   updateStatus: (orderId: string, new_status: string) =>
     apiClient.patch<LabOrder>(`/lab/${orderId}/status`, null, { params: { new_status } }).then(r => r.data),
 
-  rejectOrder: (orderId: string) =>
-    apiClient.post<LabOrder>(`/lab/${orderId}/reject`).then(r => r.data),
+  rejectOrder: (orderId: string, reason: string) =>
+    apiClient.post<LabOrder>(`/lab/${orderId}/reject`, { reason }).then(r => r.data),
 
   enterResults: (orderId: string, payload: LabResultPayload) =>
     apiClient.post<LabResult>(`/lab/${orderId}/results`, payload).then(r => r.data),
@@ -36,8 +37,5 @@ export const labService = {
   getResults: (orderId: string) =>
     apiClient.get<LabResult>(`/lab/${orderId}/results`).then(r => r.data),
 
-  getReportUrl: async (orderId: string): Promise<string> => {
-    const response = await apiClient.get(`/lab/${orderId}/results/report`)
-    return response.data.url
-  },
+  openReport: (orderId: string) => openFile(`/lab/${orderId}/results/report`),
 }

@@ -154,4 +154,4 @@ order:
   (A-05 #6).
 - Availability uses the tenant timezone, not each facility's (matters only with facilities in other timezones).
 - A wrongly marked no-show can be undone only by a hospital admin on the same day (A-10a).
-- Lab reports are still uploaded to Cloudinary until the next lab task.
+- Lab report files are stored in the uploads folder (`lab-reports/`) and are part of the backup (HMS-R016, HMS-R019).

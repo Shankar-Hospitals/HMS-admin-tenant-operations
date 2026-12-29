@@ -391,7 +391,7 @@ Priority: P0 must be fixed before the stage it blocks, P1 next, P2 useful, P3 la
 | Risks | Part-filled controlled drugs have extra rules; keep them blocked |
 | Rollback | Revert the PR |
 | Business approval required | Yes, BD-08 |
-| Status | Done, waiting for review |
+| Status | Done, merged 29 Dec |
 
 ### HMS-R014
 
@@ -415,7 +415,7 @@ Priority: P0 must be fixed before the stage it blocks, P1 next, P2 useful, P3 la
 | Risks | Old bills stay blank; do not rewrite them |
 | Rollback | Revert the PR |
 | Business approval required | Yes, BD-09 |
-| Status | Done, waiting for review |
+| Status | Done, merged 29 Dec |
 
 ### HMS-R015
 
@@ -439,7 +439,7 @@ Priority: P0 must be fixed before the stage it blocks, P1 next, P2 useful, P3 la
 | Risks | Release during payment; lock the dispense row |
 | Rollback | Turn off the job |
 | Business approval required | Yes, BD-08 |
-| Status | Done, waiting for review |
+| Status | Done, merged 29 Dec |
 
 ### HMS-R016
 
@@ -463,7 +463,7 @@ Priority: P0 must be fixed before the stage it blocks, P1 next, P2 useful, P3 la
 | Risks | Disk growth; monitor |
 | Rollback | Revert the PR |
 | Business approval required | No |
-| Status | Proposed, not started |
+| Status | Done, waiting for review |
 
 ### HMS-R017
 
@@ -487,7 +487,7 @@ Priority: P0 must be fixed before the stage it blocks, P1 next, P2 useful, P3 la
 | Risks | Wrong limits cause alarm fatigue; lab head must sign them off |
 | Rollback | Hospital setting to turn alerts off |
 | Business approval required | Yes, BD-03 |
-| Status | Done, waiting for review; the lab head must enter the limits |
+| Status | Done, merged 28 Dec; the lab head must enter the limits |
 
 ### HMS-R018
 
@@ -511,7 +511,7 @@ Priority: P0 must be fixed before the stage it blocks, P1 next, P2 useful, P3 la
 | Risks | A small lab may have one technician on night duty; make it a setting |
 | Rollback | Setting off |
 | Business approval required | Yes, BD-04 |
-| Status | Proposed, not started |
+| Status | Done, waiting for review; second-person verification is off until the hospital turns it on |
 
 ### HMS-R019
 
@@ -535,7 +535,7 @@ Priority: P0 must be fixed before the stage it blocks, P1 next, P2 useful, P3 la
 | Risks | Backup storage cost and access control |
 | Rollback | Keep the old job running until the new one is proven |
 | Business approval required | Yes, BD-10 |
-| Status | Proposed, not started |
+| Status | Done, waiting for review; the server needs its key, off-server target and a recorded restore test |
 
 ### HMS-R020
 

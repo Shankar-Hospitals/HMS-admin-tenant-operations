@@ -30,7 +30,7 @@ from app.models.tenant.pharmacy_dispense import PharmacyDispenseAllocation, Phar
 from app.models.tenant.prescription import PrescriptionItem
 from app.models.tenant.visit import Visit
 from app.schemas.invoice import RefundCreate
-from app.schemas.lab import LabResultCreate
+from app.schemas.lab import LabReject, LabResultCreate
 from app.schemas.pharmacy import PharmacyDispenseConfirm, PharmacyDispenseStart, PharmacyReservationRelease, PharmacyStatusUpdate
 from app.services.invoice_lines import LineInput, add_lines
 from app.services.patient_routing import expire_steps, present_step
@@ -327,7 +327,7 @@ def _lab(tenant, order_id, action):  # noqa: F811
     calls = {
         "result": lambda s: enter_lab_results(order_id, LabResultCreate(results={"CBC": "ok"}), session=s, **common),
         "verify": lambda s: verify_lab_results(order_id, None, session=s, **common),
-        "reject": lambda s: reject_lab_order(order_id, session=s, **common),
+        "reject": lambda s: reject_lab_order(order_id, LabReject(reason="Clotted"), session=s, **common),
     }
     return _call(tenant, calls.get(action) or (lambda s: update_lab_order_status(order_id, action, session=s, **common)))
 

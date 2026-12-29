@@ -15,7 +15,7 @@ import { zodFormResolver } from '@/lib/zodFormResolver'
 import { z } from 'zod'
 import { visitService, vitalsService, consultationService } from '@/services/visitService'
 import { patientService } from '@/services/patientService'
-import { labService } from '@/services/labService'
+import LabReportButton from '@/components/shared/LabReportButton'
 import { useWebSocket } from '@/hooks/useWebSocket'
 import { useRefreshSoon } from '@/hooks/useRefreshSoon'
 import type { Visit, Vitals, PatientHistoryItem, Consultation } from '@/types/common'
@@ -167,30 +167,6 @@ function DiagnosisSelector({ list = 'diagnoses', index, value, setValue }: { lis
         </div>
       )}
     </div>
-  )
-}
-
-function ReportButton({ orderId }: { orderId: string }) {
-  const [loading, setLoading] = useState(false)
-  return (
-    <button
-      disabled={loading}
-      onClick={async () => {
-        setLoading(true)
-        try {
-          const url = await labService.getReportUrl(orderId)
-          window.open(url, '_blank', 'noreferrer')
-        } finally {
-          setLoading(false)
-        }
-      }}
-      className="inline-flex items-center gap-1 text-xs text-blue-600 hover:underline mt-2 disabled:opacity-50"
-    >
-      <svg className="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-        <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M15.172 7l-6.586 6.586a2 2 0 102.828 2.828l6.414-6.586a4 4 0 00-5.656-5.656l-6.415 6.585a6 6 0 108.486 8.486L20.5 13" />
-      </svg>
-      {loading ? 'Opening…' : 'View Report'}
-    </button>
   )
 }
 
@@ -1113,7 +1089,7 @@ function PatientHistoryPanel({ history, loading }: { history: PatientHistoryItem
                             </div>
                           )}
                           {lo.result?.report_url && lo.id && (
-                            <ReportButton orderId={lo.id} />
+                            <LabReportButton orderId={lo.id} />
                           )}
                         </div>
                       ))}
