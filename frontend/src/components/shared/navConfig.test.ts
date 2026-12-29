@@ -135,7 +135,7 @@ describe('navConfig RBAC filtering', () => {
   it('hides groups and subsections with no visible children', () => {
     // Billing officer has no clinical/lab/administration access at all.
     const tree = filterNavTree(NAV_TREE, ctx({ role: 'billing_officer' }))
-    expect(domainLabels(tree)).toEqual(['Front Office', 'Inventory & Purchase', 'Billing & Finance', 'Reports'])
+    expect(domainLabels(tree)).toEqual(['Front Office', 'Billing & Finance', 'Reports'])
   })
 
   it('hides Pharmacy Dashboard without the required P34 permission', () => {

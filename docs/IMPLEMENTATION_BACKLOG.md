@@ -1047,6 +1047,12 @@ manager to the stock alerts, auditors to inventory counts. A module that the hos
 hospital admin and operations manager keep the dashboard. The store manager's menu now shows the Pharmacy Dashboard,
 which the server always allowed.
 
+### [x] HMS-R040 Duplicate and dead links
+The second cash shift route and the billing page's link to a nurse page that does not exist are gone. Billing officers
+are no longer offered Indents, which the server always refused them. An address without a screen says so instead of
+silently opening the home page. A test fails when two routes share an address or when a menu item, home or link leads
+nowhere.
+
 ### [ ] HMS-R069 One login, several roles
 Approved 29 Dec, after the planned Release 1 tasks. See the review backlog.
 

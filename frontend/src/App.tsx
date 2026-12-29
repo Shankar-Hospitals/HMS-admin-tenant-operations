@@ -1,5 +1,6 @@
 import { createBrowserRouter, RouterProvider, Routes, Route, Navigate, useNavigate } from 'react-router-dom'
 import ProtectedRoute from '@/components/shared/ProtectedRoute'
+import NotFoundPage from '@/components/shared/NotFoundPage'
 import RoleGuard from '@/components/shared/RoleGuard'
 import FeatureGuard from '@/components/shared/FeatureGuard'
 import AppLayout from '@/components/shared/Layout'
@@ -70,6 +71,8 @@ const ALL_STAFF = ['hospital_admin', 'receptionist', 'nurse', 'doctor', 'lab_tec
 // Operations manager: monitors operations (view only on most screens) and runs schedules, disruptions,
 // nurse roster and indent approval. No clinical screens, no billing.
 const OPS = ['operations_manager']
+// The API refuses indents to billing officers (HMS-R040).
+const INDENT = [...ALL_STAFF.filter(role => role !== 'billing_officer'), ...OPS]
 
 function SessionExpiredModal() {
   const { sessionExpired, logout } = useAuthStore()
@@ -152,9 +155,8 @@ function AppRoutes() {
             <Route path="/reports/clinical" element={<RoleGuard allowed={['doctor', ...ADMIN]}><ClinicalReportsPage /></RoleGuard>} />
             <Route path="/reports/mis" element={<RoleGuard allowed={['billing_officer', 'operations_manager', ...ADMIN]}><MisReportsPage /></RoleGuard>} />
             <Route path="/cash-shift" element={<RoleGuard allowed={['receptionist', 'billing_officer', 'nurse', 'pharmacist', 'operations_manager', ...ADMIN]}><CashShiftPage /></RoleGuard>} />
-            <Route path="/cash-shift" element={<RoleGuard allowed={['receptionist', 'billing_officer', 'nurse', 'pharmacist', ...ADMIN]}><CashShiftPage /></RoleGuard>} />
             <Route path="/billing/approvals" element={<FeatureGuard feature="billing"><RoleGuard allowed={BILLING}><BillingApprovalsPage /></RoleGuard></FeatureGuard>} />
-            <Route path="/indent" element={<RoleGuard allowed={[...ALL_STAFF, ...OPS]}><RequisitionsPage /></RoleGuard>} />
+            <Route path="/indent" element={<RoleGuard allowed={INDENT}><RequisitionsPage /></RoleGuard>} />
             <Route path="/admin/doctors" element={<RoleGuard allowed={ADMIN}><DoctorsAdminPage /></RoleGuard>} />
             <Route path="/admin/doctors/schedules" element={<RoleGuard allowed={[...ADMIN, ...OPS]}><DoctorSchedulesPage /></RoleGuard>} />
             <Route path="/admin/users" element={<RoleGuard allowed={['hospital_admin']}><UsersAdminPage /></RoleGuard>} />
@@ -167,10 +169,9 @@ function AppRoutes() {
             <Route path="/admin/pharmacy" element={<RoleGuard allowed={ADMIN}><PharmacyAdminPage /></RoleGuard>} />
             <Route path="/super/hospitals" element={<RoleGuard allowed={['super_admin']}><TenantsPage /></RoleGuard>} />
             <Route path="/change-password" element={<ChangePasswordPage />} />
+            <Route path="*" element={<NotFoundPage />} />
           </Route>
         </Route>
-
-        <Route path="*" element={<Navigate to="/" replace />} />
       </Routes>
     </>
   )

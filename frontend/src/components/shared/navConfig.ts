@@ -106,6 +106,8 @@ const PHARMACY_STOCK = ['pharmacist', 'store_manager', ...ADMIN]
 const PHARMACY_COUNT = [...PHARMACY_STOCK, 'auditor']
 const PROCUREMENT = ['store_manager', ...ADMIN]
 const OPS = ['operations_manager']
+// The API refuses indents to billing officers (HMS-R040).
+const INDENT = [...ALL_STAFF.filter(role => role !== 'billing_officer'), ...OPS]
 
 /**
  * Menu grouping follows the usual HMS module layout: Front Office → Clinical → Diagnostics → Pharmacy →
@@ -226,7 +228,7 @@ export const NAV_TREE: NavEntry[] = [
     label: 'Inventory & Purchase',
     icon: ShoppingCart,
     children: [
-      { kind: 'link', id: 'indents', label: 'Indents', to: '/indent', icon: ClipboardList, roles: [...ALL_STAFF, ...OPS] },
+      { kind: 'link', id: 'indents', label: 'Indents', to: '/indent', icon: ClipboardList, roles: INDENT },
       { kind: 'link', id: 'purchase-orders', label: 'Purchase Orders', to: '/admin/pharmacy/purchase-orders', icon: ShoppingCart, roles: [...PROCUREMENT, ...OPS] },
       { kind: 'link', id: 'goods-receipts', label: 'Goods Receipts', to: '/admin/pharmacy/goods-receipts', icon: PackagePlus, roles: [...PROCUREMENT, ...OPS] },
     ],
