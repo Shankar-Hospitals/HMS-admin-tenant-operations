@@ -97,22 +97,23 @@ async def pg(monkeypatch_module):
         await s.execute(text(f'SET search_path TO "{SCHEMA}", public'))
         return s
 
-    patient_id = uuid.uuid4()
     dept_a_id = uuid.uuid4()
     dept_b_id = uuid.uuid4()
     async with (await new_session()) as s:
         from app.models.tenant.patient import Patient as PatientModel
         now = datetime.now(timezone.utc)
-        s.add(PatientModel(
+        # HMS-R012: one patient's submissions wait for each other, so the numbering needs different patients
+        patient_ids = [uuid.uuid4() for _ in range(20)]
+        s.add_all(PatientModel(
             id=patient_id, uhid=f"UHID{uuid.uuid4().hex[:8].upper()}", first_name="Test", last_name="Patient",
             gender="male", phone="9000000000", created_at=now, updated_at=now,
-        ))
+        ) for patient_id in patient_ids)
         s.add(Department(id=dept_a_id, name="Dept A"))
         s.add(Department(id=dept_b_id, name="Dept B"))
         await s.commit()
 
     yield {
-        "new_session": new_session, "patient_id": patient_id, "engine": engine,
+        "new_session": new_session, "patient_ids": patient_ids, "engine": engine,
         "dept_a_id": dept_a_id, "dept_b_id": dept_b_id,
     }
 
@@ -125,11 +126,11 @@ async def pg(monkeypatch_module):
 async def test_twenty_concurrent_walkin_registrations_get_unique_sequential_tokens(pg):
     from app.api.v1.queue import issue_token
 
-    async def _one_registration():
+    async def _one_registration(patient_id):
         session = await pg["new_session"]()
         try:
             result = await issue_token(
-                QueueTokenCreate(patient_id=pg["patient_id"], queue_type="registration"),
+                QueueTokenCreate(patient_id=patient_id, queue_type="registration"),
                 session=session,
                 current_user=CURRENT_USER,
             )
@@ -137,7 +138,7 @@ async def test_twenty_concurrent_walkin_registrations_get_unique_sequential_toke
         finally:
             await session.close()
 
-    results = await asyncio.gather(*[_one_registration() for _ in range(20)])
+    results = await asyncio.gather(*[_one_registration(p) for p in pg["patient_ids"]])
 
     assert len(results) == 20
     assert len(set(results)) == 20, f"Duplicate token numbers issued: {results}"
@@ -151,11 +152,11 @@ async def test_department_scoped_tokens_are_independent(pg):
     dept_a = pg["dept_a_id"]
     dept_b = pg["dept_b_id"]
 
-    async def _register(department_id):
+    async def _register(department_id, patient_id):
         session = await pg["new_session"]()
         try:
             result = await issue_token(
-                QueueTokenCreate(patient_id=pg["patient_id"], queue_type="consultation", department_id=department_id),
+                QueueTokenCreate(patient_id=patient_id, queue_type="consultation", department_id=department_id),
                 session=session,
                 current_user=CURRENT_USER,
             )
@@ -163,8 +164,9 @@ async def test_department_scoped_tokens_are_independent(pg):
         finally:
             await session.close()
 
-    token_a1, token_a2 = await asyncio.gather(_register(dept_a), _register(dept_a))
-    token_b1 = await _register(dept_b)
+    first, second = pg["patient_ids"][:2]
+    token_a1, token_a2 = await asyncio.gather(_register(dept_a, first), _register(dept_a, second))
+    token_b1 = await _register(dept_b, first)
 
     # Department A gets its own 1..2 sequence; Department B starts independently at 1.
     assert sorted([token_a1, token_a2]) == [1, 2]

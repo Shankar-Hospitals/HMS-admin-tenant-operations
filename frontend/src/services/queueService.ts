@@ -10,6 +10,8 @@ export interface QueueTokenCreate {
   priority?: string
   priority_reason?: string
   waive_fee?: boolean
+  idempotency_key?: string          // HMS-R012: one per filled-in form; the same key returns the same token
+  second_visit_reason?: string      // HMS-R012: the patient already has an open visit with this doctor today
   walkin_override_reason?: string   // A-09: register a walk-in although the session is full
 }
 
@@ -18,7 +20,11 @@ export interface QueueTokenUpdate {
   doctor_id?: string
   priority?: string
   priority_reason?: string
+  walkin_override_reason?: string
 }
+
+/** HMS-R011: what a cancel or a change of doctor leaves for billing to do. Money is text, as sent. */
+export type DeskAnswer = QueueToken & { refund_due?: string; open_charges?: string }
 
 export const queueService = {
   list: (params?: { queue_type?: string; department_id?: string; status?: string }) =>
@@ -30,10 +36,10 @@ export const queueService = {
     apiClient.post<QueueToken>('/queue', data).then(r => r.data),
 
   edit: (tokenId: string, data: QueueTokenUpdate) =>
-    apiClient.patch<QueueToken>(`/queue/${tokenId}`, data).then(r => r.data),
+    apiClient.patch<DeskAnswer>(`/queue/${tokenId}`, data).then(r => r.data),
 
   cancel: (tokenId: string, notes: string) =>
-    apiClient.post<QueueToken>(`/queue/${tokenId}/cancel`, { notes }).then(r => r.data),
+    apiClient.post<DeskAnswer>(`/queue/${tokenId}/cancel`, { notes }).then(r => r.data),
 
   updateStatus: (tokenId: string, status: string) =>
     apiClient.patch<QueueToken>(`/queue/${tokenId}/status`, { status }).then(r => r.data),

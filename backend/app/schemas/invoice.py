@@ -113,6 +113,7 @@ class BillingWorkItem(BaseModel):
     total: Decimal = Decimal("0")
     paid_amount: Decimal = Decimal("0")
     balance: Decimal = Decimal("0")
+    refund_due: Decimal = Decimal("0")      # HMS-R011: collected for a visit that was cancelled at the desk
     receipt_number: Optional[str] = None
     created_at: datetime
 

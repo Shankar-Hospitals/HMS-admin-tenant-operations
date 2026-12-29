@@ -13,7 +13,7 @@ from app.models.tenant.doctor import Doctor
 from app.models.tenant.invoice import Invoice
 from app.models.tenant.patient import Patient
 from app.models.tenant.queue_token import QueueToken
-from app.models.tenant.visit import Visit
+from app.models.tenant.visit import Visit, VisitStatus
 from app.schemas.invoice import BillingWorkItem
 from app.services import patient_search, worklist
 
@@ -69,6 +69,12 @@ async def bills(session: AsyncSession, facility_id: uuid.UUID, *, state: str, ol
     return await _present(session, rows, without_bill)
 
 
+def _refund_due(bill: Invoice, visit: Visit) -> Decimal:
+    if visit.status != VisitStatus.CANCELLED.value or bill.status == "cancelled":
+        return Decimal("0")
+    return Decimal(str(bill.paid_amount or 0)) - Decimal(str(bill.refunded_amount or 0))
+
+
 async def _present(session: AsyncSession, invoices: list[Invoice], without_bill: list[Visit]) -> list[BillingWorkItem]:
     visits = await worklist.load(session, Visit, (i.visit_id for i in invoices)) | {v.id: v for v in without_bill}
     patients = await worklist.load(session, Patient, (v.patient_id for v in visits.values()))
@@ -82,5 +88,5 @@ async def _present(session: AsyncSession, invoices: list[Invoice], without_bill:
                                token_no=tokens.get(visit.id), doctor_name=doctor.full_name if doctor else None, **bill)
 
     return [item(visits[i.visit_id], id=i.id, status=i.status, source=i.source, total=i.total, paid_amount=i.paid_amount,
-                 balance=i.balance, receipt_number=i.receipt_number, created_at=i.created_at) for i in invoices] + [
+                 balance=i.balance, refund_due=_refund_due(i, visits[i.visit_id]), receipt_number=i.receipt_number, created_at=i.created_at) for i in invoices] + [
         item(v, id=v.id, status="no_bill", created_at=v.created_at) for v in without_bill]

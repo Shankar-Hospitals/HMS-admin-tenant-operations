@@ -80,7 +80,7 @@ def _patient(tenant):
 
 def _check_in(tenant, patient_id, doctor_id, waive=False):
     payload = QueueTokenCreate(patient_id=patient_id, doctor_id=doctor_id, waive_fee=waive,
-                               walkin_override_reason="test")
+                               walkin_override_reason="test", second_visit_reason="test")
     token = _call(tenant, lambda s: issue_token(payload, session=s, current_user=_user(tenant)))
     [visit] = _run(_fetch(tenant[0], "SELECT id, follow_up_of_visit_id FROM visits WHERE id = :v", v=token.visit_id))
     [bill] = _run(_fetch(tenant[0], "SELECT total, status, payment_method FROM invoices WHERE visit_id = :v",
@@ -139,7 +139,7 @@ def test_two_check_ins_at_once_use_the_last_free_follow_up_only_once(tenant):
 
         async def one():
             async with maker() as s:
-                payload = QueueTokenCreate(patient_id=patient_id, doctor_id=doctor_id, walkin_override_reason="t")
+                payload = QueueTokenCreate(patient_id=patient_id, doctor_id=doctor_id, walkin_override_reason="t", second_visit_reason="t")
                 return await issue_token(payload, session=s, current_user=_user(tenant))
         try:
             return await asyncio.gather(one(), one())

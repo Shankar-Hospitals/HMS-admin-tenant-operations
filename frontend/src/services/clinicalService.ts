@@ -112,6 +112,7 @@ export interface BillingWorkItem {
   total: string
   paid_amount: string
   balance: string
+  refund_due?: string
   receipt_number?: string
   created_at: string
 }

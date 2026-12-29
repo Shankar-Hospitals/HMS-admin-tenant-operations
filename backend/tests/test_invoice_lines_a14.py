@@ -228,7 +228,7 @@ def _patient(schema):
 def _walkin(schema, doctor_id, waive_fee=False, patient_id=None):
     patient_id = patient_id or _patient(schema)
     payload = QueueTokenCreate(patient_id=patient_id, doctor_id=doctor_id, queue_type="registration",
-                               waive_fee=waive_fee)
+                               waive_fee=waive_fee, second_visit_reason="test")
     token = _run(_with_session(schema, lambda s: issue_token(payload, session=s, current_user=_user(schema, "receptionist"))))
     return token.visit_id, patient_id
 

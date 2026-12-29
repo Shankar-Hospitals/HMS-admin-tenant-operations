@@ -123,3 +123,11 @@ async def allocate_and_create_token(
     raise TokenAllocationConflict(
         "Could not allocate a unique token number after multiple attempts"
     ) from last_error
+
+
+async def move_token_to_scope(session: AsyncSession, token: QueueToken, tenant_timezone: str | None) -> None:
+    """HMS-R011: give a token that changes department the next number there (the caller has set the department)."""
+    scope, day = resolve_scope(token.queue_type, token.department_id), tenant_local_date(tenant_timezone)
+    number = await _allocate_token_number(session, scope, day)
+    token.token_scope, token.token_date, token.token_no = scope, day, number
+    await session.flush()

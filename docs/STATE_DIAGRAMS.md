@@ -14,6 +14,7 @@ stateDiagram-v2
     REGISTERED --> CANCELLED
     WAITING_FOR_NURSE --> CANCELLED
     IN_PRE_VITAL --> CANCELLED
+    WAITING_FOR_DOCTOR --> CANCELLED: token cancelled at the desk (HMS-R011)
     IN_CONSULTATION --> CANCELLED
 ```
 
@@ -124,6 +125,10 @@ stateDiagram-v2
     pending --> cancelled
     paid --> refunded
 ```
+
+Cancelling a token (HMS-R011) cancels the visit, its appointment and a visit bill with only the unpaid consultation fee,
+without a separate approval. A part-paid one is reduced to what was collected and becomes `paid`, so that billing can
+return the money with a credit note.
 
 One live visit bill per visit; after `cancelled`/`refunded` the next charge opens a new one.
 

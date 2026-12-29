@@ -1,14 +1,15 @@
-import { useState, useCallback, useEffect, useMemo } from 'react'
+import { useState, useCallback, useEffect, useMemo, useRef } from 'react'
 import { useLocation, useNavigate, useSearchParams } from 'react-router-dom'
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
 import { useWebSocket } from '@/hooks/useWebSocket'
 import { useRefreshSoon } from '@/hooks/useRefreshSoon'
-import { queueService } from '@/services/queueService'
+import { queueService, type DeskAnswer } from '@/services/queueService'
 import { patientService } from '@/services/patientService'
 import { useFollowUpEligibility } from '@/services/patientClinicalService'
 import { departmentService, doctorService, billingService, type QueueBill } from '@/services/clinicalService'
 import { RegisterPatientModal } from '@/components/shared/RegisterPatientModal'
 import type { Doctor, Patient, QueueToken } from '@/types/common'
+import { newKey } from '@/lib/newKey'
 import { issueErrorFrom, type IssueError } from './issueError'
 import { isUrgentPriority, type NewVisitState } from './newVisit'
 import { useViewOnly } from '@/hooks/useViewOnly'
@@ -60,6 +61,12 @@ export default function QueuePage() {
   const [editDoctorId, setEditDoctorId] = useState<string>('')
   const [editPriority, setEditPriority] = useState<string>('')
   const [editPriorityReason, setEditPriorityReason] = useState('')
+
+  const [editError, setEditError] = useState<IssueError | null>(null)
+  const [editOverride, setEditOverride] = useState('')
+  const [secondVisitReason, setSecondVisitReason] = useState('')
+  const [deskNotice, setDeskNotice] = useState('')
+  const formKey = useRef('')
 
   const [showRegisterModal, setShowRegisterModal] = useState(false)
 
@@ -183,9 +190,14 @@ export default function QueuePage() {
     setPayMode('cash')
     setIssueError(null)
     setOverrideReason('')
+    setSecondVisitReason('')
   }
 
+  // One key per form that was reviewed: a double click or a retry after a lost answer gets the same token.
+  const reviewIssue = () => { formKey.current = newKey(); setIssueStep('confirm') }
+
   const needsOverride = issueError?.kind === 'session_full'
+  const needsSecondVisit = issueError?.kind === 'open_visit'
 
   const { mutate: issueToken, isPending: issuing } = useMutation({
     mutationFn: () => queueService.issue({
@@ -195,7 +207,10 @@ export default function QueuePage() {
       doctor_id: selectedDoctorId || undefined,
       priority,
       priority_reason: priorityReason || undefined,
-      walkin_override_reason: needsOverride && overrideReason.trim() ? overrideReason.trim() : undefined,
+      idempotency_key: formKey.current || undefined,
+      // Both can be asked for, one after the other, so a reason once given stays in the request.
+      second_visit_reason: secondVisitReason.trim() || undefined,
+      walkin_override_reason: overrideReason.trim() || undefined,
     }),
     onError: (error) => setIssueError(issueErrorFrom(error)),
     onSuccess: (token) => {
@@ -212,22 +227,35 @@ export default function QueuePage() {
     },
   })
 
+  // HMS-R011: the visit, appointment and bill changed with the token.
+  const afterDeskChange = (answer: DeskAnswer, before?: QueueToken) => {
+    for (const key of ['queue', 'queue-bills', 'visits', 'appointments']) qc.invalidateQueries({ queryKey: [key] })
+    const patient = answer.patient_name ?? `Token ${answer.token_no}`
+    const notes = [
+      before && before.token_no !== answer.token_no && `${patient} has a new token number: ${answer.token_no}.`,
+      Number(answer.refund_due) > 0 && `₹${answer.refund_due} is to be returned to ${patient}. Send the patient to billing.`,
+      Number(answer.open_charges) > 0 && `₹${answer.open_charges} of other charges for ${patient} is still open. Tell billing.`,
+    ].filter(Boolean)
+    setDeskNotice(notes.join(' '))
+  }
+
   const { mutate: editMut, isPending: editing } = useMutation({
     mutationFn: () => queueService.edit(editToken!.id, {
       department_id: editDeptId || undefined,
       doctor_id: editDoctorId || undefined,
       priority: editPriority || undefined,
       priority_reason: editPriorityReason || undefined,
+      walkin_override_reason: editOverride.trim() || undefined,
     }),
-    meta: { failed: 'The token was not changed.' },
-    onSuccess: () => { qc.invalidateQueries({ queryKey: ['queue'] }); setEditToken(null) },
+    onError: (error) => setEditError(issueErrorFrom(error, 'The token was not changed.')),
+    onSuccess: (answer) => { afterDeskChange(answer, editToken!); setEditToken(null) },
   })
 
   const { mutate: cancelMut, isPending: cancelling } = useMutation({
     mutationFn: () => queueService.cancel(cancelToken!.id, cancelNotes),
     meta: { failed: 'The token was not cancelled.' },
-    onSuccess: () => {
-      qc.invalidateQueries({ queryKey: ['queue'] })
+    onSuccess: (answer) => {
+      afterDeskChange(answer)
       setCancelToken(null)
       setCancelStep('confirm')
       setCancelNotes('')
@@ -268,6 +296,8 @@ export default function QueuePage() {
   const cancelledTokens = tokens.filter(t => t.status === 'cancelled')
 
   const openEdit = (token: QueueToken) => {
+    setEditError(null)
+    setEditOverride('')
     setEditToken(token)
     setEditDeptId(token.department_id ?? '')
     setEditDoctorId(token.doctor_id ?? '')
@@ -299,6 +329,12 @@ export default function QueuePage() {
         </button>}
       </div>
       <ViewOnlyBanner />
+      {deskNotice && (
+        <div role="status" className="flex items-start justify-between gap-3 rounded-lg border border-amber-300 bg-amber-50 px-4 py-3 text-sm text-amber-900">
+          <span>{deskNotice}</span>
+          <button type="button" onClick={() => setDeskNotice('')} className="font-medium underline">Close</button>
+        </div>
+      )}
       {canBillProcedures && <ProceduresToBill />}
       {canBillProcedures && <OpinionDesk />}
 
@@ -651,7 +687,7 @@ export default function QueuePage() {
                 </button>
                 <button
                   disabled={!selectedPatient}
-                  onClick={() => setIssueStep('confirm')}
+                  onClick={reviewIssue}
                   className="flex-1 bg-primary text-white py-2.5 rounded-lg text-sm font-medium hover:bg-primary/90 disabled:opacity-50"
                 >
                   Review & Confirm
@@ -778,8 +814,21 @@ export default function QueuePage() {
                 )}
 
                 {issueError && (
-                  <div role="alert" className={`rounded-xl px-4 py-3 text-sm ${needsOverride ? 'bg-amber-50 border border-amber-200 text-amber-800' : 'bg-red-50 border border-red-200 text-red-700'}`}>
+                  <div role="alert" className={`rounded-xl px-4 py-3 text-sm ${needsOverride || needsSecondVisit ? 'bg-amber-50 border border-amber-200 text-amber-800' : 'bg-red-50 border border-red-200 text-red-700'}`}>
                     <p>{issueError.message}</p>
+                    {needsSecondVisit && (
+                      <label className="block mt-2 text-xs font-medium text-amber-900">
+                        Reason for a second visit today
+                        <textarea
+                          value={secondVisitReason}
+                          onChange={e => setSecondVisitReason(e.target.value)}
+                          maxLength={500}
+                          rows={2}
+                          className="mt-1 block w-full border border-amber-300 rounded-lg px-3 py-2 text-sm text-gray-900"
+                          placeholder="e.g. Came back with a new complaint"
+                        />
+                      </label>
+                    )}
                     {needsOverride && (
                       <label className="block mt-2 text-xs font-medium text-amber-900">
                         Override reason (required to register anyway)
@@ -797,18 +846,20 @@ export default function QueuePage() {
                 )}
 
                 <div className="flex gap-3 pt-1">
-                  <button onClick={() => { setIssueStep('form'); setIssueError(null); setOverrideReason('') }}
+                  <button onClick={() => { setIssueStep('form'); setIssueError(null); setOverrideReason(''); setSecondVisitReason('') }}
                     className="flex-1 border border-gray-300 text-gray-700 py-2.5 rounded-lg text-sm font-medium hover:bg-gray-50">
                     Back
                   </button>
                   <button
-                    disabled={issuing || (needsOverride && !overrideReason.trim())}
+                    disabled={issuing || (needsOverride && !overrideReason.trim()) || (needsSecondVisit && !secondVisitReason.trim())}
                     onClick={() => issueToken()}
                     className="flex-1 bg-primary text-white py-2.5 rounded-lg text-sm font-medium hover:bg-primary/90 disabled:opacity-50"
                   >
                     {issuing
                       ? 'Issuing…'
-                      : needsOverride
+                      : needsSecondVisit
+                        ? 'Issue a second token'
+                        : needsOverride
                         ? 'Register anyway (override)'
                         : (fee > 0 && !waiveFee && pay === 'cash')
                         ? 'Issue Token & Collect Cash'
@@ -868,9 +919,25 @@ export default function QueuePage() {
                   ) : (
                     <select value={editDoctorId} onChange={e => setEditDoctorId(e.target.value)}
                       className="w-full border border-gray-300 rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-primary/30">
-                      <option value="">— No change —</option>
+                      <option value="">{editDeptId === (editToken.department_id ?? '') ? '— No change —' : '— Select doctor —'}</option>
                       {editDeptDoctors.map((d: Doctor) => <option key={d.id} value={d.id}>{d.full_name}</option>)}
                     </select>
+                  )}
+                </div>
+              )}
+              {editDoctorId && editDoctorId !== editToken.doctor_id && (
+                <p className="text-xs text-gray-600">The visit, the appointment and the consultation fee move to this doctor.</p>
+              )}
+              {editError && (
+                <div role="alert" className="rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700">
+                  <p>{editError.message}</p>
+                  {editError.kind === 'session_full' && (
+                    <label className="block mt-2 text-xs font-medium">
+                      Override reason (required to move anyway)
+                      <textarea value={editOverride} onChange={e => setEditOverride(e.target.value)} maxLength={500} rows={2}
+                        placeholder="e.g. Doctor agreed to see the patient"
+                        className="mt-1 block w-full border border-red-300 rounded-lg px-3 py-2 text-sm text-gray-900" />
+                    </label>
                   )}
                 </div>
               )}
@@ -880,7 +947,7 @@ export default function QueuePage() {
                   Cancel
                 </button>
                 <button
-                  disabled={editing}
+                  disabled={editing || (editError?.kind === 'session_full' && !editOverride.trim())}
                   onClick={() => editMut()}
                   className="flex-1 bg-primary text-white py-2.5 rounded-lg text-sm font-medium hover:bg-primary/90 disabled:opacity-50"
                 >
@@ -910,7 +977,7 @@ export default function QueuePage() {
                       <p className="text-sm text-gray-500">Token #{cancelToken.token_no} — {cancelToken.patient_name}</p>
                     </div>
                   </div>
-                  <p className="text-sm text-gray-600">Do you want to cancel this visit? This action cannot be undone.</p>
+                  <p className="text-sm text-gray-600">The visit, the appointment and the unpaid bill are cancelled together. This cannot be undone.</p>
                 </div>
                 <div className="px-5 pb-5 flex gap-3">
                   <button
