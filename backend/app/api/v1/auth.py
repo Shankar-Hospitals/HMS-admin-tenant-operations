@@ -157,7 +157,7 @@ async def login(payload: LoginRequest, session: AsyncSession = Depends(get_sessi
         facility_id = await _load_login_facility(tenant, session)
         extra_claims = {
             "role": user.role,
-            "extra_roles": user_roles.valid_extras(user.role, user.extra_roles),
+            "extra_roles": user_roles.valid_extras(user.role, getattr(user, "extra_roles", None)),
             "tenant_id": str(user.tenant_id),
             "tenant_schema": tenant.schema_name,
             "hospital_name": tenant.hospital_name,
@@ -257,7 +257,7 @@ async def refresh(payload: RefreshRequest, session: AsyncSession = Depends(get_s
         facility_id = await _load_login_facility(tenant, session)
         extra_claims = {
             "role": user.role,
-            "extra_roles": user_roles.valid_extras(user.role, user.extra_roles),
+            "extra_roles": user_roles.valid_extras(user.role, getattr(user, "extra_roles", None)),
             "tenant_id": str(user.tenant_id),
             "tenant_schema": tenant.schema_name,
             "hospital_name": tenant.hospital_name,
@@ -365,7 +365,7 @@ async def change_password(
         facility_id = await _load_login_facility(tenant, session)
         extra_claims = {
             "role": user.role,
-            "extra_roles": user_roles.valid_extras(user.role, user.extra_roles),
+            "extra_roles": user_roles.valid_extras(user.role, getattr(user, "extra_roles", None)),
             "tenant_id": str(user.tenant_id),
             "tenant_schema": tenant.schema_name,
             "hospital_name": tenant.hospital_name,
