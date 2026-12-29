@@ -13,6 +13,7 @@ import { serverMessage } from '@/lib/serverMessage'
 import SignInDetails from '@/components/shared/SignInDetails'
 import { SEND_VIA, type SendVia } from '@/lib/signInMessage'
 import { nurseDeptService } from '@/services/nurseDeptService'
+import ListTable from '@/components/shared/ListTable'
 
 // ── Zod schemas ───────────────────────────────────────────────────────────────
 
@@ -273,7 +274,7 @@ export default function UsersAdminPage() {
         <p className="text-sm text-gray-400 py-8 text-center">No staff users found</p>
       ) : (
         <div className="border border-gray-200 rounded-lg overflow-hidden">
-          <table className="min-w-full divide-y divide-gray-200 text-sm">
+          <ListTable actions className="min-w-full divide-y divide-gray-200 text-sm">
             <thead className="bg-gray-50">
               <tr>
                 {['Full Name', 'Email', 'Username', 'Phone', 'Role', 'Status', 'Actions'].map(h => (
@@ -348,7 +349,7 @@ export default function UsersAdminPage() {
                 </tr>
               ))}
             </tbody>
-          </table>
+          </ListTable>
         </div>
       )}
 
@@ -360,7 +361,7 @@ export default function UsersAdminPage() {
             <p className="text-xs text-gray-400">Each nurse can manage multiple departments</p>
           </div>
           <div className="border border-gray-200 rounded-lg overflow-hidden">
-            <table className="min-w-full divide-y divide-gray-200 text-sm">
+            <ListTable className="min-w-full divide-y divide-gray-200 text-sm">
               <thead className="bg-gray-50">
                 <tr>
                   {['Nurse', 'Assigned Departments', 'Add Department'].map(h => (
@@ -421,7 +422,7 @@ export default function UsersAdminPage() {
                   )
                 })}
               </tbody>
-            </table>
+            </ListTable>
           </div>
         </div>
       )}

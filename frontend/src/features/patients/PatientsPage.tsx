@@ -9,6 +9,7 @@ import PatientConsentPanel from '@/features/privacy/PatientConsentPanel'
 import CertificatesPanel from '@/features/certificates/CertificatesPanel'
 import { useAuthStore } from '@/features/auth/authStore'
 import ListState, { StaleNote } from '@/components/shared/ListState'
+import ListTable from '@/components/shared/ListTable'
 
 export default function PatientsPage() {
   const viewOnly = useViewOnly()
@@ -81,7 +82,7 @@ export default function PatientsPage() {
 
       {/* Patient list */}
       <div className="bg-white rounded-xl border border-gray-200 overflow-hidden">
-        <table className="w-full text-sm">
+        <ListTable actions className="w-full text-sm">
           <thead className="bg-gray-50 border-b border-gray-200">
             <tr>
               {['UHID', 'Name', 'Phone', 'Gender', 'Blood Group', 'Status', 'Actions'].map(h => (
@@ -119,7 +120,7 @@ export default function PatientsPage() {
               </tr>
             ))}
           </tbody>
-        </table>
+        </ListTable>
       </div>
 
       {/* Patient detail panel */}

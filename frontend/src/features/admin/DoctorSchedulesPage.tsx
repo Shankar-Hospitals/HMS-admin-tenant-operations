@@ -70,7 +70,7 @@ export default function DoctorSchedulesPage() {
     <div className="p-6 max-w-7xl mx-auto space-y-6">
       <div className="flex items-start justify-between gap-4">
         <div><h1 className="text-xl font-semibold text-gray-900">Doctor Schedules</h1><p className="text-sm text-gray-500 mt-1">Configure recurring consultation sessions and preview valid availability.</p></div>
-        <select value={doctorId} onChange={e => setDoctorId(e.target.value)} className="border border-gray-300 rounded-lg px-3 py-2 text-sm min-w-64">
+        <select value={doctorId} onChange={e => setDoctorId(e.target.value)} className="border border-gray-300 rounded-lg px-3 py-2 text-sm w-full sm:w-auto sm:min-w-64">
           <option value="">Select doctor</option>{doctors.map(d => <option key={d.id} value={d.id}>{d.full_name} · {d.specialization}</option>)}
         </select>
       </div>

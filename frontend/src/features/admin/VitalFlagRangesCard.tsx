@@ -5,6 +5,7 @@
 import { useEffect, useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { vitalsService, type VitalFlagRanges } from '@/services/visitService'
+import ListTable from '@/components/shared/ListTable'
 
 const LABELS: Record<string, string> = {
   spo2: 'SpO2 (%)', bp_systolic: 'Systolic BP (mmHg)', bp_diastolic: 'Diastolic BP (mmHg)', pulse: 'Pulse (bpm)',
@@ -35,7 +36,7 @@ export default function VitalFlagRangesCard() {
     <section aria-label="Abnormal vitals ranges" className="rounded-xl border border-gray-200 bg-white p-5 space-y-3 text-sm">
       <h2 className="font-semibold text-gray-900">Abnormal vitals ranges</h2>
       <p className="text-gray-600">Flag a value below Low or above High. Leave a box empty to turn that limit off.</p>
-      <table className="text-sm">
+      <ListTable cards={false} className="text-sm">
         <thead><tr className="text-left text-gray-500"><th className="pr-4 font-medium">Vital</th><th className="pr-2 font-medium">Low</th><th className="font-medium">High</th></tr></thead>
         <tbody>
           {Object.keys(draft).map(field => (
@@ -48,7 +49,7 @@ export default function VitalFlagRangesCard() {
             </tr>
           ))}
         </tbody>
-      </table>
+      </ListTable>
       <div className="flex items-center gap-2">
         <button type="button" disabled={save.isPending || !data} onClick={() => save.mutate()}
           className="rounded bg-primary px-3 py-1.5 text-sm text-white disabled:opacity-50">Save ranges</button>

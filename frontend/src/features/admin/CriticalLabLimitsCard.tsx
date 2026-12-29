@@ -8,6 +8,7 @@ import { errorMessage } from '@/features/pharmacy/errorMessage'
 import { labCriticalService } from '@/services/labCriticalService'
 import { masterDataService, type LabTestMaster } from '@/services/masterDataService'
 import type { LabCriticalLimit } from '@/types/common'
+import ListTable from '@/components/shared/ListTable'
 
 type Row = { sex: '' | 'male' | 'female'; age_from: string; age_to: string; low: string; high: string }
 const EMPTY: Row = { sex: '', age_from: '', age_to: '', low: '', high: '' }
@@ -98,7 +99,7 @@ function LimitsEditor({ test }: { test: LabTestMaster }) {
   return (
     <div className="space-y-2">
       <p className="font-medium text-gray-900">{test.name}{test.unit ? `, in ${test.unit}` : ''}{test.reference_range ? ` (normal ${test.reference_range})` : ''}</p>
-      <table>
+      <ListTable cards={false}>
         <thead><tr className="text-left text-gray-500">{['Below', 'Above', 'Sex', 'From age', 'To age', ''].map(h => <th key={h} className="pr-3 font-medium">{h}</th>)}</tr></thead>
         <tbody>
           {rows.map((row, i) => (
@@ -116,7 +117,7 @@ function LimitsEditor({ test }: { test: LabTestMaster }) {
             </tr>
           ))}
         </tbody>
-      </table>
+      </ListTable>
       <p className="text-xs text-gray-500">Ages in years; leave empty for all ages. &quot;To age&quot; is not included.</p>
       <div className="flex items-center gap-3">
         <button type="button" onClick={() => setRows(all => [...all, EMPTY])} className="rounded border border-gray-300 px-3 py-1.5">Add line</button>

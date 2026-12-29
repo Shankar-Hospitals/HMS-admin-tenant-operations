@@ -18,6 +18,7 @@ import type { LabOrder, LabResultFlag, Visit } from '@/types/common'
 import { flagLabel } from '@/features/lab/criticalText'
 import ListState from '@/components/shared/ListState'
 import { localDay } from '@/lib/localDay'
+import ListTable from '@/components/shared/ListTable'
 
 interface ResultEncounter {
   visit: Visit
@@ -239,7 +240,7 @@ export default function DoctorLabResultsPage() {
                 <p className="text-red-600 text-sm">Could not load lab results. Please try again.</p>
               </div>
             ) : filteredRows.length > 0 ? (
-              <table className="w-full divide-y divide-gray-200">
+              <ListTable className="w-full divide-y divide-gray-200">
                 <thead className="bg-gray-50">
                   <tr>
                     <th className="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">Test Code</th>
@@ -272,7 +273,7 @@ export default function DoctorLabResultsPage() {
                     </tr>
                   ))}
                 </tbody>
-              </table>
+              </ListTable>
             ) : (
               <div className="text-center py-12">
                 <p className="text-gray-500 text-sm">No lab results found for this visit.</p>

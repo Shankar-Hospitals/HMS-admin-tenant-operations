@@ -15,6 +15,7 @@ import apiClient from '@/services/apiClient'
 import { tenantService } from '@/services/tenantService'
 import { CopyButton } from '@/components/shared/CopyButton'
 import { useViewOnly } from '@/hooks/useViewOnly'
+import ListTable from '@/components/shared/ListTable'
 
 interface StaffRole { role: string; count: number }
 interface DeptStat { name: string; total: number; completed: number; in_progress: number }
@@ -420,8 +421,8 @@ export default function AdminDashboard() {
           <span className="text-sm font-semibold text-gray-700">Department Performance</span>
           <span className="text-xs text-gray-400">All-time visits</span>
         </div>
-        <div className="overflow-x-auto">
-          <table className="w-full text-sm">
+        <div>
+          <ListTable className="w-full text-sm">
             <thead>
               <tr className="bg-gray-50">
                 <th className="px-5 py-2.5 text-left text-xs font-semibold text-gray-500 uppercase tracking-wide">Department</th>
@@ -459,7 +460,7 @@ export default function AdminDashboard() {
                 )
               })}
             </tbody>
-          </table>
+          </ListTable>
         </div>
       </div>
 

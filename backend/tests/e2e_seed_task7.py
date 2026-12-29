@@ -291,6 +291,7 @@ async def seed():
             TenantFeature(id=uuid.uuid4(), tenant_id=TENANT_A_ID, feature="opd_queue", enabled=True),
             TenantFeature(id=uuid.uuid4(), tenant_id=TENANT_A_ID, feature="pharmacy", enabled=True),
             TenantFeature(id=uuid.uuid4(), tenant_id=TENANT_A_ID, feature="nurse_roster", enabled=True),
+            *[TenantFeature(id=uuid.uuid4(), tenant_id=TENANT_A_ID, feature=name, enabled=True) for name in ("appointments", "vitals", "lab")],
         ])
         await session.commit()
 

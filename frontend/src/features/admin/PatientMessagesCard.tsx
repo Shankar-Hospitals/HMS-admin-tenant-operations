@@ -5,6 +5,7 @@ import ListState from '@/components/shared/ListState'
 import LoadMore from '@/components/shared/LoadMore'
 import { useWorklist } from '@/hooks/useWorklist'
 import { patientMessageService } from '@/services/patientMessageService'
+import ListTable from '@/components/shared/ListTable'
 
 const useSummary = () => useQuery({
   queryKey: ['patient-messages', 'summary'], queryFn: () => patientMessageService.summary(), refetchInterval: 60_000,
@@ -53,7 +54,7 @@ export default function PatientMessagesCard() {
       <h2 className="font-semibold text-gray-900">Messages to patients</h2>
       <ListState list={summary} isEmpty={!days.length} empty={null} what="The message count">
         <StuckNote stuck={summary.data?.stuck ?? 0} />
-        <table className="w-full text-sm">
+        <ListTable actions className="w-full text-sm">
           <thead className="text-left text-xs text-gray-500">
             <tr>{['Day', 'Failed', 'Sent', 'Waiting', 'Not sent: patient did not agree', ''].map(h => <th key={h} className="py-1 pr-4 font-medium">{h}</th>)}</tr>
           </thead>
@@ -72,7 +73,7 @@ export default function PatientMessagesCard() {
               </tr>
             ))}
           </tbody>
-        </table>
+        </ListTable>
         {day && <FailedMessages day={day} name={dayName(day, days.findIndex(d => d.day === day))} />}
       </ListState>
     </section>

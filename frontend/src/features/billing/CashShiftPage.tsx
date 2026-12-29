@@ -7,6 +7,7 @@ import { useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { cashShiftService } from '@/services/cashShiftService'
 import { useAuthStore } from '@/features/auth/authStore'
+import ListTable from '@/components/shared/ListTable'
 
 const MODES = ['cash', 'upi', 'card', 'insurance']
 const REPORT_ROLES = ['billing_officer', 'hospital_admin']
@@ -52,7 +53,7 @@ export default function CashShiftPage() {
       ) : (
         <div className="rounded-xl border border-gray-200 bg-white p-5 space-y-3">
           <p className="text-sm text-gray-600">Open since {new Date(shift.opened_at).toLocaleString()} · float ₹{shift.opening_float}</p>
-          <table className="w-full text-sm">
+          <ListTable cards={false} className="w-full text-sm">
             <thead><tr className="text-left text-gray-500"><th>Mode</th><th>Recorded</th><th>Refunded</th><th>Counted</th></tr></thead>
             <tbody>
               {MODES.map(mode => (
@@ -66,7 +67,7 @@ export default function CashShiftPage() {
                 </tr>
               ))}
             </tbody>
-          </table>
+          </ListTable>
           <textarea aria-label="Remarks" placeholder="Remarks (required when the count differs)" value={remarks}
             onChange={e => setRemarks(e.target.value)} className="w-full rounded-lg border border-gray-300 px-3 py-2 text-sm" />
           <button onClick={() => close.mutate()} disabled={close.isPending}

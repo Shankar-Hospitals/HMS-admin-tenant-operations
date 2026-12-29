@@ -12,6 +12,7 @@ import {
   type NoShowGroup,
   type RevenueGroup,
 } from '@/services/misReportService'
+import ListTable from '@/components/shared/ListTable'
 
 type Tab = 'census' | 'revenue' | 'collections' | 'no-shows'
 const FINANCE_ROLES = ['billing_officer', 'hospital_admin']
@@ -36,7 +37,7 @@ function Table({ title, head, rows }: { title: string; head: string[]; rows: (st
     <section className="rounded-lg border border-gray-200 bg-white">
       <h2 className="border-b px-4 py-2 text-sm font-semibold text-gray-800">{title}</h2>
       {rows.length === 0 ? <p className="px-4 py-6 text-sm text-gray-500">No records in this period.</p> : (
-        <table className="w-full text-sm">
+        <ListTable cards={false} className="w-full text-sm">
           <thead className="bg-gray-50 text-left text-gray-600">
             <tr>{head.map((h, i) => <th key={h} className={`px-4 py-2 font-medium ${i ? 'text-right' : ''}`}>{h}</th>)}</tr>
           </thead>
@@ -45,7 +46,7 @@ function Table({ title, head, rows }: { title: string; head: string[]; rows: (st
               <tr key={n} className="border-t">{r.map((c, i) => <td key={i} className={`px-4 py-2 ${i ? 'text-right tabular-nums' : ''}`}>{c}</td>)}</tr>
             ))}
           </tbody>
-        </table>
+        </ListTable>
       )}
     </section>
   )

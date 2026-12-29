@@ -617,7 +617,7 @@ export default function PrescriptionPage() {
       </div>
     ) : (
     <div className="p-6 max-w-4xl space-y-6">
-      <div className="flex items-center justify-between">
+      <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
           <h1 className="text-2xl font-semibold text-gray-900">Prescription Builder</h1>
           {visit && (
@@ -705,7 +705,7 @@ export default function PrescriptionPage() {
               <p className="px-5 py-4 text-xs text-gray-400">No medicines added. Click "Add Medicine" to add.</p>
             ) : fields.map((field, i) => (
               <div key={field.id} className="px-5 py-4 space-y-3">
-                <div className="flex items-center justify-between">
+                <div className="flex flex-wrap items-center justify-between gap-3">
                   <span className="text-xs font-semibold text-gray-400 uppercase">Medicine {i + 1}</span>
                   <button type="button" onClick={() => remove(i)} aria-label={`Remove medicine ${i + 1}`} className="text-gray-400 hover:text-red-500">
                     <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
@@ -714,8 +714,8 @@ export default function PrescriptionPage() {
                   </button>
                 </div>
 
-                <div className="grid grid-cols-2 gap-3">
-                  <div className="col-span-2">
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                  <div className="sm:col-span-2">
                     <label className="block text-xs font-medium text-gray-600 mb-1">Drug Name *</label>
                     <Controller control={control} name={`medicines.${i}.name`} render={({ field }) => <MedicineSelector index={i} value={field.value} departmentId={visit?.department_id} setValue={(name, value) => setValue(name as never, value as never)} />} />
                     <input type="hidden" {...register(`medicines.${i}.medicine_master_id`)} />
@@ -742,7 +742,7 @@ export default function PrescriptionPage() {
                     <input {...register(`medicines.${i}.dose`)} placeholder="e.g. 500mg" className={rx_input(!!errors.medicines?.[i]?.dose)} />
                   </div>
 
-                  <div className="col-span-2">
+                  <div className="sm:col-span-2">
                     <label className="block text-xs font-medium text-gray-600 mb-1">Frequency *</label>
                     <Controller
                       control={control}
@@ -753,7 +753,7 @@ export default function PrescriptionPage() {
                     />
                   </div>
 
-                  <div className="col-span-2">
+                  <div className="sm:col-span-2">
                     <label className="block text-xs font-medium text-gray-600 mb-1">Food Instruction</label>
                     <div className="flex flex-wrap gap-3">
                       {FOOD_INSTRUCTIONS.map(opt => (
@@ -791,7 +791,7 @@ export default function PrescriptionPage() {
                     </select>
                   </div>
 
-                  <div className="col-span-2">
+                  <div className="sm:col-span-2">
                     <label className="block text-xs font-medium text-gray-600 mb-1">Notes</label>
                     <input {...register(`medicines.${i}.notes`)} placeholder="e.g. Take after food" className={rx_input(false)} />
                   </div>
@@ -823,7 +823,7 @@ export default function PrescriptionPage() {
             <div className="divide-y divide-gray-100">
               {labFields.map((field, i) => (
                 <div key={field.id} className="px-5 py-3">
-                  <div className="flex items-center gap-3">
+                  <div className="flex flex-wrap items-center gap-3">
                     <div className="flex-1">
                       <LabTestSelector
                         index={i}
@@ -901,7 +901,7 @@ export default function PrescriptionPage() {
             </div>
           </div>
         )}
-        {!locked && <div className="flex gap-3">
+        {!locked && <div className="flex flex-wrap gap-3">
           <button type="button" onClick={backToConsultation}
             className="border border-gray-300 text-gray-700 px-5 py-2.5 rounded-lg text-sm font-medium hover:bg-gray-50">
             Back

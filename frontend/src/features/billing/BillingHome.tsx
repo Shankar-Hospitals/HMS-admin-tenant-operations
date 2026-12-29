@@ -10,6 +10,7 @@ import LoadMore from '@/components/shared/LoadMore'
 import { ProceduresToBill } from '@/features/procedures/ProcedurePanels'
 import OpinionDesk from '@/features/opinions/OpinionDesk'
 import ListState from '@/components/shared/ListState'
+import ListTable from '@/components/shared/ListTable'
 
 const TABS: { id: BillState; label: string; empty: string }[] = [
   { id: 'unpaid', label: 'Unpaid', empty: 'No unpaid bills.' },
@@ -102,7 +103,7 @@ export default function BillingHome() {
         </p>
       }>
         <div className="overflow-x-auto rounded-xl border border-gray-200 bg-white">
-          <table className="w-full text-sm">
+          <ListTable actions className="w-full text-sm">
             <thead className="bg-gray-50 text-left text-xs text-gray-600">
               <tr>{['Patient', 'Token', 'Bill', 'Total', 'Paid', 'Balance'].map(h => <th key={h} className="px-4 py-2 font-medium">{h}</th>)}<th className="px-4 py-2"><span className="sr-only">Action</span></th></tr>
             </thead>
@@ -122,7 +123,7 @@ export default function BillingHome() {
                 </tr>
               ))}
             </tbody>
-          </table>
+          </ListTable>
         </div>
       </ListState>
       <LoadMore list={list} label="Show more bills" />

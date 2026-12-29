@@ -6,6 +6,7 @@ import { useState } from 'react'
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
 import apiClient from '@/services/apiClient'
 import { CopyButton } from '@/components/shared/CopyButton'
+import ListTable from '@/components/shared/ListTable'
 
 // ── Types ─────────────────────────────────────────────────────────────────────
 
@@ -869,7 +870,7 @@ export default function TenantsPage() {
         <div className="text-center py-16 text-gray-400 text-sm">Loading tenants…</div>
       ) : (
         <div className="bg-white rounded-xl border border-gray-200 overflow-hidden">
-          <table className="w-full text-sm">
+          <ListTable actions className="w-full text-sm">
             <thead className="bg-gray-50 border-b border-gray-200">
               <tr>
                 <th className="text-left px-4 py-3 text-xs font-semibold text-gray-500 uppercase tracking-wide">Hospital</th>
@@ -934,7 +935,7 @@ export default function TenantsPage() {
                 </tr>
               )}
             </tbody>
-          </table>
+          </ListTable>
         </div>
       )}
 

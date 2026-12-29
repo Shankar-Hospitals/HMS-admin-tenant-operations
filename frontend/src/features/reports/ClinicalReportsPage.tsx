@@ -2,6 +2,7 @@
 import { useState } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import { clinicalReportService, type TimeStats } from '@/services/clinicalReportService'
+import ListTable from '@/components/shared/ListTable'
 
 const inputCls = 'rounded border border-gray-300 px-2 py-1 text-sm'
 const fmt = (v: number | null | undefined, unit = ' min') => (v == null ? '—' : `${v}${unit}`)
@@ -61,7 +62,7 @@ export default function ClinicalReportsPage() {
         <section aria-label="Top diagnoses" className="rounded-xl border border-gray-200 bg-white">
           <p className="border-b border-gray-100 px-4 py-2 text-xs text-gray-500">{top.data.completed_consultations} completed consultations</p>
           {top.data.rows.length === 0 ? <p className="px-4 py-3 text-sm text-gray-400">No diagnoses in this period.</p> : (
-            <table className="w-full text-sm">
+            <ListTable cards={false} className="w-full text-sm">
               <thead><tr className="text-left text-xs text-gray-500">
                 {groupBy && <th className="px-4 py-2">{groupBy === 'doctor' ? 'Doctor' : 'Department'}</th>}
                 <th className="px-4 py-2">#</th><th className="px-4 py-2">ICD-10</th><th className="px-4 py-2">Diagnosis</th>
@@ -77,7 +78,7 @@ export default function ClinicalReportsPage() {
                   </tr>
                 ))}
               </tbody>
-            </table>
+            </ListTable>
           )}
         </section>
       )}

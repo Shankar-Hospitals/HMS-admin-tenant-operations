@@ -4,6 +4,7 @@ import { isViewOnlyRole } from '@/hooks/useViewOnly'
 import { AlertTriangle, ArrowRight, CheckCircle2, PackageCheck, ShieldAlert } from 'lucide-react'
 import { useAuthStore } from '@/features/auth/authStore'
 import { p32Service, type Recall, type Transfer } from '@/services/p32Service'
+import ListTable from '@/components/shared/ListTable'
 
 const messageOf = (error: unknown) => typeof error === 'object' && error && 'response' in error
   ? String((error as { response?: { data?: { detail?: string } } }).response?.data?.detail || 'Request failed')
@@ -56,7 +57,7 @@ function RecallPanel({ user, actionKey, done, failed }: PanelProps) {
       {selected.status === 'DRAFT' && manager && selected.initiated_by !== user?.id && <button disabled={pending} onClick={() => approve.mutate(selected)} className="rounded-lg bg-primary px-4 py-2 text-white">Approve recall</button>}
       {selected.status === 'DRAFT' && manager && selected.initiated_by === user?.id && <p className="text-amber-700">A different authorized manager must approve this recall.</p>}
       {selected.status === 'ACTIVE' && manager && <div className="flex flex-wrap gap-2"><select aria-label="Resolution action" value={resolution} onChange={(event) => setResolution(event.target.value)} className="rounded border p-2"><option value="SUPPLIER_RETURN">Supplier return</option><option value="APPROVED_RELEASE">Approved release</option><option value="DISPOSAL">Disposal</option></select><input aria-label="Resolution reason" value={resolutionReason} onChange={(event) => setResolutionReason(event.target.value)} className="min-w-72 rounded border p-2" /><button disabled={pending || resolutionReason.length < 10} onClick={() => resolve.mutate(selected)} className="rounded bg-primary px-4 py-2 text-white">Resolve recall</button></div>}
-      <h3 className="font-semibold">Affected dispensing and patients</h3>{patients.isLoading ? <p>Loading affected patients...</p> : patients.data?.length ? <div className="overflow-x-auto"><table className="w-full text-sm"><thead><tr><th>UHID</th><th>Patient</th><th>Phone</th><th>Quantity</th><th>Status</th></tr></thead><tbody>{patients.data.map((row) => <tr key={row.dispense_id}><td>{row.uhid}</td><td>{row.patient_name}</td><td>{row.phone}</td><td>{row.dispensed_quantity}</td><td>{row.notification_status}</td></tr>)}</tbody></table></div> : <p className="text-gray-500">No affected dispensing history.</p>}
+      <h3 className="font-semibold">Affected dispensing and patients</h3>{patients.isLoading ? <p>Loading affected patients...</p> : patients.data?.length ? <div><ListTable className="w-full text-sm"><thead><tr><th>UHID</th><th>Patient</th><th>Phone</th><th>Quantity</th><th>Status</th></tr></thead><tbody>{patients.data.map((row) => <tr key={row.dispense_id}><td>{row.uhid}</td><td>{row.patient_name}</td><td>{row.phone}</td><td>{row.dispensed_quantity}</td><td>{row.notification_status}</td></tr>)}</tbody></ListTable></div> : <p className="text-gray-500">No affected dispensing history.</p>}
     </section>}
   </div>
 }

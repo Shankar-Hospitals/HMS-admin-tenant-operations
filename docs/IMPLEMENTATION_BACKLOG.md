@@ -995,6 +995,12 @@ visits only by their current status names; `frontend/src/lib/visitStatus.ts` rea
 at the token desk and at check-in no longer counts a cancelled visit or today's open one. The deprecated dispatch route stays
 until the check in `docs/API.md` finds no old names.
 
+### [x] HMS-R032 Lists on tablets and phones
+No migration. `components/shared/ListTable` is the one table for lists: below 1024 px each row becomes a labelled card, above
+it the table scrolls sideways with the action column fixed. Use it for every new list, with `cards={false}` for grids of
+figures. Appointments, consultation and prescription pages stack on a phone. `e2e/lists-on-small-screens.spec.ts` checks that
+every control is in reach at 390, 820, 1024 and 1366 px.
+
 ### [ ] HMS-R069 One login, several roles
 Approved 29 Dec, after the planned Release 1 tasks. See the review backlog.
 

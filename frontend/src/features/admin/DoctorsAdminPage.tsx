@@ -13,6 +13,7 @@ import type { Department, Doctor } from '@/types/common'
 import { departmentService, doctorService } from '@/services/clinicalService'
 import SignInDetails from '@/components/shared/SignInDetails'
 import { SEND_VIA, type SendVia } from '@/lib/signInMessage'
+import ListTable from '@/components/shared/ListTable'
 
 // ── Zod schemas ───────────────────────────────────────────────────────────────
 
@@ -206,7 +207,7 @@ function DepartmentsTab() {
         <p className="text-sm text-gray-400 py-8 text-center">No departments found</p>
       ) : (
         <div className="border border-gray-200 rounded-lg overflow-hidden">
-          <table className="min-w-full divide-y divide-gray-200 text-sm">
+          <ListTable actions className="min-w-full divide-y divide-gray-200 text-sm">
             <thead className="bg-gray-50">
               <tr>
                 {['Name', 'Description', 'Status', ''].map(h => (
@@ -239,7 +240,7 @@ function DepartmentsTab() {
                 </tr>
               ))}
             </tbody>
-          </table>
+          </ListTable>
         </div>
       )}
 
@@ -437,7 +438,7 @@ function DoctorsTab({ departments }: { departments: Department[] }) {
         <p className="text-sm text-gray-400 py-8 text-center">No doctors found</p>
       ) : (
         <div className="border border-gray-200 rounded-lg overflow-hidden">
-          <table className="min-w-full divide-y divide-gray-200 text-sm">
+          <ListTable actions className="min-w-full divide-y divide-gray-200 text-sm">
             <thead className="bg-gray-50">
               <tr>
                 {['Name', 'Specialization', 'Department', 'Fee', 'Exp.', 'Status', ''].map(h => (
@@ -488,7 +489,7 @@ function DoctorsTab({ departments }: { departments: Department[] }) {
                 </tr>
               ))}
             </tbody>
-          </table>
+          </ListTable>
         </div>
       )}
 

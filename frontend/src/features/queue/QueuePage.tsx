@@ -21,6 +21,7 @@ import OpinionDesk from '@/features/opinions/OpinionDesk'
 import { useAuthStore } from '@/features/auth/authStore'
 import PriorityBadge from '@/components/shared/PriorityBadge'
 import ListState, { StaleNote } from '@/components/shared/ListState'
+import ListTable from '@/components/shared/ListTable'
 
 const STATUS_BADGE: Record<string, string> = {
   checked_in: 'bg-blue-50 text-blue-700',
@@ -305,8 +306,8 @@ export default function QueuePage() {
   }
 
   return (
-    <div className="p-6 space-y-6">
-      <div className="flex items-center justify-between">
+    <div className="p-4 sm:p-6 space-y-6">
+      <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
           <h1 className="text-2xl font-semibold text-gray-900">OPD Queue Dashboard</h1>
           <p className="text-sm text-gray-500 mt-0.5">Real-time patient queue management</p>
@@ -366,7 +367,7 @@ export default function QueuePage() {
 
       {/* Token table — active only */}
       <div className="bg-white rounded-xl border border-gray-200 overflow-hidden">
-        <table className="w-full text-sm">
+        <ListTable actions className="w-full text-sm">
           <thead className="bg-gray-50 border-b border-gray-200">
             <tr>
               {['Token', 'Priority', 'Patient', 'Phone', 'Department', 'Doctor', 'Status', 'Payment', 'Issued', 'Actions'].map(h => (
@@ -428,7 +429,8 @@ export default function QueuePage() {
                       <button
                         onClick={() => openEdit(token)}
                         title="Edit token"
-                        className="p-1 rounded text-gray-400 hover:text-blue-600 hover:bg-blue-50 transition-colors"
+                        aria-label={`Edit token ${token.token_no}`}
+                        className="p-2 lg:p-1 rounded text-gray-500 hover:text-blue-600 hover:bg-blue-50 transition-colors"
                       >
                         <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                           <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M11 5H6a2 2 0 00-2 2v11a2 2 0 002 2h11a2 2 0 002-2v-5m-1.414-9.414a2 2 0 112.828 2.828L11.828 15H9v-2.828l8.586-8.586z" />
@@ -437,7 +439,8 @@ export default function QueuePage() {
                       <button
                         onClick={() => openCancel(token)}
                         title="Cancel visit"
-                        className="p-1 rounded text-gray-400 hover:text-red-600 hover:bg-red-50 transition-colors"
+                        aria-label={`Cancel visit, token ${token.token_no}`}
+                        className="p-2 lg:p-1 rounded text-gray-500 hover:text-red-600 hover:bg-red-50 transition-colors"
                       >
                         <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                           <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M6 18L18 6M6 6l12 12" />
@@ -449,7 +452,7 @@ export default function QueuePage() {
               </tr>
             ))}
           </tbody>
-        </table>
+        </ListTable>
       </div>
 
       {/* Completed records — collapsible */}
@@ -474,7 +477,7 @@ export default function QueuePage() {
 
           {showCompleted && (
             <div className="bg-white overflow-x-auto">
-              <table className="w-full text-sm">
+              <ListTable className="w-full text-sm">
                 <thead className="bg-gray-50 border-b border-gray-200">
                   <tr>
                     {['Token', 'Patient', 'Phone', 'Department', 'Doctor', 'Payment', 'Completed'].map(h => (
@@ -504,7 +507,7 @@ export default function QueuePage() {
                     </tr>
                   ))}
                 </tbody>
-              </table>
+              </ListTable>
             </div>
           )}
         </div>
@@ -532,7 +535,7 @@ export default function QueuePage() {
 
           {showCancelled && (
             <div className="bg-white overflow-x-auto">
-              <table className="w-full text-sm">
+              <ListTable className="w-full text-sm">
                 <thead className="bg-gray-50 border-b border-gray-200">
                   <tr>
                     {['Token', 'Patient', 'Phone', 'Department', 'Doctor', 'Reason', 'Issued'].map(h => (
@@ -557,7 +560,7 @@ export default function QueuePage() {
                     </tr>
                   ))}
                 </tbody>
-              </table>
+              </ListTable>
             </div>
           )}
         </div>

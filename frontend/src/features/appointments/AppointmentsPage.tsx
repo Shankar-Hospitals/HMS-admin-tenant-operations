@@ -920,9 +920,9 @@ export default function AppointmentsPage() {
   }
 
   return (
-    <div className="p-6 max-w-7xl mx-auto">
+    <div className="p-4 sm:p-6 max-w-7xl mx-auto">
       {/* Header */}
-      <div className="flex items-start justify-between mb-6">
+      <div className="flex flex-wrap items-start justify-between gap-3 mb-6">
         <div>
           <h1 className="text-xl font-semibold text-gray-900">Appointments</h1>
           <p className="text-sm text-gray-500 mt-0.5">Schedule, manage and check-in patients</p>
@@ -937,13 +937,13 @@ export default function AppointmentsPage() {
       <div className="mb-4"><ViewOnlyBanner /></div>
 
       {/* Date navigator */}
-      <div className="flex items-center gap-4 mb-5">
+      <div className="flex flex-wrap items-center gap-2 sm:gap-4 mb-5">
         <button onClick={prevDay} className="p-1.5 rounded hover:bg-gray-100 text-gray-500">
           <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
             <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M15 19l-7-7 7-7" />
           </svg>
         </button>
-        <div className="flex items-center gap-3">
+        <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
           <input
             type="date"
             value={selectedDate}
@@ -968,7 +968,7 @@ export default function AppointmentsPage() {
       </div>
 
       {/* Stats chips */}
-      <div className="flex gap-3 mb-5">
+      <div className="flex flex-wrap gap-2 sm:gap-3 mb-5">
         {[
           { label: 'Total', value: counts.total, color: 'bg-gray-100 text-gray-700' },
           { label: 'Checked In', value: counts.checkedIn, color: 'bg-yellow-100 text-yellow-700' },
@@ -981,15 +981,15 @@ export default function AppointmentsPage() {
         ))}
       </div>
 
-      <div className="flex gap-6">
+      <div className="flex flex-col lg:flex-row gap-6">
         {/* Appointment list */}
-        <div className="flex-1">
+        <div className="flex-1 min-w-0">
           {/* Doctor filter */}
           <div className="mb-3">
             <select
               value={filterDoctorId}
               onChange={e => setFilterDoctorId(e.target.value)}
-              className="px-3 py-2 border border-gray-200 rounded-lg text-sm text-gray-700 focus:outline-none focus:ring-2 focus:ring-primary/30 w-64"
+              className="px-3 py-2 border border-gray-200 rounded-lg text-sm text-gray-700 focus:outline-none focus:ring-2 focus:ring-primary/30 w-full sm:w-64"
             >
               <option value="">All Doctors</option>
               {doctors.map(d => (
@@ -1020,7 +1020,7 @@ export default function AppointmentsPage() {
               {appointments.map(appt => (
                 <div
                   key={appt.id}
-                  className="bg-white border border-gray-200 rounded-xl px-5 py-4 flex items-center gap-4 hover:border-gray-300 transition-colors"
+                  className="bg-white border border-gray-200 rounded-xl px-4 sm:px-5 py-4 flex flex-wrap xl:flex-nowrap items-center gap-x-4 gap-y-3 hover:border-gray-300 transition-colors"
                 >
                   {/* Time */}
                   <div className="w-14 text-center flex-shrink-0">
@@ -1034,7 +1034,7 @@ export default function AppointmentsPage() {
 
                   {/* Patient / Doctor */}
                   <div className="flex-1 min-w-0">
-                    <p className="text-sm font-medium text-gray-900 truncate">
+                    <p className="text-sm font-medium text-gray-900 break-words">
                       {appt.patient_name ?? '—'}
                     </p>
                     {appt.patient_uhid && (
@@ -1050,7 +1050,7 @@ export default function AppointmentsPage() {
                   <StatusBadge status={appt.status} />
 
                   {/* Actions */}
-                  <div className="flex items-center gap-2 flex-shrink-0">
+                  <div className="flex flex-wrap items-center gap-2 w-full xl:w-auto xl:flex-shrink-0">
                     {!viewOnly && (appt.status === 'scheduled' || appt.status === 'confirmed') && (
                       <>
                         <button
@@ -1103,7 +1103,7 @@ export default function AppointmentsPage() {
         </div>
 
         {/* Slot grid sidebar */}
-        <div className="w-64 flex-shrink-0">
+        <div className="w-full lg:w-64 flex-shrink-0">
           <div className="bg-white border border-gray-200 rounded-xl p-4 sticky top-6">
             <SlotGrid
               doctorId={filterDoctorId}

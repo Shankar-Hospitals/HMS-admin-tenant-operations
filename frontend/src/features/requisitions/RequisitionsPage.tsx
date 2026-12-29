@@ -6,6 +6,7 @@ import { useAuthStore } from '@/features/auth/authStore'
 import { useWebSocket } from '@/hooks/useWebSocket'
 import ListState from '@/components/shared/ListState'
 import { localDay } from '@/lib/localDay'
+import ListTable from '@/components/shared/ListTable'
 
 // ── Types ──────────────────────────────────────────────────────────────────
 
@@ -669,8 +670,8 @@ export default function RequisitionsPage() {
             </div>
           </div>
         ) : (
-          <div className="overflow-x-auto">
-            <table className="w-full text-sm">
+          <div>
+            <ListTable actions className="w-full text-sm">
               <thead>
                 <tr className="bg-gray-50 border-b border-gray-100">
                   <th className="text-left px-4 py-3 text-xs font-semibold text-gray-500 uppercase tracking-wide">#Indent</th>
@@ -723,7 +724,7 @@ export default function RequisitionsPage() {
                   </tr>
                 ))}
               </tbody>
-            </table>
+            </ListTable>
           </div>
         )}
       </div>

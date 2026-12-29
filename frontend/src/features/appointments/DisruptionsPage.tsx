@@ -7,6 +7,7 @@ import {
   type AffectedAppointment, type Alternative, type Disruption, type DisruptionType,
 } from '@/services/disruptionService'
 import ListState from '@/components/shared/ListState'
+import ListTable from '@/components/shared/ListTable'
 
 /** A-12: front desk — doctor delays, blocked periods and leave, and the affected patients. */
 
@@ -146,7 +147,7 @@ export default function DisruptionsPage() {
             )}
           </div>
           {affected.isLoading ? <p className="text-sm text-gray-400">Loading…</p> : (
-            <table className="w-full text-sm">
+            <ListTable actions className="w-full text-sm">
               <thead className="text-xs text-gray-500 text-left"><tr><th /><th className="py-1">Time</th><th>Expected</th><th>Patient</th><th>State</th><th /></tr></thead>
               <tbody className="divide-y divide-gray-100">{affected.data?.map(a => {
                 const state = affectedState(a)
@@ -162,7 +163,7 @@ export default function DisruptionsPage() {
                   </tr>
                 )
               })}</tbody>
-            </table>
+            </ListTable>
           )}
           {moving && (
             <div className="border border-blue-200 bg-blue-50 rounded-lg p-3 text-sm">

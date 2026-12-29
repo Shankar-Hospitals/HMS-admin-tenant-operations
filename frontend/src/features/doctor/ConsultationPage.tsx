@@ -39,6 +39,7 @@ import { clearPicture, clearScreen, usePatientScreen } from '@/features/patient-
 import { usePatientScreenSetting } from '@/features/patient-screen/usePatientScreenSetting'
 import PriorityBadge from '@/components/shared/PriorityBadge'
 import ListState from '@/components/shared/ListState'
+import ListTable from '@/components/shared/ListTable'
 
 const NO_VISITS: Visit[] = []
 const COMPLETED_STATUSES = 'CONSULTATION_COMPLETED,CLOSED'
@@ -533,9 +534,9 @@ export default function ConsultationPage() {
   const withDoctor = inConsultationVisits.filter(v => !v.test_wait)
 
   return (
-    <div className="p-6 space-y-6 flex gap-6">
+    <div className="p-4 sm:p-6 flex flex-col md:flex-row gap-6">
       {/* Left: patient queue */}
-      <fieldset disabled={queueLocked} aria-label="Patient lists" className="w-72 min-w-0 shrink-0 space-y-3">
+      <fieldset disabled={queueLocked} aria-label="Patient lists" className="w-full md:w-60 lg:w-72 min-w-0 shrink-0 space-y-3">
         <div>
           <h2 className="text-sm font-semibold text-gray-700">
             Patients for Consultation
@@ -671,7 +672,7 @@ export default function ConsultationPage() {
       </fieldset>
 
       {/* Right: consultation form */}
-      <div className="flex-1 space-y-5">
+      <div className="flex-1 min-w-0 space-y-5">
         <PatientScreenControl visit={selectedVisit} />
         {callInError && (
           <p role="alert" className="text-sm text-red-700 bg-red-50 border border-red-200 rounded-lg px-3 py-2">{callInError}</p>
@@ -681,7 +682,7 @@ export default function ConsultationPage() {
           if (match) void keepNotesThen(match, match.test_wait ? callBackIn : resumeVisit)
         }} />
         {keptNotice && <p role="status" className="text-sm text-emerald-800">{keptNotice}</p>}
-        <div className="flex items-center justify-between">
+        <div className="flex flex-wrap items-center justify-between gap-3">
           <h1 className="text-2xl font-semibold text-gray-900">
             {selectedVisit ? `Consultation — ${selectedVisit.patient_name}` : 'Doctor Consultation'}
           </h1>
@@ -763,7 +764,7 @@ export default function ConsultationPage() {
             {vitals && (
               <div className="bg-gradient-to-r from-blue-50 to-indigo-50 border border-blue-100 rounded-xl p-4">
                 <h3 className="text-xs font-semibold text-blue-600 uppercase tracking-wide mb-3">Vitals</h3>
-                <div className="grid grid-cols-4 gap-4">
+                <div className="grid grid-cols-2 sm:grid-cols-4 gap-4">
                   <VitalChip label="BP" value={vitals.bp_systolic && vitals.bp_diastolic ? `${vitals.bp_systolic}/${vitals.bp_diastolic}` : '—'} unit="mmHg" />
                   <VitalChip label="Temp" value={vitals.temperature != null ? (Math.round((vitals.temperature * 9/5 + 32) * 10) / 10).toString() : '—'} unit="°F" />
                   <VitalChip label="SpO₂" value={vitals.spo2?.toString() ?? '—'} unit="%" />
@@ -855,7 +856,7 @@ export default function ConsultationPage() {
               </SoapField>
 
               <SoapField label="Follow-up Date">
-                <div className="flex items-center gap-3">
+                <div className="flex flex-wrap items-center gap-3">
                   <input {...register('follow_up_date')} type="date"
                     className="border border-gray-300 rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-primary/30 w-48" />
                   {selectedVisit && (
@@ -885,7 +886,7 @@ export default function ConsultationPage() {
                   </div>
                 </div>
               ) : !isConsultationCompleted && (
-              <div className="flex gap-3 pt-2 border-t border-gray-100">
+              <div className="flex flex-wrap gap-3 pt-2 border-t border-gray-100">
                   <button type="button" onClick={() => { setCallInError(null); setSelectedVisit(null) }}
                     className="border border-gray-300 text-gray-700 px-5 py-2.5 rounded-lg text-sm font-medium hover:bg-gray-50">
                     Cancel
@@ -1027,7 +1028,7 @@ function PatientHistoryPanel({ history, loading }: { history: PatientHistoryItem
                 {v.medicines && v.medicines.length > 0 && (
                   <div>
                     <p className="text-xs font-semibold text-gray-500 uppercase tracking-wide mb-2">Prescription</p>
-                    <table className="w-full text-xs border border-gray-100 rounded-lg overflow-hidden">
+                    <ListTable cards={false} className="w-full text-xs border border-gray-100 rounded-lg overflow-hidden">
                       <thead className="bg-gray-50">
                         <tr>
                           {['Medicine', 'Dose', 'Frequency', 'Duration', 'Route'].map(h => (
@@ -1046,7 +1047,7 @@ function PatientHistoryPanel({ history, loading }: { history: PatientHistoryItem
                           </tr>
                         ))}
                       </tbody>
-                    </table>
+                    </ListTable>
                     {v.prescription_instructions && (
                       <p className="mt-1.5 text-xs text-gray-500 italic">Note: {v.prescription_instructions}</p>
                     )}
