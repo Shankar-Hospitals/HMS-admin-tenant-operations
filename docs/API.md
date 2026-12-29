@@ -1001,6 +1001,32 @@ visit.
   (`present`, `start`, `complete`). Pharmacy, lab and billing see their own steps, also of patients still on their way;
   doctors see their own patients. Paging as for the worklists below. Without `tab` or `q` the call is unchanged.
 
+## Part-giving, batch details and stock holds in the pharmacy (HMS-R013, R014, R015)
+
+- `GET /api/v1/pharmacy/dispenses/{id}/items` adds, per medicine: `in_stock` (free stock at the location, null once stock
+  is held), `batches` (`batch_number`, `expiry_date`, `mrp`, `quantity`, first expiry first; after stock is held, the
+  batches held), `manufacturer`, `is_controlled_drug`, `substitute_name` and `substitutes` (equal products on the
+  formulary, with stock).
+- `POST /api/v1/pharmacy/dispenses/{id}/prepare?facility_id=` with `{lines: [{dispense_item_id, give, outside}]}` holds the
+  stock to give, records what the patient buys outside and makes the order ready for billing, in one transaction. 409 with
+  the reason, and nothing changed, when the plan does not fit: more than prescribed, more than the stock, part of a
+  controlled medicine, or an order already prepared. A line left out is neither given nor bought outside. When nothing is
+  given from stock the dispense ends as `OUTSIDE_FULFILLED` without a bill. Needs the fulfil, allocate and reserve
+  permissions, and the outside-purchase permission when `outside` is used. The separate steps (`allocation-proposal`,
+  `reserve`, `fulfill-internally`, `outside-purchase`) still work.
+- An order with medicine still owed becomes `partially_dispensed` and stays in the list. `POST /pharmacy/{pq_id}/start`
+  then opens a new dispense for the rest only, with its own bill. Cancelling that one, or its hold running out, returns
+  the order to `partially_dispensed`; what was given stays given.
+- `POST .../substitution` works only before stock is held (`VALIDATED`). Sending the prescribed product undoes it. The
+  substitute is what is held, billed and entered in the stock ledger.
+- `POST /pharmacy/{pq_id}/bill` ignores `line_items`: the server bills one line per batch given, with quantity, MRP, GST,
+  batch, expiry (`MM/YYYY`) and maker from the batch and the product. `details.allocation_id` and `source_ref` are the
+  stock ledger's `reference_id`. The invoice PDF prints batch, expiry and maker under the medicine. Older bills are unchanged.
+- `hold_expires_at` on `GET /pharmacy` rows and `GET /pharmacy/{pq_id}/dispense` says when held stock goes back.
+  `PHARMACY_RESERVATION_TTL_MINUTES` is now 30 (was 15). The worker job `pharmacy_stock_hold_expiry` runs every two
+  minutes for every hospital. It never releases stock for a paid or part-paid bill, or for a bill with an online payment
+  request: that stock stays held until the payment is checked or the order is cancelled.
+
 ## Worklists: one page at a time (HMS-R004)
 
 `GET /api/v1/visits`, `/api/v1/pharmacy`, `/api/v1/lab` and `/api/v1/billing` still return a plain list, but never the

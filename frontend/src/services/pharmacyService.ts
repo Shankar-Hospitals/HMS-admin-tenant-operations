@@ -15,7 +15,8 @@ export interface PharmacyLineItem {
 }
 
 export interface PharmacyBillCreate {
-  line_items: PharmacyLineItem[]
+  /** Not needed: the server bills the batches it allocated. */
+  line_items?: PharmacyLineItem[]
   discount: number
   payment_method: 'cash' | 'online'
 }
@@ -35,7 +36,9 @@ export interface PharmacyDispense {
 
 export interface CurrentDispense {
   dispense: PharmacyDispense | null
-  invoice: { id: string; status: string; total: number | string } | null
+  invoice: { id: string; status: string; total: number | string; razorpay_order_id?: string } | null
+  /** When the held stock goes back on the shelf; null when none is held. */
+  hold_expires_at?: string | null
 }
 
 export interface PharmacyDispenseItem {
@@ -49,6 +52,21 @@ export interface PharmacyDispenseItem {
   outside_purchase_quantity: string
   no_substitution_applied: boolean
   status: string
+  prescribed_strength_snapshot?: string | null
+  substitute_name?: string | null
+  manufacturer?: string | null
+  is_controlled_drug?: boolean
+  /** Free stock at the location while the pharmacist is choosing; null once stock is held. */
+  in_stock?: string | null
+  /** What can be given (first expiry first), or what was held or given. */
+  batches?: { batch_number: string; expiry_date?: string | null; mrp?: string | null; quantity: string }[]
+  substitutes?: { medicine_product_id: string; name: string; in_stock: string }[]
+}
+
+export interface SupplyLine {
+  dispense_item_id: string
+  give: string
+  outside: string
 }
 
 export interface PharmacyLocationOption {
@@ -84,6 +102,13 @@ export const pharmacyService = {
 
   proposeAllocation: (dispenseId: string, facilityId: string, requested_quantities?: Record<string, string>) =>
     apiClient.post<PharmacyDispense>(`/pharmacy/dispenses/${dispenseId}/allocation-proposal`, { requested_quantities }, { params: { facility_id: facilityId } }).then(r => r.data),
+
+  /** Hold the stock to give and record outside purchases, in one step. */
+  prepare: (dispenseId: string, facilityId: string, lines: SupplyLine[]) =>
+    apiClient.post<PharmacyDispense>(`/pharmacy/dispenses/${dispenseId}/prepare`, { lines }, { params: { facility_id: facilityId } }).then(r => r.data),
+
+  substitute: (dispenseId: string, facilityId: string, data: { dispense_item_id: string; dispensed_medicine_product_id: string; substitution_reason: string }) =>
+    apiClient.post<PharmacyDispense>(`/pharmacy/dispenses/${dispenseId}/substitution`, data, { params: { facility_id: facilityId } }).then(r => r.data),
 
   reserve: (dispenseId: string, facilityId: string) =>
     apiClient.post(`/pharmacy/dispenses/${dispenseId}/reserve`, null, { params: { facility_id: facilityId } }).then(r => r.data),

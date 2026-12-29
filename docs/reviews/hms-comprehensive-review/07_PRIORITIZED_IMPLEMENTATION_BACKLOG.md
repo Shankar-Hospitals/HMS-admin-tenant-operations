@@ -343,7 +343,7 @@ Priority: P0 must be fixed before the stage it blocks, P1 next, P2 useful, P3 la
 | Risks | Refund rule needs a decision |
 | Rollback | Revert the PR |
 | Business approval required | Yes, BD-07 |
-| Status | Done, waiting for review |
+| Status | Done, merged 29 Dec |
 
 ### HMS-R012
 
@@ -367,7 +367,7 @@ Priority: P0 must be fixed before the stage it blocks, P1 next, P2 useful, P3 la
 | Risks | Blocking a true second visit; the override covers it |
 | Rollback | Revert the PR |
 | Business approval required | No |
-| Status | Done, waiting for review |
+| Status | Done, merged 29 Dec |
 
 ### HMS-R013
 
@@ -391,7 +391,7 @@ Priority: P0 must be fixed before the stage it blocks, P1 next, P2 useful, P3 la
 | Risks | Part-filled controlled drugs have extra rules; keep them blocked |
 | Rollback | Revert the PR |
 | Business approval required | Yes, BD-08 |
-| Status | Proposed, not started |
+| Status | Done, waiting for review |
 
 ### HMS-R014
 
@@ -415,7 +415,7 @@ Priority: P0 must be fixed before the stage it blocks, P1 next, P2 useful, P3 la
 | Risks | Old bills stay blank; do not rewrite them |
 | Rollback | Revert the PR |
 | Business approval required | Yes, BD-09 |
-| Status | Proposed, not started |
+| Status | Done, waiting for review |
 
 ### HMS-R015
 
@@ -439,7 +439,7 @@ Priority: P0 must be fixed before the stage it blocks, P1 next, P2 useful, P3 la
 | Risks | Release during payment; lock the dispense row |
 | Rollback | Turn off the job |
 | Business approval required | Yes, BD-08 |
-| Status | Proposed, not started |
+| Status | Done, waiting for review |
 
 ### HMS-R016
 

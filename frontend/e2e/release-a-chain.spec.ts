@@ -504,7 +504,7 @@ test.describe.serial('Release A deterministic OPD chain', () => {
     await page.getByRole('button', { name: 'Dispense' }).click()
     await chooseLocation(page, fixture.pharmacy_location_id)
     await page.getByRole('button', { name: 'Start review' }).click()
-    await page.getByRole('button', { name: /validate and reserve fefo stock/i }).click()
+    await page.getByRole('button', { name: 'Hold stock and continue' }).click()
     await expect(page.getByText(/ready for billing/i)).toBeVisible()
     await page.getByRole('button', { name: 'Create invoice' }).click()
     await expect(page.getByText(/invoice paid/i)).toBeVisible()

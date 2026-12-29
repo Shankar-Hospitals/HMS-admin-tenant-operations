@@ -5,15 +5,17 @@ from datetime import date, datetime, timedelta, timezone
 from decimal import Decimal, InvalidOperation
 from typing import Any
 
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.config import settings
 from app.models.tenant.inventory_batch import InventoryBatch
 from app.services.stock_ledger_service import assert_inventory_batch_not_frozen
-from app.models.tenant.invoice import Invoice
-from app.services.billing_controls import issue_credit_note, refund_channel
+from app.models.tenant.invoice import CLOSED_INVOICE_STATUSES, Invoice
+from app.services.audit_service import record_audit
+from app.services.billing_controls import issue_credit_note, mark_cancelled, refund_channel
 from app.services.patient_routing import follow_pharmacy
+from app.services.worklist import as_utc
 from app.models.tenant.pharmacy_dispense import PharmacyDispense, PharmacyDispenseAllocation, PharmacyDispenseItem, PharmacyStockReservation
 from app.models.tenant.stock_transaction import StockTransaction
 from app.models.tenant.pharmacy_location import PharmacyLocation
@@ -21,6 +23,7 @@ from app.models.tenant.pharmacy_queue import PharmacyQueue
 from app.models.tenant.prescription import Prescription, PrescriptionItem
 from app.models.tenant.visit import Visit
 from app.models.tenant.hospital_formulary import HospitalFormulary
+from app.models.tenant.manufacturer import Manufacturer
 from app.models.tenant.medicine_product import MedicineProduct
 
 
@@ -34,96 +37,143 @@ def _decimal_quantity(value: Any) -> Decimal:
     return quantity
 
 
-def prepare_billable_pharmacy_line_items(
-    line_items: list[dict[str, Any]],
-    dispense_items: list[PharmacyDispenseItem],
-    already_billed_quantities: dict[uuid.UUID, Decimal] | None = None,
-) -> list[dict[str, Any]]:
-    """Keep only hospital-supplied quantity and remove outside-purchase lines."""
-    already_billed_quantities = already_billed_quantities or {}
-    by_id = {item.id: item for item in dispense_items}
-    by_name: dict[str, list[PharmacyDispenseItem]] = {}
-    for item in dispense_items:
-        by_name.setdefault(item.prescribed_name_snapshot.strip().casefold(), []).append(item)
+HOLD_EXPIRED = "Stock hold time passed"
 
-    billable: list[dict[str, Any]] = []
-    used_ids: set[uuid.UUID] = set()
-    for line in line_items:
-        dispense_item_id = line.get("dispense_item_id")
-        item = by_id.get(uuid.UUID(str(dispense_item_id))) if dispense_item_id else None
-        if item is None and not dispense_item_id:
-            matches = by_name.get(str(line.get("name", "")).strip().casefold(), [])
-            item = matches[0] if len(matches) == 1 else None
-        if item is None:
-            raise ValueError("Each pharmacy billing line must identify one dispense item")
-        if item.id in used_ids:
-            raise ValueError("A dispense item cannot appear on multiple billing lines")
-        used_ids.add(item.id)
+# A dispense that is over. A later one can still give the rest of a part-given order (HMS-R013).
+FINISHED_DISPENSES = ("CONFIRMED", "OUTSIDE_FULFILLED")
+DEAD_DISPENSES = ("CANCELLED", "EXPIRED")
 
-        internal_quantity = Decimal(str(item.internal_confirmed_quantity or 0))
-        internal_quantity -= already_billed_quantities.get(item.prescription_item_id, Decimal("0"))
-        if internal_quantity <= 0:
-            continue
-        requested_quantity = Decimal(str(line.get("qty", 0)))
-        if requested_quantity <= 0:
-            raise ValueError("Billing quantity must be positive")
-        quantity = min(requested_quantity, internal_quantity)
-        billable_line = dict(line)
-        billable_line["dispense_item_id"] = str(item.id)
-        billable_line["prescription_item_id"] = str(item.prescription_item_id)
-        billable_line["qty"] = float(quantity)
-        billable_line["total"] = float(quantity * Decimal(str(line.get("mrp", 0))))
-        billable.append(billable_line)
 
-    if not billable:
-        raise ValueError("No hospital-supplied pharmacy quantity is billable")
-    return billable
+def given_product_id(item: PharmacyDispenseItem) -> uuid.UUID | None:
+    """The product that leaves the shelf: the approved substitute, or what was prescribed."""
+    return item.dispensed_medicine_product_id or item.prescribed_medicine_product_id
+
+
+def outstanding(item: PharmacyDispenseItem) -> Decimal:
+    return item.prescribed_quantity - (item.internal_confirmed_quantity or 0) - (item.outside_purchase_quantity or 0)
+
+
+async def current_dispense(session: AsyncSession, queue: PharmacyQueue, tenant_id: uuid.UUID) -> PharmacyDispense | None:
+    """The dispense an order stands on: the one in progress, else the finished one. None when nobody has started, or
+    when part was given and the rest can be started."""
+    dispenses = (await session.scalars(select(PharmacyDispense).where(
+        PharmacyDispense.pharmacy_queue_id == queue.id,
+        PharmacyDispense.tenant_id == tenant_id,
+        PharmacyDispense.status.not_in(DEAD_DISPENSES),
+    ).order_by(PharmacyDispense.created_at.desc()))).all()
+    for dispense in dispenses:
+        if dispense.status not in FINISHED_DISPENSES:
+            return dispense
+    return dispenses[0] if dispenses and queue.status != "partially_dispensed" else None
+
+
+async def given_before(session: AsyncSession, dispense: PharmacyDispense) -> bool:
+    """Whether an earlier dispense of the same order was finished."""
+    if dispense.pharmacy_queue_id is None:
+        return False
+    return await session.scalar(select(PharmacyDispense.id).where(
+        PharmacyDispense.pharmacy_queue_id == dispense.pharmacy_queue_id, PharmacyDispense.id != dispense.id,
+        PharmacyDispense.status.in_(FINISHED_DISPENSES)).limit(1)) is not None
+
+
+async def _supplied_before(session: AsyncSession, dispense: PharmacyDispense) -> dict[uuid.UUID, Decimal]:
+    """Quantity per prescription item that earlier dispenses of this order gave out or sent to an outside shop."""
+    if dispense.pharmacy_queue_id is None:
+        return {}
+    rows = await session.execute(select(
+        PharmacyDispenseItem.prescription_item_id,
+        func.sum(PharmacyDispenseItem.internal_confirmed_quantity + PharmacyDispenseItem.outside_purchase_quantity),
+    ).join(PharmacyDispense, PharmacyDispense.id == PharmacyDispenseItem.dispense_id).where(
+        PharmacyDispense.pharmacy_queue_id == dispense.pharmacy_queue_id, PharmacyDispense.id != dispense.id,
+        PharmacyDispense.status.in_(FINISHED_DISPENSES),
+    ).group_by(PharmacyDispenseItem.prescription_item_id))
+    return {item_id: Decimal(str(quantity)) for item_id, quantity in rows}
+
+
+async def finish_order(session: AsyncSession, dispense: PharmacyDispense, finished_by: uuid.UUID | None) -> None:
+    """Move the order on once its dispense is over: dispensed, or part-dispensed while a medicine is still owed."""
+    if dispense.pharmacy_queue_id is None:
+        return
+    queue = await session.scalar(select(PharmacyQueue).where(PharmacyQueue.id == dispense.pharmacy_queue_id))
+    if queue is None:
+        return
+    items = (await session.scalars(select(PharmacyDispenseItem).where(
+        PharmacyDispenseItem.dispense_id == dispense.id))).all()
+    queue.status = "partially_dispensed" if any(outstanding(item) > 0 for item in items) else "dispensed"
+    queue.dispensed_at = dispense.completed_at
+    if dispense.status == "OUTSIDE_FULFILLED":
+        queue.notes = "Bought outside: nothing given from stock"
+    await follow_pharmacy(session, queue, {"sub": str(finished_by)})
+
+
+async def reopen_order(session: AsyncSession, dispense: PharmacyDispense, status: str, user_id: uuid.UUID | None) -> None:
+    """Put the order in ``status`` when its dispense ends without giving anything; what was given before stays given."""
+    if dispense.pharmacy_queue_id is None:
+        return
+    queue = await session.scalar(select(PharmacyQueue).where(PharmacyQueue.id == dispense.pharmacy_queue_id))
+    if queue is not None:
+        queue.status = "partially_dispensed" if await given_before(session, dispense) else status
+        await follow_pharmacy(session, queue, {"sub": str(user_id)} if user_id else None)
 
 
 async def resolve_billable_pharmacy_line_items(
     session: AsyncSession,
     *,
-    line_items: list[dict[str, Any]],
     dispense_items: list[PharmacyDispenseItem],
     tenant_id: uuid.UUID,
     facility_id: uuid.UUID,
 ) -> list[dict[str, Any]]:
-    """Resolve billed price and tax from the server-side batch and product records."""
-    prepared = prepare_billable_pharmacy_line_items(line_items, dispense_items)
-    items_by_id = {item.id: item for item in dispense_items}
-    resolved: list[dict[str, Any]] = []
-    for line in prepared:
-        item = items_by_id[uuid.UUID(str(line["dispense_item_id"]))]
-        batches = (await session.execute(
-            select(InventoryBatch, PharmacyDispenseAllocation).join(
-                PharmacyDispenseAllocation,
-                PharmacyDispenseAllocation.inventory_batch_id == InventoryBatch.id,
-            ).where(
-                PharmacyDispenseAllocation.dispense_item_id == item.id,
-                PharmacyDispenseAllocation.tenant_id == tenant_id,
-                PharmacyDispenseAllocation.facility_id == facility_id,
-                PharmacyDispenseAllocation.status.in_(("RESERVED", "CONSUMED")),
-                InventoryBatch.tenant_id == tenant_id,
-                InventoryBatch.facility_id == facility_id,
-            )
-        )).all()
-        if not batches:
+    """One bill line per batch (HMS-R014). Everything comes from the allocated batch and the product given: quantity,
+    price, tax, batch, expiry and maker. Medicine bought outside is not on the bill."""
+    rows = (await session.execute(
+        select(PharmacyDispenseAllocation, InventoryBatch).join(
+            InventoryBatch, InventoryBatch.id == PharmacyDispenseAllocation.inventory_batch_id,
+        ).where(
+            PharmacyDispenseAllocation.dispense_item_id.in_([item.id for item in dispense_items]),
+            PharmacyDispenseAllocation.tenant_id == tenant_id,
+            PharmacyDispenseAllocation.facility_id == facility_id,
+            PharmacyDispenseAllocation.status.in_(("RESERVED", "CONSUMED")),
+            PharmacyDispenseAllocation.confirmed_dispensed_quantity > 0,
+            InventoryBatch.tenant_id == tenant_id,
+            InventoryBatch.facility_id == facility_id,
+        ).order_by(InventoryBatch.expiry_date.asc().nulls_last(), InventoryBatch.id)
+    )).all()
+    lines: list[dict[str, Any]] = []
+    for item in dispense_items:
+        mine = [(allocation, batch) for allocation, batch in rows if allocation.dispense_item_id == item.id]
+        allocated = sum((allocation.confirmed_dispensed_quantity for allocation, _ in mine), Decimal("0"))
+        if allocated != (item.internal_confirmed_quantity or 0):
             raise ValueError("No allocated pharmacy batch is available for billing")
-        mrps = {batch.mrp for batch, _ in batches if batch.mrp is not None}
-        if len(mrps) != 1:
-            raise ValueError("Pharmacy batch price is missing or ambiguous")
-        mrp = next(iter(mrps))
-        product = None
-        if item.prescribed_medicine_product_id:
-            product = await session.get(MedicineProduct, item.prescribed_medicine_product_id)
-        gst_rate = product.gst_rate if product and product.gst_rate is not None else Decimal("0")
-        resolved_line = dict(line)
-        resolved_line["mrp"] = float(mrp)
-        resolved_line["gst_pct"] = float(gst_rate)
-        resolved_line["dis_pct"] = 0.0
-        resolved_line["total"] = float(Decimal(str(line["qty"])) * mrp)
-        resolved.append(resolved_line)
-    return resolved
+        product_id = given_product_id(item)
+        product = await session.get(MedicineProduct, product_id) if product_id and mine else None
+        maker = await session.get(Manufacturer, product.manufacturer_id) if product and product.manufacturer_id else None
+        for allocation, batch in mine:
+            if batch.mrp is None:
+                raise ValueError("Pharmacy batch price is missing")
+            quantity = allocation.confirmed_dispensed_quantity
+            lines.append({
+                "dispense_item_id": str(item.id),
+                "prescription_item_id": str(item.prescription_item_id),
+                "allocation_id": str(allocation.id),
+                "name": product_name(product, item.prescribed_name_snapshot) if item.substitution_flag else item.prescribed_name_snapshot,
+                "mfr": maker.name if maker else "",
+                "batch": batch.batch_number,
+                "expiry": batch.expiry_date.strftime("%m/%Y") if batch.expiry_date else "",
+                "qty": float(quantity),
+                "mrp": float(batch.mrp),
+                "gst_pct": float(product.gst_rate) if product and product.gst_rate is not None else 0.0,
+                "dis_pct": 0.0,
+                "total": float(quantity * batch.mrp),
+            })
+    if not lines:
+        raise ValueError("No hospital-supplied pharmacy quantity is billable")
+    return lines
+
+
+def product_name(product: MedicineProduct | None, fallback: str) -> str:
+    if product is None:
+        return fallback
+    return " ".join(part for part in (product.brand_name or product.code, product.strength) if part)
 
 
 async def _scoped_location(
@@ -173,13 +223,7 @@ async def start_pharmacy_dispense(
     if visit is None:
         raise ValueError("Prescription visit not found")
 
-    existing = await session.scalar(
-        select(PharmacyDispense).where(
-            PharmacyDispense.tenant_id == tenant_id,
-            PharmacyDispense.pharmacy_queue_id == queue.id,
-            PharmacyDispense.status.not_in(("CANCELLED", "EXPIRED")),
-        )
-    )
+    existing = await current_dispense(session, queue, tenant_id)
     if existing is not None:
         return existing
 
@@ -251,9 +295,12 @@ async def validate_pharmacy_dispense(
     )).scalars().all()
     if not items:
         raise ValueError("Prescription has no medicine items")
+    supplied = await _supplied_before(session, dispense)
     for prescription_item in items:
         raw_quantity = prescription_item.final_quantity or prescription_item.quantity
-        quantity = _decimal_quantity(raw_quantity)
+        quantity = _decimal_quantity(raw_quantity) - supplied.get(prescription_item.id, Decimal("0"))
+        if quantity <= 0:      # given in full by an earlier dispense
+            continue
         session.add(PharmacyDispenseItem(
             dispense_id=dispense.id,
             prescription_item_id=prescription_item.id,
@@ -276,6 +323,21 @@ async def validate_pharmacy_dispense(
     dispense.updated_by = validated_by
     await session.flush()
     return dispense
+
+
+async def free_batches(session: AsyncSession, dispense: PharmacyDispense, product_ids: set[uuid.UUID],
+                       reference_date: date) -> list[InventoryBatch]:
+    """Batches at the dispense's location that still have stock to give, first expiry first."""
+    return list((await session.scalars(select(InventoryBatch).where(
+        InventoryBatch.tenant_id == dispense.tenant_id,
+        InventoryBatch.facility_id == dispense.facility_id,
+        InventoryBatch.pharmacy_location_id == dispense.pharmacy_location_id,
+        InventoryBatch.medicine_id.in_(product_ids),
+        InventoryBatch.status == "ACTIVE",
+        InventoryBatch.frozen_by_count_id.is_(None),
+        InventoryBatch.available_quantity > InventoryBatch.reserved_quantity,
+        (InventoryBatch.expiry_date.is_(None) | (InventoryBatch.expiry_date >= reference_date)),
+    ).order_by(InventoryBatch.expiry_date.asc().nulls_last(), InventoryBatch.id.asc()))).all())
 
 
 async def propose_pharmacy_allocations(
@@ -303,7 +365,9 @@ async def propose_pharmacy_allocations(
     ))).scalars().all()
     reference_date = as_of_date or date.today()
     for item in items:
-        requested = _decimal_quantity((requested_quantities or {}).get(item.id, item.prescribed_quantity))
+        requested = Decimal(str((requested_quantities or {}).get(item.id, item.prescribed_quantity)))
+        if requested < 0:
+            raise ValueError("Requested internal quantity cannot be negative")
         if requested > item.prescribed_quantity:
             raise ValueError("Requested internal quantity exceeds prescribed quantity")
         previous = (await session.execute(select(PharmacyDispenseAllocation).where(
@@ -315,17 +379,13 @@ async def propose_pharmacy_allocations(
         for allocation in previous:
             await session.delete(allocation)
 
-        if item.prescribed_medicine_product_id is None:
+        item.internal_requested_quantity = requested
+        if requested == 0:
+            continue
+        product_id = given_product_id(item)
+        if product_id is None:
             raise ValueError("Product-based medicine identity is required for FEFO allocation")
-        batches = (await session.execute(select(InventoryBatch).where(
-            InventoryBatch.tenant_id == tenant_id,
-            InventoryBatch.facility_id == facility_id,
-            InventoryBatch.pharmacy_location_id == dispense.pharmacy_location_id,
-            InventoryBatch.medicine_id == item.prescribed_medicine_product_id,
-            InventoryBatch.status == "ACTIVE",
-            InventoryBatch.available_quantity > InventoryBatch.reserved_quantity,
-            (InventoryBatch.expiry_date.is_(None) | (InventoryBatch.expiry_date >= reference_date)),
-        ).order_by(InventoryBatch.expiry_date.asc().nulls_last(), InventoryBatch.id.asc()))).scalars().all()
+        batches = await free_batches(session, dispense, {product_id}, reference_date)
         remaining = requested
         for batch in batches:
             allocatable = batch.available_quantity - batch.reserved_quantity
@@ -345,7 +405,6 @@ async def propose_pharmacy_allocations(
             remaining -= allocation_quantity
             if remaining <= 0:
                 break
-        item.internal_requested_quantity = requested
         if remaining > 0:
             item.status = "PARTIAL"
     dispense.updated_by = proposed_by
@@ -377,7 +436,7 @@ async def create_stock_reservations(
             select(PharmacyDispenseItem.id).where(PharmacyDispenseItem.dispense_id == dispense.id)
         ),
         PharmacyDispenseAllocation.status == "PROPOSED",
-    ))).scalars().all()
+    ).order_by(PharmacyDispenseAllocation.inventory_batch_id))).scalars().all()   # batches are always locked in id order
     if not allocations:
         raise ValueError("No proposed allocations to reserve")
 
@@ -461,6 +520,13 @@ async def release_stock_reservation(
     return reservation
 
 
+async def _active_reservations(session: AsyncSession, dispense_id: uuid.UUID) -> list[PharmacyStockReservation]:
+    return list((await session.scalars(select(PharmacyStockReservation).where(
+        PharmacyStockReservation.dispense_id == dispense_id,
+        PharmacyStockReservation.status == "ACTIVE",
+    ).order_by(PharmacyStockReservation.inventory_batch_id))).all())
+
+
 async def release_dispense_reservations(
     session: AsyncSession,
     *,
@@ -498,10 +564,7 @@ async def release_dispense_reservations(
         await issue_credit_note(session, invoice, refunder, reason=reason,  # BillingControlError is a ValueError
                                 payment_method=channel.payment_method, shift=refund_shift)
 
-    reservations = (await session.execute(select(PharmacyStockReservation).where(
-        PharmacyStockReservation.dispense_id == dispense.id,
-        PharmacyStockReservation.status == "ACTIVE",
-    ))).scalars().all()
+    reservations = await _active_reservations(session, dispense.id)
     for reservation in reservations:
         await release_stock_reservation(
             session,
@@ -518,83 +581,80 @@ async def release_dispense_reservations(
     dispense.cancelled_by = released_by
     dispense.cancellation_reason = reason
     dispense.updated_by = released_by
-    if dispense.pharmacy_queue_id is not None:
-        queue = await session.scalar(select(PharmacyQueue).where(PharmacyQueue.id == dispense.pharmacy_queue_id))
-        if queue is not None:
-            queue.status = "cancelled"
-            await follow_pharmacy(session, queue, {"sub": str(released_by)})
+    await reopen_order(session, dispense, "cancelled", released_by)
     await session.flush()
     return dispense
 
 
-async def expire_stock_reservations(
-    session: AsyncSession,
-    *,
-    tenant_id: uuid.UUID,
-    now: datetime | None = None,
-    released_by: uuid.UUID | None = None,
-) -> int:
-    current_time = now or datetime.now(timezone.utc)
-    reservations = (await session.execute(
-        select(PharmacyStockReservation)
-        .where(
-            PharmacyStockReservation.tenant_id == tenant_id,
-            PharmacyStockReservation.status == "ACTIVE",
-            PharmacyStockReservation.expires_at <= current_time,
-        )
-        .order_by(PharmacyStockReservation.id)
-    )).scalars().all()
-    if not reservations:
+async def expired_hold_ids(session: AsyncSession, now: datetime) -> list[uuid.UUID]:
+    """Dispenses that hold stock past its time."""
+    return list((await session.scalars(select(PharmacyStockReservation.dispense_id).where(
+        PharmacyStockReservation.status == "ACTIVE", PharmacyStockReservation.expires_at <= now,
+    ).distinct())).all())
+
+
+async def expire_dispense_hold(session: AsyncSession, dispense_id: uuid.UUID, *, now: datetime,
+                               released_by: uuid.UUID | None = None) -> int:
+    """HMS-R015: give back the stock a dispense has held too long and return its order to the queue. Returns the number
+    of holds released.
+
+    Nothing is released once money is in, or may be on its way: a paid or part-paid bill, and a bill with an online
+    payment request, which the patient can still pay. The bill is locked first, then the dispense, as a payment does;
+    a row that is locked just now is being worked on and is left for the next run."""
+    invoice_id = await session.scalar(select(PharmacyDispense.invoice_id).where(PharmacyDispense.id == dispense_id))
+    invoice = None
+    if invoice_id is not None:
+        invoice = await session.scalar(select(Invoice).where(Invoice.id == invoice_id)
+                                       .with_for_update(skip_locked=True).execution_options(populate_existing=True))
+        if invoice is None:
+            return 0
+    dispense = await session.scalar(select(PharmacyDispense).where(PharmacyDispense.id == dispense_id)
+                                    .with_for_update(skip_locked=True).execution_options(populate_existing=True))
+    if dispense is None or dispense.invoice_id != invoice_id or dispense.status in FINISHED_DISPENSES + DEAD_DISPENSES:
         return 0
-
-    released_count = 0
-    affected_dispenses: dict[uuid.UUID, PharmacyDispense] = {}
+    open_bill = invoice is not None and invoice.status not in CLOSED_INVOICE_STATUSES
+    if open_bill and (invoice.status == "paid" or (invoice.paid_amount or 0) > 0 or invoice.razorpay_order_id):
+        return 0
+    if invoice is None and dispense.billing_status == "AUTHORIZED":
+        return 0
+    reservations = await _active_reservations(session, dispense.id)
+    if not reservations or min(as_utc(reservation.expires_at) for reservation in reservations) > now:
+        return 0
     for reservation in reservations:
-        dispense = await session.scalar(select(PharmacyDispense).where(
-            PharmacyDispense.id == reservation.dispense_id,
-            PharmacyDispense.tenant_id == tenant_id,
-        ).with_for_update())
-        if dispense is not None:
-            affected_dispenses.setdefault(reservation.dispense_id, dispense)
-        invoice = None
-        if dispense is not None and dispense.invoice_id is not None:
-            invoice = await session.get(Invoice, dispense.invoice_id)
-        if dispense is not None and dispense.billing_status == "AUTHORIZED":
-            if invoice is None or invoice.status == "paid":
-                continue
         await release_stock_reservation(
-            session,
-            reservation_id=reservation.id,
-            tenant_id=reservation.tenant_id,
-            facility_id=reservation.facility_id,
-            released_by=released_by,
-            reason="Reservation expired",
-            status="EXPIRED",
-        )
-        released_count += 1
-
-    for dispense in affected_dispenses.values():
-        if dispense.status in {"CONFIRMED", "CANCELLED", "EXPIRED"}:
-            continue
-        invoice = None
-        if dispense.invoice_id is not None:
-            invoice = await session.get(Invoice, dispense.invoice_id)
-        if dispense.billing_status == "AUTHORIZED":
-            if invoice is None or invoice.status == "paid":
-                continue
-        dispense.status = "EXPIRED"
-        dispense.billing_status = "EXPIRED"
-        dispense.cancelled_at = datetime.now(timezone.utc)
-        dispense.cancelled_by = released_by
-        dispense.cancellation_reason = "Reservation expired"
-        dispense.updated_by = released_by
-        if dispense.pharmacy_queue_id is not None:
-            queue = await session.scalar(select(PharmacyQueue).where(PharmacyQueue.id == dispense.pharmacy_queue_id))
-            if queue is not None:
-                queue.status = "cancelled"
-                await follow_pharmacy(session, queue, {"sub": str(released_by)})
+            session, reservation_id=reservation.id, tenant_id=dispense.tenant_id, facility_id=dispense.facility_id,
+            released_by=released_by, reason=HOLD_EXPIRED, status="EXPIRED")
+    if open_bill:
+        mark_cancelled(invoice, cancelled_by=released_by, approved_by=released_by, reason=HOLD_EXPIRED)
+    dispense.status = "EXPIRED"
+    dispense.billing_status = "EXPIRED"
+    dispense.cancelled_at = now
+    dispense.cancelled_by = released_by
+    dispense.cancellation_reason = HOLD_EXPIRED
+    dispense.updated_by = released_by
+    await reopen_order(session, dispense, "pending", released_by)
+    record_audit(session, user_id=released_by, tenant_id=dispense.tenant_id, facility_id=dispense.facility_id,
+                 action="STOCK_HOLD_EXPIRED", resource_type="pharmacy_dispense", resource_id=dispense.id,
+                 patient_id=dispense.patient_id, visit_id=dispense.visit_id,
+                 new_value={"status": "EXPIRED", "holds_released": len(reservations),
+                            "invoice_id": str(invoice_id) if open_bill else None})
     await session.flush()
-    return released_count
+    return len(reservations)
+
+
+def _item_status(item: PharmacyDispenseItem) -> str:
+    if outstanding(item) <= 0:
+        return "FULFILLED"
+    return "PARTIAL" if item.internal_confirmed_quantity or item.outside_purchase_quantity else "PENDING"
+
+
+async def refuse_part_filled_controlled(session: AsyncSession, item: PharmacyDispenseItem, quantity: Decimal) -> None:
+    """A controlled medicine is given in full or not at all: part-filling it has rules HMS does not cover."""
+    if quantity in (0, item.prescribed_quantity) or given_product_id(item) is None:
+        return
+    product = await session.get(MedicineProduct, given_product_id(item))
+    if product is not None and product.is_controlled_drug:
+        raise ValueError(f"{item.prescribed_name_snapshot} is a controlled medicine: give the full quantity or none")
 
 
 async def _confirm_internal_fulfillment(
@@ -630,18 +690,21 @@ async def _confirm_internal_fulfillment(
             PharmacyDispenseAllocation.status == "RESERVED",
         ))).scalars().all()
         confirmed_quantity = sum((allocation.allocated_quantity for allocation in allocations), Decimal("0"))
-        if confirmed_quantity <= 0:
+        if confirmed_quantity <= 0 and not allow_partial:
             raise ValueError("Every dispense item requires an active internal reservation")
         if confirmed_quantity > item.prescribed_quantity:
             raise ValueError("Reserved quantity exceeds prescribed quantity")
         if not allow_partial and confirmed_quantity != item.prescribed_quantity:
             raise ValueError("Full internal fulfillment requires complete reserved coverage")
-        if allow_partial and confirmed_quantity >= item.prescribed_quantity:
-            raise ValueError("Partial fulfillment requires less than the prescribed quantity")
+        await refuse_part_filled_controlled(session, item, confirmed_quantity)
         for allocation in allocations:
             allocation.confirmed_dispensed_quantity = allocation.allocated_quantity
         item.internal_confirmed_quantity = confirmed_quantity
-        item.status = "PARTIAL" if confirmed_quantity < item.prescribed_quantity else "FULFILLED"
+        item.status = _item_status(item)
+    if not any(item.internal_confirmed_quantity > 0 for item in items):
+        raise ValueError("Every dispense item requires an active internal reservation")
+    if allow_partial and all(item.internal_confirmed_quantity == item.prescribed_quantity for item in items):
+        raise ValueError("Partial fulfillment requires less than the prescribed quantity")
 
     dispense.fulfillment_mode = "PARTIAL_INTERNAL" if allow_partial else "FULL_INTERNAL"
     dispense.status = expected_status
@@ -724,8 +787,7 @@ async def confirm_outside_purchase_fulfillment(
         if outside_quantity > remaining:
             raise ValueError("Outside purchase quantity exceeds remaining prescription quantity")
         item.outside_purchase_quantity += outside_quantity
-        total = item.internal_confirmed_quantity + item.outside_purchase_quantity
-        item.status = "FULFILLED" if total == item.prescribed_quantity else "PARTIAL"
+        item.status = _item_status(item)
     fully_fulfilled = all(
         item.internal_confirmed_quantity + item.outside_purchase_quantity == item.prescribed_quantity
         for item in items
@@ -737,8 +799,42 @@ async def confirm_outside_purchase_fulfillment(
     dispense.fulfillment_mode = "OUTSIDE_PURCHASE" if not has_internal else "PARTIAL_MIXED"
     dispense.billing_status = "PENDING"
     dispense.updated_by = confirmed_by
+    if dispense.status == "OUTSIDE_FULFILLED":
+        await finish_outside_only(session, dispense, confirmed_by)
     await session.flush()
     return dispense
+
+
+async def finish_outside_only(session: AsyncSession, dispense: PharmacyDispense, finished_by: uuid.UUID) -> None:
+    """Nothing is given from the hospital's stock, so there is no bill to wait for: the dispense is over (HMS-R013)."""
+    dispense.status = "OUTSIDE_FULFILLED"
+    dispense.fulfillment_mode = "OUTSIDE_PURCHASE"
+    dispense.billing_status = "NOT_REQUIRED"
+    dispense.completed_at = datetime.now(timezone.utc)
+    dispense.completed_by = dispense.updated_by = finished_by
+    await finish_order(session, dispense, finished_by)
+
+
+_EQUIVALENCE = ("generic_medicine_id", "strength", "unit", "dosage_form_id", "default_route_id")
+_ON_FORMULARY = (HospitalFormulary.is_active.is_(True), HospitalFormulary.is_approved.is_(True),
+                 HospitalFormulary.is_prescribable.is_(True))
+
+
+def _equivalent(prescribed: MedicineProduct, replacement: MedicineProduct) -> bool:
+    return all(getattr(prescribed, name) == getattr(replacement, name) for name in _EQUIVALENCE)
+
+
+async def substitutes_for(session: AsyncSession, prescribed: list[MedicineProduct]) -> dict[uuid.UUID, list[MedicineProduct]]:
+    """Products the pharmacist may give instead, per prescribed product: the rules of ``approve_pharmacy_substitution``."""
+    if not prescribed:
+        return {}
+    candidates = (await session.scalars(select(MedicineProduct).where(
+        MedicineProduct.generic_medicine_id.in_({product.generic_medicine_id for product in prescribed}),
+        MedicineProduct.is_active.is_(True),
+        MedicineProduct.id.in_(select(HospitalFormulary.medicine_product_id).where(*_ON_FORMULARY)),
+    ).order_by(MedicineProduct.brand_name, MedicineProduct.id))).all()
+    return {product.id: [other for other in candidates if other.id != product.id and _equivalent(product, other)
+                         and (other.is_controlled_drug or not product.is_controlled_drug)] for product in prescribed}
 
 
 async def approve_pharmacy_substitution(
@@ -761,7 +857,7 @@ async def approve_pharmacy_substitution(
     ))
     if dispense is None:
         raise ValueError("Pharmacy dispense not found")
-    if dispense.status not in {"VALIDATED", "RESERVED", "PARTIALLY_FULFILLED"}:
+    if dispense.status != "VALIDATED":      # later the prescribed product's stock is already held
         raise ValueError("Pharmacy dispense is not awaiting substitution")
     item = await session.scalar(select(PharmacyDispenseItem).where(
         PharmacyDispenseItem.id == dispense_item_id,
@@ -777,22 +873,19 @@ async def approve_pharmacy_substitution(
     replacement = await session.get(MedicineProduct, dispensed_medicine_product_id)
     if prescribed is None or replacement is None or not replacement.is_active:
         raise ValueError("Replacement medicine product is missing or inactive")
+    if prescribed.id == replacement.id and item.substitution_flag:     # back to what the doctor wrote
+        item.dispensed_medicine_product_id = item.substitution_reason = None
+        item.substitution_approved_by = item.substitution_approved_at = None
+        item.substitution_flag = False
+        item.updated_by = approved_by
+        await session.flush()
+        return item
     if prescribed.id == replacement.id:
         raise ValueError("Replacement medicine must differ from prescribed medicine")
-    if (
-        prescribed.generic_medicine_id != replacement.generic_medicine_id
-        or prescribed.strength != replacement.strength
-        or prescribed.unit != replacement.unit
-        or prescribed.dosage_form_id != replacement.dosage_form_id
-        or prescribed.default_route_id != replacement.default_route_id
-    ):
+    if not _equivalent(prescribed, replacement):
         raise ValueError("Replacement medicine is not clinically equivalent")
     eligible = await session.scalar(select(HospitalFormulary.id).where(
-        HospitalFormulary.medicine_product_id == replacement.id,
-        HospitalFormulary.is_active == True,  # noqa: E712
-        HospitalFormulary.is_approved == True,  # noqa: E712
-        HospitalFormulary.is_prescribable == True,  # noqa: E712
-    ))
+        HospitalFormulary.medicine_product_id == replacement.id, *_ON_FORMULARY))
     if eligible is None:
         raise ValueError("Replacement medicine is not an approved prescribable formulary product")
     if prescribed.is_controlled_drug and not replacement.is_controlled_drug:
@@ -952,7 +1045,8 @@ async def confirm_dispense_stock_consumption(
             PharmacyStockReservation.status == "ACTIVE",
         ).order_by(PharmacyStockReservation.inventory_batch_id).with_for_update()
     )).scalars().all()
-    reservations_by_batch = {reservation.inventory_batch_id: reservation for reservation in reservations}
+    reservations_by_batch = {(reservation.dispense_item_id, reservation.inventory_batch_id): reservation
+                             for reservation in reservations}      # one batch can serve two prescription lines
     batch_ids = sorted({allocation.inventory_batch_id for allocation in allocations})
     batches = (await session.execute(
         select(InventoryBatch).where(
@@ -967,7 +1061,7 @@ async def confirm_dispense_stock_consumption(
         assert_inventory_batch_not_frozen(batch)
 
     for allocation in allocations:
-        reservation = reservations_by_batch.get(allocation.inventory_batch_id)
+        reservation = reservations_by_batch.get((allocation.dispense_item_id, allocation.inventory_batch_id))
         batch = batches_by_id.get(allocation.inventory_batch_id)
         quantity = allocation.confirmed_dispensed_quantity
         if reservation is None or batch is None or reservation.quantity < quantity:
@@ -1020,11 +1114,6 @@ async def confirm_dispense_stock_consumption(
     dispense.completed_at = datetime.now(timezone.utc)
     dispense.completed_by = confirmed_by
     dispense.updated_by = confirmed_by
-    if dispense.pharmacy_queue_id is not None:
-        queue = await session.scalar(select(PharmacyQueue).where(PharmacyQueue.id == dispense.pharmacy_queue_id))
-        if queue is not None:
-            queue.status = "dispensed" if dispense.status == "CONFIRMED" else "partially_dispensed"
-            queue.dispensed_at = dispense.completed_at
-            await follow_pharmacy(session, queue, {"sub": str(confirmed_by)})
+    await finish_order(session, dispense, confirmed_by)
     await session.flush()
     return dispense

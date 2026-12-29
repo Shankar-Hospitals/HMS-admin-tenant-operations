@@ -26,12 +26,14 @@ from app.models.tenant.generic_medicine import GenericMedicine
 from app.models.tenant.goods_receipt import GoodsReceipt, GoodsReceiptItem
 from app.models.tenant.hospital_formulary import HospitalFormulary
 from app.models.tenant.invoice import Invoice
+from app.services.pharmacy_supply import LinePlan, dispense_lines, prepare_supply
+from app.services.tariff import tenant_today
 from app.services.invoice_lines import add_lines, pharmacy_line_inputs
 from app.services.billing_controls import BillingControlError, mark_cancelled, refund_channel
 from app.services.cash_shifts import ShiftError, require_open_shift
 from app.services.invoice_payments import PaymentRejected, apply_payment
 from app.models.tenant.patient import Patient
-from app.models.tenant.pharmacy_dispense import PharmacyDispense, PharmacyDispenseItem
+from app.models.tenant.pharmacy_dispense import PharmacyDispense, PharmacyDispenseItem, PharmacyStockReservation
 from app.models.tenant.pharmacy_queue import PharmacyQueue
 from app.models.tenant.medicine_product import MedicineProduct
 from app.models.tenant.prescription import Prescription
@@ -40,7 +42,7 @@ from app.models.tenant.supplier import Supplier
 from app.models.tenant.purchase_order import PurchaseOrder, PurchaseOrderItem
 from app.models.tenant.visit import Visit, VisitStatus
 from app.schemas.invoice import InvoiceRead, PharmacyBillCreate
-from app.schemas.pharmacy import FormularyMedicineSearchResult, OutsidePurchaseCreate, PharmacyAllocationRequest, PharmacyCurrentDispense, PharmacyDispenseConfirm, PharmacyDispenseItemRead, PharmacyDispenseRead, PharmacyDispenseStart, PharmacyQueueRead, PharmacyReservationRead, PharmacyReservationRelease, PharmacyStatusUpdate, PharmacySubstitutionCreate, SupplierCreate, SupplierImportItem, SupplierRead, SupplierUpdate
+from app.schemas.pharmacy import FormularyMedicineSearchResult, OutsidePurchaseCreate, PharmacyAllocationRequest, PharmacySupplyPlan, PharmacyCurrentDispense, PharmacyDispenseConfirm, PharmacyDispenseItemRead, PharmacyDispenseRead, PharmacyDispenseStart, PharmacyQueueRead, PharmacyReservationRead, PharmacyReservationRelease, PharmacyStatusUpdate, PharmacySubstitutionCreate, SupplierCreate, SupplierImportItem, SupplierRead, SupplierUpdate
 from app.schemas.purchase_order import PurchaseOrderCreate, PurchaseOrderRead, PurchaseOrderUpdate
 from app.schemas.goods_receipt import GoodsReceiptCreate, GoodsReceiptItemCreate, GoodsReceiptItemRead, GoodsReceiptRead
 from app.schemas.inventory import InventoryBalanceRead, InventoryBatchRead, InventoryReconciliationRead, PharmacyLocationCreate, PharmacyLocationRead, StockAdjustmentCreate, StockTransactionRead
@@ -55,7 +57,7 @@ from app.services.visit_workflow import VisitTransitionSource, VisitWorkflowServ
 from app.websocket.manager import ws_manager
 from app.services.audit_service import record_audit
 from app.services.patient_routing import follow_pharmacy
-from app.services.pharmacy_dispensing import approve_pharmacy_substitution, authorize_pharmacy_billing, confirm_dispense_stock_consumption, confirm_full_internal_fulfillment, confirm_outside_purchase_fulfillment, confirm_partial_internal_fulfillment, create_stock_reservations, prepare_billable_pharmacy_line_items, propose_pharmacy_allocations, release_dispense_reservations, release_stock_reservation, resolve_billable_pharmacy_line_items, start_pharmacy_dispense, validate_billable_dispense_quantities, validate_pharmacy_dispense
+from app.services.pharmacy_dispensing import approve_pharmacy_substitution, authorize_pharmacy_billing, confirm_dispense_stock_consumption, confirm_full_internal_fulfillment, confirm_outside_purchase_fulfillment, confirm_partial_internal_fulfillment, create_stock_reservations, current_dispense, given_before, propose_pharmacy_allocations, release_dispense_reservations, release_stock_reservation, resolve_billable_pharmacy_line_items, start_pharmacy_dispense, validate_billable_dispense_quantities, validate_pharmacy_dispense
 
 logger = logging.getLogger(__name__)
 _PAYMENTS_NOT_CONFIGURED = "Payments not configured: this hospital has no active Razorpay connection."
@@ -1042,9 +1044,12 @@ async def list_pharmacy_queue(
     visits = await worklist.load(session, Visit, (rx.visit_id for rx in prescriptions.values()))
     patients = await worklist.load(session, Patient, (visit.patient_id for visit in visits.values()))
 
+    holds = await _hold_times(session, [pq.id for pq in rows if pq.status == "dispensing"])
+
     items = []
     for pq in rows:
         item = PharmacyQueueRead.model_validate(pq)
+        item.hold_expires_at = holds.get(pq.id)
         rx = prescriptions.get(pq.prescription_id)
         if rx:
             item.visit_id = rx.visit_id
@@ -1060,17 +1065,20 @@ async def list_pharmacy_queue(
     return items
 
 
-async def _live_dispense(session: AsyncSession, pq_id: uuid.UUID, current_user: dict) -> Optional[PharmacyDispense]:
-    return await session.scalar(select(PharmacyDispense).where(
-        PharmacyDispense.pharmacy_queue_id == pq_id,
-        PharmacyDispense.tenant_id == _current_tenant_id(current_user),
-        PharmacyDispense.status.not_in(("CANCELLED", "EXPIRED")),
-    ))
+async def _hold_times(session: AsyncSession, queue_ids: list[uuid.UUID]) -> dict[uuid.UUID, datetime]:
+    """HMS-R015: when the stock held for each order goes back on the shelf."""
+    if not queue_ids:
+        return {}
+    return dict((await session.execute(select(
+        PharmacyDispense.pharmacy_queue_id, func.min(PharmacyStockReservation.expires_at),
+    ).join(PharmacyStockReservation, PharmacyStockReservation.dispense_id == PharmacyDispense.id).where(
+        PharmacyDispense.pharmacy_queue_id.in_(queue_ids), PharmacyStockReservation.status == "ACTIVE",
+    ).group_by(PharmacyDispense.pharmacy_queue_id))).tuples().all())
 
 
 async def _cancel_order(session: AsyncSession, pq: PharmacyQueue, reason: str, current_user: dict) -> str:
     """End whatever stands behind a queue item before it is cancelled. Returns the status it had."""
-    dispense = await _live_dispense(session, pq.id, current_user)
+    dispense = await current_dispense(session, pq, _current_tenant_id(current_user))
     if dispense is not None:
         old_status = pq.status
         await require_permission("PHARMACY_BILLING_CANCEL")(current_user=current_user, session=session)
@@ -1085,7 +1093,7 @@ async def _cancel_order(session: AsyncSession, pq: PharmacyQueue, reason: str, c
     await session.refresh(pq, with_for_update=True)
     if pq.status in ("dispensed", "partially_dispensed"):
         raise HTTPException(status_code=409, detail="Medicine has already been dispensed. Use patient return workflow.")
-    if await _live_dispense(session, pq.id, current_user) is not None:
+    if await current_dispense(session, pq, _current_tenant_id(current_user)) is not None:
         raise HTTPException(status_code=409, detail="Dispensing has just started on this order. Refresh and try again.")
     return pq.status
 
@@ -1115,7 +1123,8 @@ async def update_pharmacy_status(
         if old_status in ("dispensed", "partially_dispensed"):
             raise HTTPException(status_code=409, detail="Medicine has already been dispensed. Use patient return workflow.")
     now = datetime.now(timezone.utc)
-    pq.status = payload.status
+    if payload.status != "cancelled" or pq.status != "partially_dispensed":   # cancelling the rest keeps what was given
+        pq.status = payload.status
     if payload.status == "called":
         pq.called_at = pq.called_at or now
     elif payload.status == "dispensing":
@@ -1170,11 +1179,13 @@ async def current_pharmacy_dispense(
     current_user: dict = Depends(require_permission("PHARMACY_DISPENSE_START")),
 ):
     """The dispense in progress on a queue item and its bill; both null when nobody has started it."""
-    if await session.get(PharmacyQueue, pq_id) is None:
+    queue = await session.get(PharmacyQueue, pq_id)
+    if queue is None:
         raise HTTPException(status_code=404, detail="Pharmacy queue item not found")
-    dispense = await _live_dispense(session, pq_id, current_user)
+    dispense = await current_dispense(session, queue, _current_tenant_id(current_user))
     invoice = await session.get(Invoice, dispense.invoice_id) if dispense is not None and dispense.invoice_id else None
-    return PharmacyCurrentDispense.model_validate({"dispense": dispense, "invoice": invoice}, from_attributes=True)
+    return PharmacyCurrentDispense.model_validate({
+        "dispense": dispense, "invoice": invoice, "hold_expires_at": (await _hold_times(session, [pq_id])).get(pq_id)}, from_attributes=True)
 
 
 @router.post("/{pq_id}/start", response_model=PharmacyQueueRead)
@@ -1364,9 +1375,41 @@ async def list_pharmacy_dispense_items(
     ))
     if dispense is None:
         raise HTTPException(status_code=404, detail="Pharmacy dispense not found")
-    return (await session.execute(select(PharmacyDispenseItem).where(
-        PharmacyDispenseItem.dispense_id == dispense.id,
-    ).order_by(PharmacyDispenseItem.created_at))).scalars().all()
+    return await dispense_lines(session, dispense, await tenant_today(session))
+
+
+@router.post("/dispenses/{dispense_id}/prepare", response_model=PharmacyDispenseRead)
+async def prepare_dispense_supply(
+    dispense_id: uuid.UUID,
+    payload: PharmacySupplyPlan,
+    facility_id: uuid.UUID,
+    session: AsyncSession = Depends(get_session),
+    current_user: dict = Depends(require_permission("PHARMACY_DISPENSE_FULFILL")),
+):
+    """HMS-R013: hold the stock to give, record what is bought outside, and make the order ready for billing. One
+    transaction. What is neither given nor bought outside stays owed and can be given later."""
+    needed = ["PHARMACY_DISPENSE_ALLOCATE", "PHARMACY_STOCK_RESERVE"]
+    if any(line.outside for line in payload.lines):
+        needed.append("PHARMACY_DISPENSE_OUTSIDE_PURCHASE")
+    for permission in needed:
+        await require_permission(permission)(current_user=current_user, session=session)
+    plan = {line.dispense_item_id: LinePlan(give=line.give, outside=line.outside) for line in payload.lines}
+    if len(plan) != len(payload.lines):
+        raise HTTPException(status_code=422, detail="A medicine appears twice in the request")
+    try:
+        dispense = await prepare_supply(
+            session, dispense_id=dispense_id, tenant_id=_current_tenant_id(current_user), facility_id=facility_id,
+            plan=plan, user_id=uuid.UUID(str(current_user["sub"])), today=await tenant_today(session))
+    except ValueError as exc:
+        await session.rollback()
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
+    record_audit(session, current_user=current_user, action="PREPARE", resource_type="pharmacy_dispense",
+                 resource_id=dispense.id, patient_id=dispense.patient_id, visit_id=dispense.visit_id,
+                 new_value={"status": dispense.status, "fulfillment_mode": dispense.fulfillment_mode, "lines": [
+                     {"dispense_item_id": str(item_id), "give": str(line.give), "outside": str(line.outside)}
+                     for item_id, line in plan.items()]})
+    await session.commit()
+    return dispense
 
 
 async def _cancel_refund_shift(session: AsyncSession, dispense_id: uuid.UUID, current_user: dict):
@@ -1570,12 +1613,14 @@ async def bill_pharmacy_dispense(
     )
 
     tenant_id = uuid.UUID(str(current_user["tenant_id"]))
-    dispense = (await session.execute(
+    # An order can have more than one dispense: an expired one, or an earlier part. The latest live one is billed.
+    dispense = await session.scalar(
         select(PharmacyDispense).where(
             PharmacyDispense.pharmacy_queue_id == pq_id,
             PharmacyDispense.tenant_id == tenant_id,
-        ).with_for_update()
-    )).scalar_one_or_none()
+            PharmacyDispense.status.not_in(("CANCELLED", "EXPIRED")),
+        ).order_by(PharmacyDispense.created_at.desc()).limit(1).with_for_update()
+    )
     if dispense is not None and dispense.invoice_id is not None:
         existing_invoice = await session.get(Invoice, dispense.invoice_id)
         if existing_invoice is not None:
@@ -1611,30 +1656,11 @@ async def bill_pharmacy_dispense(
 
     dispense_items = list((await session.execute(
         select(PharmacyDispenseItem).where(PharmacyDispenseItem.dispense_id == dispense.id)
+        .order_by(PharmacyDispenseItem.created_at, PharmacyDispenseItem.id)
     )).scalars().all())
-    previous_invoices = (await session.execute(
-        select(Invoice).where(
-            Invoice.visit_id == rx.visit_id,
-            Invoice.source == "pharmacy_dispense",
-            Invoice.status.not_in(("cancelled", "refunded")),
-        )
-    )).scalars().all()
-    already_billed_quantities: dict[uuid.UUID, Decimal] = {}
-    for previous_invoice in previous_invoices:
-        for previous_line in previous_invoice.line_items or []:
-            prescription_item_id = previous_line.get("prescription_item_id")
-            if prescription_item_id:
-                key = uuid.UUID(str(prescription_item_id))
-                already_billed_quantities[key] = already_billed_quantities.get(key, Decimal("0")) + Decimal(str(previous_line.get("qty", 0)))
     try:
-        li_dicts = prepare_billable_pharmacy_line_items(
-            [line_item.model_dump() for line_item in payload.line_items],
-            dispense_items,
-            already_billed_quantities,
-        )
         li_dicts = await resolve_billable_pharmacy_line_items(
             session,
-            line_items=li_dicts,
             dispense_items=dispense_items,
             tenant_id=tenant_id,
             facility_id=dispense.facility_id,
@@ -1725,13 +1751,14 @@ async def bill_pharmacy_dispense(
         except ValueError as exc:
             raise HTTPException(status_code=409, detail=str(exc)) from exc
 
-        await _queue_prescription_ready(session, rx, current_user)
+        if not await given_before(session, dispense):      # the patient already has it from the first part
+            await _queue_prescription_ready(session, rx, current_user)
         await session.commit()
         await session.refresh(invoice)
         await ws_manager.broadcast(tenant, "pharmacy:update", {
             "event": "pharmacy_status_updated",
             "pq_id": str(pq_id),
-            "status": "dispensed",
+            "status": pq.status,
         })
 
     else:
@@ -1849,7 +1876,9 @@ async def verify_pharmacy_payment(
 
     # Find the invoice for this pharmacy queue
     invoice = (await session.execute(
-        select(Invoice).where(Invoice.pharmacy_queue_id == pq_id).with_for_update()  # A-50: one payment at a time
+        select(Invoice).where(Invoice.pharmacy_queue_id == pq_id)
+        .order_by(Invoice.status.in_(("cancelled", "refunded")), Invoice.created_at.desc()).limit(1)
+        .with_for_update()  # A-50: one payment at a time
     )).scalar_one_or_none()
     if not invoice:
         raise HTTPException(status_code=404, detail="Invoice not found for this pharmacy order")
@@ -1898,7 +1927,8 @@ async def verify_pharmacy_payment(
 
     # Pharmacy queue is treated as a domain-specific workflow, not a visit-state mutation.
     rx = await session.get(Prescription, pq.prescription_id)
-    await _queue_prescription_ready(session, rx, current_user)
+    if not await given_before(session, dispense):
+        await _queue_prescription_ready(session, rx, current_user)
 
     await session.commit()
     await session.refresh(invoice)

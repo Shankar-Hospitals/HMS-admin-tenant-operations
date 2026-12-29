@@ -3,7 +3,7 @@ from datetime import date, datetime
 from decimal import Decimal
 from typing import List, Literal, Optional
 
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 
 
 class PharmacyQueueRead(BaseModel):
@@ -18,6 +18,7 @@ class PharmacyQueueRead(BaseModel):
     patient_name: Optional[str] = None
     medicines: Optional[list] = None      # from prescription
     dispense_id: Optional[uuid.UUID] = None
+    hold_expires_at: Optional[datetime] = None   # HMS-R015: when stock held for this order goes back on the shelf
     has_safety_overrides: bool = False    # A-26: the doctor prescribed past a drug allergy warning
 
     model_config = {"from_attributes": True}
@@ -54,6 +55,7 @@ class PharmacyDispenseInvoice(BaseModel):
     id: uuid.UUID
     status: str
     total: Decimal
+    razorpay_order_id: Optional[str] = None
 
     model_config = {"from_attributes": True}
 
@@ -62,18 +64,55 @@ class PharmacyCurrentDispense(BaseModel):
     """Where an order was left, so the dispensing window can be reopened at the same step."""
     dispense: Optional[PharmacyDispenseRead] = None
     invoice: Optional[PharmacyDispenseInvoice] = None
+    hold_expires_at: Optional[datetime] = None
+
+
+class PharmacyLineBatch(BaseModel):
+    batch_number: str
+    expiry_date: Optional[date] = None
+    mrp: Optional[Decimal] = None
+    quantity: Decimal
+
+
+class PharmacySubstitute(BaseModel):
+    medicine_product_id: uuid.UUID
+    name: str
+    in_stock: Decimal
 
 
 class PharmacyDispenseItemRead(BaseModel):
     id: uuid.UUID
     prescription_item_id: uuid.UUID
+    prescribed_medicine_product_id: Optional[uuid.UUID] = None
     prescribed_name_snapshot: str
+    prescribed_strength_snapshot: Optional[str] = None
     prescribed_quantity: Decimal
+    internal_requested_quantity: Decimal = Decimal("0")
     internal_confirmed_quantity: Decimal
     outside_purchase_quantity: Decimal
+    no_substitution_applied: bool = False
     status: str
+    # HMS-R013
+    substitute_name: Optional[str] = None
+    substitution_reason: Optional[str] = None
+    manufacturer: Optional[str] = None
+    is_controlled_drug: bool = False
+    in_stock: Optional[Decimal] = None                  # free stock at the location; None once stock is held
+    batches: list[PharmacyLineBatch] = []
+    substitutes: list[PharmacySubstitute] = []
 
     model_config = {"from_attributes": True}
+
+
+class PharmacyLinePlan(BaseModel):
+    dispense_item_id: uuid.UUID
+    give: Decimal = Field(default=Decimal("0"), ge=0, max_digits=12, decimal_places=3)
+    outside: Decimal = Field(default=Decimal("0"), ge=0, max_digits=12, decimal_places=3)
+
+
+class PharmacySupplyPlan(BaseModel):
+    """HMS-R013: for each medicine, how much to give from stock and how much the patient buys outside."""
+    lines: list[PharmacyLinePlan] = Field(min_length=1, max_length=100)
 
 
 class OutsidePurchaseItem(BaseModel):

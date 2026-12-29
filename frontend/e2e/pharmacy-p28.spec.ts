@@ -52,8 +52,10 @@ test.describe.serial('P28 pharmacy dispensing workflow', () => {
     await page.getByRole('button', { name: 'Dispense' }).click()
     await chooseLocation(page, locationId)
     await page.getByRole('button', { name: 'Start review' }).click()
-    await expect(page.getByRole('button', { name: /validate and reserve fefo stock/i })).toBeVisible()
-    await page.getByRole('button', { name: /validate and reserve fefo stock/i }).click()
+    // HMS-R013: the pharmacist sees the batches and what will be given before any stock is held.
+    await expect(page.getByLabel('Quantity of E2E Dolo to give')).toHaveValue('10')
+    await expect(page.getByText(/P28-EARLY/)).toBeVisible()
+    await page.getByRole('button', { name: 'Hold stock and continue' }).click()
     await expect(page.getByText(/ready for billing/i)).toBeVisible()
 
     // Closing the window after stock is reserved must not strand the order.
@@ -92,6 +94,34 @@ test.describe.serial('P28 pharmacy dispensing workflow', () => {
     ])
     expect(snapshot.state.p28.ledger_quantities).toEqual(['-6.000', '-4.000'])
     expect(snapshot.state.p28.ledger_quantities.length).toBe(2)
+  })
+
+  test('gives part of an order, then closes the rest as bought outside', async ({ page }) => {
+    await login(page)
+    await ensureCashShift(page)
+    await page.goto('/pharmacy')
+    await page.getByRole('button', { name: 'Dispense' }).click()
+    await chooseLocation(page, locationId)
+    await page.getByRole('button', { name: 'Start review' }).click()
+    await page.getByLabel('Quantity of E2E Dolo to give').fill('6')
+    await expect(page.getByText('4 still owed')).toBeVisible()
+    await page.getByRole('button', { name: 'Hold stock and continue' }).click()
+    await expect(page.getByText(/ready for billing.*the stock is held until/i)).toBeVisible()
+    await page.getByRole('button', { name: 'Create invoice' }).click()
+    await expect(page.getByText(/still owed: e2e dolo 4/i)).toBeVisible()
+    await page.getByRole('button', { name: 'Close workspace' }).click()
+
+    await expect(page.getByText('Part dispensed')).toBeVisible()
+    await page.getByRole('button', { name: 'Give the rest' }).click()
+    await page.getByRole('button', { name: 'Start review' }).click()
+    await expect(page.getByLabel('Quantity of E2E Dolo to give')).toHaveValue('4')
+    await page.getByLabel('Quantity of E2E Dolo to give').fill('0')
+    await page.getByRole('button', { name: 'Patient buys the rest of E2E Dolo outside' }).click()
+    await page.getByRole('button', { name: 'Hold stock and continue' }).click()
+    await expect(page.getByText(/recorded as bought outside/i)).toBeVisible()
+    await page.getByRole('button', { name: 'Close workspace' }).click()
+    await expect(page.getByText('Part dispensed')).toBeHidden()
+    await expect(page.getByText(/dispensed orders today/i)).toBeVisible()
   })
 
   test('asks for a reason before cancelling an order', async ({ page }) => {

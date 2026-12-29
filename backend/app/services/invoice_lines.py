@@ -291,7 +291,7 @@ async def registration_bill(session: AsyncSession, visit: Visit, doctor, fee: De
     return bill
 
 
-PHARMACY_DETAIL_KEYS = ("dispense_item_id", "prescription_item_id", "name", "mfr", "batch", "expiry", "mrp",
+PHARMACY_DETAIL_KEYS = ("dispense_item_id", "allocation_id", "prescription_item_id", "name", "mfr", "batch", "expiry", "mrp",
                         "gst_pct", "dis_pct")
 
 
@@ -303,12 +303,12 @@ async def pharmacy_line_inputs(session: AsyncSession, li_dicts: list[dict[str, A
     inputs: list[LineInput] = []
     for li in li_dicts:
         item = items.get(str(li.get("dispense_item_id")))
-        product_id = getattr(item, "prescribed_medicine_product_id", None)
+        product_id = (item.dispensed_medicine_product_id or item.prescribed_medicine_product_id) if item else None
         product = await session.get(MedicineProduct, product_id) if product_id else None
         inputs.append(LineInput(
             description=str(li.get("name") or "Medicine"), qty=d(li.get("qty", 1)), rate=d(li.get("mrp", 0)),
             gst_rate=d(li.get("gst_pct", 0)), hsn_sac=product.hsn_code if product else None, source="pharmacy",
-            source_ref=str(li["dispense_item_id"]) if li.get("dispense_item_id") else None, tax_inclusive=True,
+            source_ref=li.get("allocation_id") or li.get("dispense_item_id"), tax_inclusive=True,  # one line per batch (HMS-R014)
             details={k: li[k] for k in PHARMACY_DETAIL_KEYS if k in li},
         ))
     return inputs

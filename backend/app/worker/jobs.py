@@ -7,6 +7,7 @@ from app.services.appointment_holds import HOLD_EXPIRY_INTERVAL_SECONDS, HoldExp
 from app.services.appointment_lifecycle import NO_SHOW_INTERVAL_SECONDS, AppointmentNoShowJob
 from app.services.appointment_reminders import REMINDER_INTERVAL_SECONDS, AppointmentReminderJob
 from app.services.routing_expiry_worker import EXPIRY_INTERVAL_SECONDS, expire_all_tenant_routes
+from app.services.stock_hold_expiry import STOCK_HOLD_EXPIRY_INTERVAL_SECONDS, StockHoldExpiryJob
 from app.worker.scheduler import PeriodicJob
 
 if TYPE_CHECKING:
@@ -42,4 +43,7 @@ def default_jobs(delivery: Optional["NotificationDelivery"] = None,
                     func=AppointmentReminderJob(session_factory=session_factory).run, per_tenant=True),
         PeriodicJob(name="notification_variables_retention", interval_seconds=VARIABLES_RETENTION_INTERVAL_SECONDS,
                     func=delivery.clear_old_variables, per_tenant=True),
+        # HMS-R015: stock held for a pharmacy order nobody finished goes back on the shelf.
+        PeriodicJob(name="pharmacy_stock_hold_expiry", interval_seconds=STOCK_HOLD_EXPIRY_INTERVAL_SECONDS,
+                    func=StockHoldExpiryJob(session_factory=session_factory).run, per_tenant=True),
     ]

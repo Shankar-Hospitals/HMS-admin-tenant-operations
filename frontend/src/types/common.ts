@@ -451,6 +451,8 @@ export interface PharmacyQueueItem {
   /** The prescription's stored medicine list: the drug is under `medicine`; older entries use `name`. */
   medicines?: { medicine?: string; name?: string; dose: string; frequency: string; duration: string; route: string }[]
   dispense_id?: UUID
+  /** When stock held for this order goes back on the shelf. */
+  hold_expires_at?: string | null
 }
 
 export interface ClinicalAlert {

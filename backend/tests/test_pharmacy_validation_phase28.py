@@ -11,8 +11,10 @@ from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_asyn
 from sqlalchemy.pool import StaticPool
 
 from app.db.base import Base
+from app.models.tenant.audit_log import AuditLog
 from app.models.tenant.inventory_batch import InventoryBatch
 from app.models.tenant.invoice import Invoice, InvoiceLine
+from app.models.tenant.medicine_product import MedicineProduct
 from app.models.tenant.pharmacy_dispense import PharmacyDispense, PharmacyDispenseAllocation, PharmacyDispenseItem, PharmacyStockReservation
 from app.models.tenant.pharmacy_location import PharmacyLocation
 from app.models.tenant.patient_route import PatientRouteStep
@@ -21,7 +23,7 @@ from app.models.tenant.prescription import Prescription, PrescriptionItem
 from app.models.tenant.stock_transaction import StockTransaction
 from app.models.tenant.patient import Patient
 from app.models.tenant.visit import Visit
-from app.services.pharmacy_dispensing import approve_pharmacy_substitution, confirm_dispense_stock_consumption, confirm_full_internal_fulfillment, confirm_outside_purchase_fulfillment, confirm_partial_internal_fulfillment, create_stock_reservations, expire_stock_reservations, prepare_billable_pharmacy_line_items, propose_pharmacy_allocations, release_dispense_reservations, release_stock_reservation, resolve_billable_pharmacy_line_items, start_pharmacy_dispense, validate_billable_dispense_quantities, validate_pharmacy_dispense
+from app.services.pharmacy_dispensing import approve_pharmacy_substitution, confirm_dispense_stock_consumption, confirm_full_internal_fulfillment, confirm_outside_purchase_fulfillment, confirm_partial_internal_fulfillment, create_stock_reservations, expire_dispense_hold, propose_pharmacy_allocations, release_dispense_reservations, release_stock_reservation, resolve_billable_pharmacy_line_items, start_pharmacy_dispense, validate_billable_dispense_quantities, validate_pharmacy_dispense
 
 
 @compiles(JSONB, "sqlite")
@@ -40,7 +42,7 @@ async def validation_session():
                 PatientRouteStep.__table__,  # HMS-R007: the step follows the order
                 PharmacyQueue.__table__, PharmacyLocation.__table__, PharmacyDispense.__table__,
                 PharmacyDispenseItem.__table__, PharmacyStockReservation.__table__, InventoryBatch.__table__,
-                Invoice.__table__, InvoiceLine.__table__, StockTransaction.__table__, PharmacyDispenseAllocation.__table__,
+                Invoice.__table__, InvoiceLine.__table__, StockTransaction.__table__, MedicineProduct.__table__, AuditLog.__table__, PharmacyDispenseAllocation.__table__,
             ],
         )
     maker = async_sessionmaker(bind=engine, expire_on_commit=False, class_=AsyncSession)
@@ -364,46 +366,6 @@ async def test_billable_quantity_rejects_outside_purchase_and_overbilling(valida
     assert confirmed == Decimal("6")
 
 
-def test_prepare_billable_lines_excludes_outside_purchase_quantity():
-    dispense_id = uuid.uuid4()
-    item = PharmacyDispenseItem(
-        id=uuid.uuid4(), dispense_id=dispense_id, prescription_item_id=uuid.uuid4(),
-        prescribed_name_snapshot="Mixed Medicine", prescribed_quantity=Decimal("10"),
-        internal_confirmed_quantity=Decimal("6"), outside_purchase_quantity=Decimal("4"),
-    )
-    outside_only = PharmacyDispenseItem(
-        id=uuid.uuid4(), dispense_id=dispense_id, prescription_item_id=uuid.uuid4(),
-        prescribed_name_snapshot="Outside Medicine", prescribed_quantity=Decimal("4"),
-        internal_confirmed_quantity=Decimal("0"), outside_purchase_quantity=Decimal("4"),
-    )
-
-    lines = prepare_billable_pharmacy_line_items([
-        {"name": "Mixed Medicine", "qty": 10, "mrp": 5, "gst_pct": 0, "dis_pct": 0, "total": 50},
-        {"name": "Outside Medicine", "qty": 4, "mrp": 8, "gst_pct": 0, "dis_pct": 0, "total": 32},
-    ], [item, outside_only])
-
-    assert len(lines) == 1
-    assert lines[0]["dispense_item_id"] == str(item.id)
-    assert lines[0]["qty"] == 6.0
-    assert lines[0]["total"] == 30.0
-
-
-def test_prepare_billable_lines_excludes_quantity_billed_by_previous_dispense():
-    item = PharmacyDispenseItem(
-        id=uuid.uuid4(), dispense_id=uuid.uuid4(), prescription_item_id=uuid.uuid4(),
-        prescribed_name_snapshot="Repeated Medicine", prescribed_quantity=Decimal("10"),
-        internal_confirmed_quantity=Decimal("10"), outside_purchase_quantity=Decimal("0"),
-    )
-
-    lines = prepare_billable_pharmacy_line_items([
-        {"name": "Repeated Medicine", "qty": 10, "mrp": 5, "gst_pct": 0, "dis_pct": 0, "total": 50},
-    ], [item], {item.prescription_item_id: Decimal("6")})
-
-    assert len(lines) == 1
-    assert lines[0]["qty"] == 4.0
-    assert lines[0]["prescription_item_id"] == str(item.prescription_item_id)
-
-
 @pytest.mark.asyncio
 async def test_resolve_billable_lines_uses_allocated_batch_mrp(validation_session):
     tenant_id = uuid.uuid4()
@@ -453,7 +415,6 @@ async def test_resolve_billable_lines_uses_allocated_batch_mrp(validation_sessio
 
     lines = await resolve_billable_pharmacy_line_items(
         validation_session,
-        line_items=[{"name": "Server Priced Medicine", "qty": 6, "mrp": 999, "gst_pct": 99, "dis_pct": 20, "total": 9999}],
         dispense_items=[item], tenant_id=tenant_id, facility_id=facility_id,
     )
 
@@ -877,9 +838,9 @@ async def test_paid_authorized_reservation_is_protected_from_expiry(validation_s
     dispense.invoice_id = invoice.id
     await validation_session.commit()
 
-    expired = await expire_stock_reservations(
+    expired = await expire_dispense_hold(
         validation_session,
-        tenant_id=tenant_id,
+        dispense.id,
         now=datetime.now(timezone.utc),
         released_by=user_id,
     )
@@ -1005,7 +966,7 @@ async def test_paid_pre_dispense_refund_releases_reservation_without_stock_deduc
 
 
 @pytest.mark.asyncio
-async def test_expired_reservation_marks_dispense_and_queue_expired(validation_session):
+async def test_expired_reservation_ends_the_dispense_and_reopens_the_order(validation_session):
     tenant_id = uuid.uuid4()
     facility_id = uuid.uuid4()
     user_id = uuid.uuid4()
@@ -1082,9 +1043,9 @@ async def test_expired_reservation_marks_dispense_and_queue_expired(validation_s
     validation_session.add(reservation)
     await validation_session.commit()
 
-    expired = await expire_stock_reservations(
+    expired = await expire_dispense_hold(
         validation_session,
-        tenant_id=tenant_id,
+        dispense.id,
         now=datetime.now(timezone.utc),
         released_by=user_id,
     )
@@ -1094,5 +1055,5 @@ async def test_expired_reservation_marks_dispense_and_queue_expired(validation_s
     assert batch.reserved_quantity == Decimal("0")
     assert dispense.status == "EXPIRED"
     assert dispense.billing_status == "EXPIRED"
-    assert queue.status == "cancelled"
+    assert queue.status == "pending"
     assert await validation_session.scalar(select(func.count()).select_from(StockTransaction)) == 0
