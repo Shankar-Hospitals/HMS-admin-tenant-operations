@@ -191,7 +191,7 @@ export const NAV_TREE: NavEntry[] = [
             label: 'Pharmacy Dashboard',
             to: '/pharmacy/dashboard',
             icon: BarChart3,
-            roles: PHARMACY,
+            roles: PHARMACY_STOCK,
             feature: 'pharmacy',
             permission: P34_PERMISSIONS.dashboard,
           },

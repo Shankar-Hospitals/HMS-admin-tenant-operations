@@ -44,7 +44,7 @@ import P32OperationsPage from '@/features/pharmacy/P32OperationsPage'
 import InventoryCountPage from '@/features/pharmacy/InventoryCountPage'
 import PharmacyDashboardPage from '@/features/pharmacy/PharmacyDashboardPage'
 import LabPage from '@/features/lab/LabPage'
-import AdminDashboard from '@/features/admin/AdminDashboard'
+import HomePage from '@/features/dashboard/HomePage'
 import TenantsPage from '@/features/super_admin/TenantsPage'
 import RequisitionsPage from '@/features/requisitions/RequisitionsPage'
 import PharmacyAdminPage from '@/features/admin/PharmacyAdminPage'
@@ -70,20 +70,6 @@ const ALL_STAFF = ['hospital_admin', 'receptionist', 'nurse', 'doctor', 'lab_tec
 // Operations manager: monitors operations (view only on most screens) and runs schedules, disruptions,
 // nurse roster and indent approval. No clinical screens, no billing.
 const OPS = ['operations_manager']
-
-function Dashboard() {
-  const role = useAuthStore((s) => s.user?.role ?? '')
-  if (role === 'doctor') return <Navigate to="/doctor/consultation" replace />
-  if (role === 'nurse') return <Navigate to="/nurse/vitals" replace />
-  if (role === 'pharmacist') return <Navigate to="/pharmacy" replace />
-  if (role === 'lab_technician') return <Navigate to="/lab" replace />
-  if (role === 'receptionist') return <Navigate to="/patients" replace />
-  if (role === 'hospital_admin' || role === 'operations_manager') return <AdminDashboard />
-  if (role === 'billing_officer') return <Navigate to="/billing" replace />
-  if (role === 'store_manager') return <Navigate to="/indent" replace />
-  if (role === 'super_admin') return <Navigate to="/super/hospitals" replace />
-  return <div className="p-6"><h1 className="text-2xl font-semibold">Command Center</h1></div>
-}
 
 function SessionExpiredModal() {
   const { sessionExpired, logout } = useAuthStore()
@@ -135,7 +121,7 @@ function AppRoutes() {
         <Route element={<ProtectedRoute />}>
           <Route element={<AppLayout />}>
             <Route path="/" element={<Navigate to="/dashboard" replace />} />
-            <Route path="/dashboard" element={<Dashboard />} />
+            <Route path="/dashboard" element={<HomePage />} />
             <Route path="/patients" element={<RoleGuard allowed={[...CLINICAL, ...OPS]}><PatientsPage /></RoleGuard>} />
             <Route path="/register-visit" element={<RoleGuard allowed={RECEPTION}><RegisterVisitPage /></RoleGuard>} />
             <Route path="/appointments" element={<FeatureGuard feature="appointments"><RoleGuard allowed={[...RECEPTION, 'nurse', 'doctor', ...OPS]}><AppointmentsPage /></RoleGuard></FeatureGuard>} />

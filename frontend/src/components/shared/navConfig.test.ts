@@ -111,7 +111,7 @@ describe('navConfig RBAC filtering', () => {
     )
     expect(leafLabels(tree)).not.toContain('Dispensing')
     expect(leafLabels(tree)).not.toContain('Pharmacy Setup')
-    expect(leafLabels(tree)).not.toContain('Pharmacy Dashboard')
+    expect(leafLabels(tree)).toContain('Pharmacy Dashboard')   // HMS-R038: their home; the API always allowed it
   })
 
   it('auditor sees only explicitly permitted Pharmacy functionality', () => {

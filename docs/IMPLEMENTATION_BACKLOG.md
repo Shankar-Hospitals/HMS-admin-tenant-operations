@@ -1040,6 +1040,13 @@ Colors page). Without a rule every vital is still required. A required measureme
 reason, which the doctor sees. Allergies are always asked. Migration 0141 adds `vitals.not_taken`. BD-15's default was
 used; department heads must agree to their sets.
 
+### [x] HMS-R038 A home page for each role
+Signing in, and opening the site again, takes each role to its own work: reception to the OPD queue, nurses to vitals,
+doctors to consultation, pharmacists to dispensing, the lab to its worklist, billing to the bills to collect, the store
+manager to the stock alerts, auditors to inventory counts. A module that the hospital's plan leaves out is skipped. The
+hospital admin and operations manager keep the dashboard. The store manager's menu now shows the Pharmacy Dashboard,
+which the server always allowed.
+
 ### [ ] HMS-R069 One login, several roles
 Approved 29 Dec, after the planned Release 1 tasks. See the review backlog.
 

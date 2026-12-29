@@ -98,7 +98,7 @@ test.describe('P26.14 procurement workflows', () => {
 
   test('a store manager raises and submits an order but cannot approve it (HMS-R022)', async ({ page }) => {
     resetFixture('seed_p33_scenario')
-    await login(page, storeManager, /indent/)
+    await login(page, storeManager, /pharmacy\/dashboard/)
     await page.goto('/admin/pharmacy/purchase-orders')
     await page.getByLabel('Find a medicine').fill('dolo')
     const product = page.getByLabel('Product')

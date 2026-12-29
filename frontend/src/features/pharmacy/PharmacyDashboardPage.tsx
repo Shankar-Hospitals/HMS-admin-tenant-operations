@@ -17,7 +17,7 @@ type View = 'dashboard' | 'reports' | 'alerts' | 'configuration'
 export default function PharmacyDashboardPage() {
   const client = useQueryClient()
   const { hasPermission } = usePharmacyCapabilities()
-  const [view, setView] = useState<View>('dashboard')
+  const [view, setView] = useState<View>(() => (new URLSearchParams(window.location.search).get('view') === 'alerts' ? 'alerts' : 'dashboard'))
   const [locationId, setLocationId] = useState('')
   const dashboard = useQuery({ queryKey: ['pharmacy-dashboard', locationId], queryFn: () => pharmacyDashboardService.dashboard(locationId || undefined), refetchInterval: 60_000 })
   const tabs: { id: View; label: string; permission: string }[] = [

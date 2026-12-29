@@ -15,14 +15,6 @@ interface TokenResponse {
   must_change_password: boolean
 }
 
-function homeForRole(role: string): string {
-  if (role === 'doctor') return '/doctor/consultation'
-  if (role === 'nurse') return '/nurse/vitals'
-  if (role === 'pharmacist') return '/pharmacy'
-  if (role === 'lab_technician') return '/lab'
-  return '/dashboard'
-}
-
 export function useLogin() {
   const { setTokens } = useAuthStore()
   const navigate = useNavigate()
@@ -37,8 +29,7 @@ export function useLogin() {
         navigate('/change-password', { replace: true })
         return
       }
-      const role = user?.role ?? ''
-      navigate(homeForRole(role), { replace: true })
+      navigate('/dashboard', { replace: true })   // HomePage sends each role to its own screen
     },
   })
 }

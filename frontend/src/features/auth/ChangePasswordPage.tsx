@@ -102,11 +102,7 @@ export default function ChangePasswordPage() {
                     Change Again
                   </button>
                   <button
-                    onClick={() => {
-                      const role = useAuthStore.getState().user?.role ?? ''
-                      const target = role === 'doctor' ? '/doctor/consultation' : role === 'nurse' ? '/nurse/vitals' : role === 'pharmacist' ? '/pharmacy' : role === 'lab_technician' ? '/lab' : '/dashboard'
-                      navigate(target, { replace: true })
-                    }}
+                    onClick={() => navigate('/dashboard', { replace: true })}
                     className="flex-1 px-4 py-2 bg-primary text-white rounded-lg text-sm font-medium hover:bg-primary/90"
                   >
                     Continue
