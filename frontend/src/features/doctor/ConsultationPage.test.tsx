@@ -9,6 +9,7 @@ import { patientClinicalService } from '@/services/patientClinicalService'
 import { masterDataService } from '@/services/masterDataService'
 import { patientPictureService } from '@/services/patientPictureService'
 import { usePatientScreen } from '@/features/patient-screen/patientScreenStore'
+import { consultationLayoutService } from '@/services/consultationLayoutService'
 import { mayLeave } from '@/lib/leaveGuard'
 import { useAuthStore } from '@/features/auth/authStore'
 import type { Visit } from '@/types/common'
@@ -41,6 +42,7 @@ vi.mock('@/features/certificates/CertificatesPanel', () => ({ default: () => nul
 vi.mock('@/services/patientPictureService', () => ({
   patientPictureService: { list: vi.fn().mockResolvedValue([]), image: vi.fn(), suggest: vi.fn() },
 }))
+vi.mock('@/services/consultationLayoutService', () => ({ consultationLayoutService: { get: vi.fn(), set: vi.fn() } }))
 vi.mock('@/services/masterDataService', () => ({
   masterDataService: { searchIcd10: vi.fn() },
 }))
@@ -699,5 +701,106 @@ describe('ConsultationPage — typed notes are kept when leaving the page (A-63)
     await leave(router)
     expect(await screen.findByText('Lab results page')).toBeInTheDocument()
     expect(mockedConsultationService.update).not.toHaveBeenCalled()
+  })
+})
+
+describe('ConsultationPage — doctor\'s notes first (HMS-R035)', () => {
+  const complaint = () => screen.getByPlaceholderText<HTMLTextAreaElement>(/what brings the patient in today/i)
+  const recorded = { id: 'v1', visit_id: 'visit-1', pulse: 88, chief_complaint: 'Fever since Monday' }
+  const callIn = async () => {
+    fireEvent.click(await screen.findByRole('button', { name: /call in/i }))
+    await screen.findByPlaceholderText(/what brings the patient in today/i)
+  }
+  const notesFirst = () => vi.mocked(consultationLayoutService.get).mockResolvedValue('notes_first')
+
+  beforeEach(() => {
+    useAuthStore.setState({ accessToken: 'token', user: { id: 'u1', role: 'doctor' } as never })
+    vi.mocked(consultationLayoutService.get).mockResolvedValue('classic')
+    mockedVitalsService.get.mockResolvedValue(recorded as never)
+  })
+  afterEach(() => useAuthStore.setState({ accessToken: null, user: null }))
+
+  it('starts the complaint with the nurse\'s words, and opening and leaving still saves nothing', async () => {
+    const router = renderPage()
+    await callIn()
+    await waitFor(() => expect(complaint()).toHaveValue('Fever since Monday'))
+    expect(screen.getByText(/written by the nurse/i)).toBeInTheDocument()
+    fireEvent.change(complaint(), { target: { value: 'Fever and cough' } })
+    expect(screen.queryByText(/written by the nurse/i)).not.toBeInTheDocument()
+    fireEvent.change(complaint(), { target: { value: 'Fever since Monday' } })
+    await act(async () => { await router.navigate('/doctor/lab-results') })
+    expect(await screen.findByText('Lab results page')).toBeInTheDocument()
+    expect(mockedConsultationService.create).not.toHaveBeenCalled()
+  })
+
+  it('never writes over what the doctor typed or saved', async () => {
+    let arrive: (v: never) => void = () => {}
+    mockedVitalsService.get.mockImplementation(() => new Promise(resolve => { arrive = resolve }))
+    renderPage()
+    await callInAndFillChiefComplaint('Chest pain')
+    await act(async () => arrive(recorded as never))
+    expect(complaint()).toHaveValue('Chest pain')
+    cleanup()
+
+    mockedVisitService.list.mockResolvedValue([{ ...visit, status: 'IN_CONSULTATION' } as unknown as Visit])
+    mockedVitalsService.get.mockResolvedValue(recorded as never)
+    mockedConsultationService.get.mockResolvedValue({ id: 'c1', visit_id: 'visit-1', status: 'draft', history: 'Two days' } as never)
+    renderPage()
+    fireEvent.click(await screen.findByText(/click to continue/))
+    await waitFor(() => expect(screen.getByDisplayValue('Two days')).toBeInTheDocument())
+    expect(complaint()).toHaveValue('')
+  })
+
+  it('shows vitals and earlier visits beside the notes, folds the rest away, and saves the same notes', async () => {
+    notesFirst()
+    mockedConsultationService.create.mockRejectedValueOnce({ response: { status: 503, data: { detail: 'Server busy' } } })
+    renderPage()
+    await callIn()
+    expect(await screen.findByRole('region', { name: 'Earlier visits' })).toBeInTheDocument()
+    expect(screen.getByRole('heading', { name: 'Vitals' })).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'Patient History' })).not.toBeInTheDocument()
+    expect(screen.queryByText('Patients for Consultation')).not.toBeInTheDocument()
+    fireEvent.click(screen.getByRole('button', { name: /patient lists/i }))
+    expect(screen.getByText('Patients for Consultation')).toBeInTheDocument()
+
+    fireEvent.click(screen.getByRole('button', { name: /save & write prescription/i }))
+    expect(await screen.findByText(/Server busy/)).toBeInTheDocument()
+    mockedConsultationService.create.mockResolvedValue({ id: 'c1', visit_id: 'visit-1', status: 'draft' } as never)
+    fireEvent.click(screen.getByRole('button', { name: /save & write prescription/i }))
+    await waitFor(() => expect(navigateMock).toHaveBeenCalledWith('/doctor/prescription/visit-1'))
+    expect(mockedConsultationService.create).toHaveBeenLastCalledWith(expect.objectContaining({ chief_complaint: 'Fever since Monday' }))
+  })
+
+  it('keeps sending for a test and amending with a reason', async () => {
+    notesFirst()
+    mockedConsultationService.create.mockResolvedValue({ id: 'c1', visit_id: 'visit-1', status: 'draft' } as never)
+    renderPage()
+    await callIn()
+    fireEvent.click(await screen.findByRole('button', { name: 'Send for test' }))
+    await waitFor(() => expect(mockedVisitService.sendForTest).toHaveBeenCalled())
+    cleanup()
+
+    mockedVisitService.list.mockImplementation(({ status }: { status?: string } = {}) => Promise.resolve(
+      status?.includes('CLOSED') ? [{ ...visit, status: 'CLOSED', created_at: new Date().toISOString() } as unknown as Visit] : []))
+    mockedConsultationService.get.mockResolvedValue({ id: 'c1', visit_id: 'visit-1', status: 'completed', chief_complaint: 'Fever' } as never)
+    renderPage()
+    fireEvent.click(await screen.findByRole('button', { name: /completed today/i }))
+    fireEvent.click(await screen.findByRole('button', { name: /asha patient/i }))
+    fireEvent.click(await screen.findByRole('button', { name: 'Amend' }))
+    expect(screen.getByRole('button', { name: 'Save amendment' })).toBeDisabled()
+    fireEvent.change(screen.getByLabelText(/reason for amendment/i), { target: { value: 'Report received' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Save amendment' }))
+    await waitFor(() => expect(mockedConsultationService.update).toHaveBeenCalledWith('visit-1',
+      expect.objectContaining({ status: 'amended', amendment_reason: 'Report received', chief_complaint: 'Fever' })))
+  })
+
+  it('is each doctor\'s own choice, and says when it could not be changed', async () => {
+    vi.mocked(consultationLayoutService.set).mockRejectedValueOnce(new Error('offline')).mockResolvedValueOnce('notes_first')
+    renderPage()
+    fireEvent.click(await screen.findByRole('button', { name: 'Try the new layout' }))
+    expect(await screen.findByText(/layout could not be changed/i)).toBeInTheDocument()
+    fireEvent.click(screen.getByRole('button', { name: 'Try the new layout' }))
+    expect(await screen.findByRole('button', { name: 'Go back to the earlier layout' })).toBeInTheDocument()
+    expect(vi.mocked(consultationLayoutService.set)).toHaveBeenLastCalledWith('notes_first')
   })
 })

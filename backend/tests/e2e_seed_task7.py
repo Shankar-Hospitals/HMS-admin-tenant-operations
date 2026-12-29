@@ -455,6 +455,9 @@ async def reset_task7_scenario():
             ),
             {"visit_id": VISIT_ID},
         )
+        # Left by a completed consultation
+        await conn.execute(text("DELETE FROM prescription_document_requests WHERE prescription_id IN (SELECT id FROM prescriptions WHERE visit_id = :visit_id)"), {"visit_id": VISIT_ID})
+        await conn.execute(text("DELETE FROM patient_routes WHERE visit_id = :visit_id"), {"visit_id": VISIT_ID})
         await conn.execute(text("DELETE FROM prescriptions WHERE visit_id = :visit_id"), {"visit_id": VISIT_ID})
         await conn.execute(text("DELETE FROM consultations WHERE visit_id = :visit_id"), {"visit_id": VISIT_ID})
         await conn.execute(text("DELETE FROM invoices WHERE visit_id = :visit_id"), {"visit_id": VISIT_ID})

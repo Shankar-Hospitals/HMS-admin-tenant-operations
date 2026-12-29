@@ -924,7 +924,7 @@ Priority: P0 must be fixed before the stage it blocks, P1 next, P2 useful, P3 la
 | Risks | Doctors must test the layout first |
 | Rollback | Layout setting during trial |
 | Business approval required | Yes, BD-13 |
-| Status | Proposed, not started |
+| Status | Done, waiting for review |
 
 ### HMS-R036
 

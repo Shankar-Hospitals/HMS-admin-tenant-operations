@@ -9,17 +9,16 @@ import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
 import { useNavigate, useLocation } from 'react-router-dom'
 import { useForm, useFieldArray } from 'react-hook-form'
 import TemplateBar from './TemplateBar'
-import { isOpenVisit, visitStatus } from '@/lib/visitStatus'
+import { visitStatus } from '@/lib/visitStatus'
 import type { ClinicalTemplate } from '@/services/templateService'
 import { useLeaveGuard } from '@/lib/leaveGuard'
 import { zodFormResolver } from '@/lib/zodFormResolver'
 import { z } from 'zod'
 import { visitService, vitalsService, consultationService } from '@/services/visitService'
 import { patientService } from '@/services/patientService'
-import LabReportButton from '@/components/shared/LabReportButton'
 import { useWebSocket } from '@/hooks/useWebSocket'
 import { useRefreshSoon } from '@/hooks/useRefreshSoon'
-import type { Visit, Vitals, PatientHistoryItem, Consultation } from '@/types/common'
+import type { Visit, Vitals, Consultation } from '@/types/common'
 import BookFollowUpButton from '@/components/shared/BookFollowUpButton'
 import OpinionAlerts from '@/features/opinions/OpinionAlerts'
 import OpinionPanel from '@/features/opinions/OpinionPanel'
@@ -32,13 +31,16 @@ import CompleteConsultationDialog from '@/components/shared/CompleteConsultation
 import CoverList from './CoverList'
 import { SendForTest, WaitingForTestList } from './WaitingForTest'
 import ConsultationVersionHistory from './ConsultationVersionHistory'
+import PatientHistoryPanel from './PatientHistoryPanel'
+import PatientSidebar from './PatientSidebar'
+import VitalsSummary from './VitalsSummary'
+import { useConsultationLayout } from './useConsultationLayout'
 import PatientScreenControl from '@/features/patient-screen/PatientScreenControl'
 import PicturePanel from '@/features/patient-screen/PicturePanel'
 import { clearPicture, clearScreen, usePatientScreen } from '@/features/patient-screen/patientScreenStore'
 import { usePatientScreenSetting } from '@/features/patient-screen/usePatientScreenSetting'
 import PriorityBadge from '@/components/shared/PriorityBadge'
 import ListState from '@/components/shared/ListState'
-import ListTable from '@/components/shared/ListTable'
 import FormField from '@/components/shared/FormField'
 import PatientHeader, { PatientIdentityLine } from '@/components/shared/PatientHeader'
 
@@ -167,6 +169,13 @@ export default function ConsultationPage() {
   const [existingConsultation, setExistingConsultation] = useState<Consultation | null>(null)
   const [vitals, setVitals] = useState<Vitals | null>(null)
   const [completedOpen, setCompletedOpen] = useState(false)
+  // HMS-R035: in the notes-first layout the open patient's vitals and history sit beside the notes, the patient lists
+  // and the less used panels fold away, and the buttons stay in view. Everything works the same in both layouts.
+  const layout = useConsultationLayout()
+  const notesFirst = layout.notesFirst && selectedVisit !== null
+  const [listsOpen, setListsOpen] = useState(false)
+  const [moreOpen, setMoreOpen] = useState(false)
+  const [nurseComplaint, setNurseComplaint] = useState<string | null>(null)
   const [activeTab, setActiveTab] = useState<'consultation' | 'history'>('consultation')
   const [showCompleteDialog, setShowCompleteDialog] = useState(false)
   const [completionSummary, setCompletionSummary] = useState<{ patientName: string } | null>(null)
@@ -271,6 +280,9 @@ export default function ConsultationPage() {
     setAmending(false)
     setAmendReason('')
     setActiveTab('consultation')
+    setListsOpen(false)
+    setMoreOpen(false)
+    setNurseComplaint(null)
     resetSaveError()
     resetSendError()
     setSentNotice(null)
@@ -281,7 +293,20 @@ export default function ConsultationPage() {
     openVisit(v)
     setLoadingSaved(false)
     const vData = await vitalsService.get(v.id).catch(() => null)
-    if (openVisitId.current === v.id) setVitals(vData)
+    if (openVisitId.current !== v.id) return
+    setVitals(vData)
+    startFromNurse(vData)
+  }
+
+  /** The complaint the nurse wrote down starts the doctor's own, unless the doctor was quicker. */
+  function startFromNurse(recorded: Vitals | null) {
+    const complaint = recorded?.chief_complaint?.trim()
+    if (!complaint || getValues('chief_complaint')?.trim()) return
+    const untouched = JSON.stringify(consultationPayload(getValues())) === savedNotes.current
+    setValue('chief_complaint', complaint)
+    setNurseComplaint(complaint)
+    // Not the doctor's words yet, so opening and leaving a patient still saves nothing.
+    if (untouched) savedNotes.current = JSON.stringify(consultationPayload(getValues()))
   }
 
   // Resume editing an already-saved consultation (coming back from PrescriptionPage)
@@ -302,6 +327,7 @@ export default function ConsultationPage() {
     setVitals(vData)
     setExistingConsultation(consult)
     resetFrom(consult)
+    if (!consult && v.status === 'IN_CONSULTATION') startFromNurse(vData)
     setLoadingSaved(false)
   }
 
@@ -534,34 +560,96 @@ export default function ConsultationPage() {
 
   const withDoctor = inConsultationVisits.filter(v => !v.test_wait)
 
-  return (
-    <div className="p-4 sm:p-6 flex flex-col md:flex-row gap-6">
-      {/* Left: patient queue */}
-      <fieldset disabled={queueLocked} aria-label="Patient lists" className="w-full md:w-60 lg:w-72 min-w-0 shrink-0 space-y-3">
-        <div>
-          <h2 className="text-sm font-semibold text-gray-700">
-            Patients for Consultation
-            {visits.length > 0 && (
-              <span className="ml-1.5 text-xs bg-primary/10 text-primary-strong px-1.5 py-0.5 rounded-full font-medium">
-                {visits.length}
-              </span>
-            )}
-          </h2>
-          {preparingVisits.length > 0 && (
-            <p className="text-xs text-amber-600 mt-0.5">
-              ⏳ {preparingVisits.length} patient{preparingVisits.length > 1 ? 's' : ''} being prepared by nurse
-            </p>
+  const saveFailure = saveError && (
+    <p role="alert" className="text-sm text-red-700 bg-red-50 border border-red-200 rounded-lg px-3 py-2">{consultationErrorMessage(saveError)}</p>
+  )
+  const sendForTestPart = (
+    <>
+      {sendError && <p role="alert" className="text-sm text-red-700 bg-red-50 border border-red-200 rounded-lg px-3 py-2">{consultationErrorMessage(sendError)}</p>}
+      <SendForTest disabled={isPending || isCompleting} sending={isSending} onSend={sendForTest} />
+    </>
+  )
+
+  const patientLists = (
+    <fieldset disabled={queueLocked} aria-label="Patient lists" className={`w-full min-w-0 space-y-3 ${notesFirst ? '' : 'md:w-60 lg:w-72 shrink-0'}`}>
+      <div>
+        <h2 className="text-sm font-semibold text-gray-700">
+          Patients for Consultation
+          {visits.length > 0 && (
+            <span className="ml-1.5 text-xs bg-primary/10 text-primary-strong px-1.5 py-0.5 rounded-full font-medium">
+              {visits.length}
+            </span>
           )}
+        </h2>
+        {preparingVisits.length > 0 && (
+          <p className="text-xs text-amber-600 mt-0.5">
+            ⏳ {preparingVisits.length} patient{preparingVisits.length > 1 ? 's' : ''} being prepared by nurse
+          </p>
+        )}
+      </div>
+      <div className="bg-white rounded-xl border border-gray-200 overflow-hidden">
+        <div className="divide-y divide-gray-100">
+          <ListState list={openList} isEmpty={visits.length === 0}
+            empty={<div className="p-6 text-center text-gray-400 text-sm">No patients waiting</div>} />
+          {visits.map(v => (
+            <div
+              key={v.id}
+              className={`px-4 py-3 text-sm border-l-2 transition-colors ${
+                selectedVisit?.id === v.id ? 'bg-blue-50 border-blue-500' : 'border-transparent hover:bg-gray-50'
+              }`}
+            >
+              <div className="flex items-center gap-2 flex-wrap">
+                {v.token_no && (
+                  <span className="text-xs font-bold text-gray-500 bg-gray-100 px-1.5 py-0.5 rounded">#{v.token_no}</span>
+                )}
+                <span className="font-medium text-gray-900">{v.patient_name}</span>
+                <PriorityBadge priority={v.priority} />
+                <VitalFlags flags={v.vital_flags} compact />
+              </div>
+              <PatientIdentityLine patient={v} />
+              <p className="text-xs text-gray-400 mt-0.5">{v.doctor_name ? `Dr. ${v.doctor_name}` : ''}
+                {v.department_name ? ` · ${v.department_name}` : ''}
+              </p>
+              <button
+                onClick={() => keepNotesThen(v, callIn)}
+                disabled={callingIn === v.id}
+                className="mt-2 w-full flex items-center justify-center gap-1.5 px-3 py-1.5 bg-primary text-white rounded-lg text-xs font-medium hover:bg-primary/90 disabled:opacity-60"
+              >
+                {callingIn === v.id ? (
+                  'Calling…'
+                ) : (
+                  <>
+                    <svg className="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                      <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M15 17h5l-1.405-1.405A2.032 2.032 0 0118 14.158V11a6.002 6.002 0 00-4-5.659V5a2 2 0 10-4 0v.341C7.67 6.165 6 8.388 6 11v3.159c0 .538-.214 1.055-.595 1.436L4 17h5m6 0v1a3 3 0 11-6 0v-1m6 0H9" />
+                    </svg>
+                    Call In
+                  </>
+                )}
+              </button>
+            </div>
+          ))}
         </div>
-        <div className="bg-white rounded-xl border border-gray-200 overflow-hidden">
-          <div className="divide-y divide-gray-100">
-            <ListState list={openList} isEmpty={visits.length === 0}
-              empty={<div className="p-6 text-center text-gray-400 text-sm">No patients waiting</div>} />
-            {visits.map(v => (
-              <div
+      </div>
+
+      <WaitingForTestList visits={inConsultationVisits} selectedId={selectedVisit?.id} onOpen={v => keepNotesThen(v, resumeVisit)} onCallBackIn={v => keepNotesThen(v, callBackIn)} />
+
+      {/* In Consultation — called in, or consultation saved but not yet completed */}
+      {withDoctor.length > 0 && (
+        <div className="bg-white rounded-xl border border-amber-200 overflow-hidden">
+          <div className="px-4 py-2.5 bg-amber-50 border-b border-amber-200 flex items-center gap-2">
+            <svg className="w-3.5 h-3.5 text-amber-500" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+              <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M12 9v2m0 4h.01M10.29 3.86L1.82 18a2 2 0 001.71 3h16.94a2 2 0 001.71-3L13.71 3.86a2 2 0 00-3.42 0z" />
+            </svg>
+            <span className="text-xs font-semibold text-amber-700">In Consultation</span>
+            <span className="ml-auto text-xs bg-amber-100 text-amber-700 px-1.5 py-0.5 rounded-full font-medium">{withDoctor.length}</span>
+          </div>
+          <div className="divide-y divide-amber-100">
+            {withDoctor.map(v => (
+              <button
                 key={v.id}
-                className={`px-4 py-3 text-sm border-l-2 transition-colors ${
-                  selectedVisit?.id === v.id ? 'bg-blue-50 border-blue-500' : 'border-transparent hover:bg-gray-50'
+                onClick={() => keepNotesThen(v, resumeVisit)}
+                className={`w-full text-left px-4 py-3 hover:bg-amber-50 transition-colors text-sm ${
+                  selectedVisit?.id === v.id ? 'bg-amber-50 border-l-2 border-amber-500' : ''
                 }`}
               >
                 <div className="flex items-center gap-2 flex-wrap">
@@ -573,107 +661,68 @@ export default function ConsultationPage() {
                   <VitalFlags flags={v.vital_flags} compact />
                 </div>
                 <PatientIdentityLine patient={v} />
-                <p className="text-xs text-gray-400 mt-0.5">{v.doctor_name ? `Dr. ${v.doctor_name}` : ''}
-                  {v.department_name ? ` · ${v.department_name}` : ''}
-                </p>
-                <button
-                  onClick={() => keepNotesThen(v, callIn)}
-                  disabled={callingIn === v.id}
-                  className="mt-2 w-full flex items-center justify-center gap-1.5 px-3 py-1.5 bg-primary text-white rounded-lg text-xs font-medium hover:bg-primary/90 disabled:opacity-60"
-                >
-                  {callingIn === v.id ? (
-                    'Calling…'
-                  ) : (
-                    <>
-                      <svg className="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                        <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M15 17h5l-1.405-1.405A2.032 2.032 0 0118 14.158V11a6.002 6.002 0 00-4-5.659V5a2 2 0 10-4 0v.341C7.67 6.165 6 8.388 6 11v3.159c0 .538-.214 1.055-.595 1.436L4 17h5m6 0v1a3 3 0 11-6 0v-1m6 0H9" />
-                      </svg>
-                      Call In
-                    </>
-                  )}
-                </button>
-              </div>
+                <p className="text-xs text-amber-600 mt-0.5">In consultation — click to continue</p>
+              </button>
             ))}
           </div>
         </div>
+      )}
 
-        <WaitingForTestList visits={inConsultationVisits} selectedId={selectedVisit?.id} onOpen={v => keepNotesThen(v, resumeVisit)} onCallBackIn={v => keepNotesThen(v, callBackIn)} />
+      <CoverList onTaken={() => { refetch() }} />
 
-        {/* In Consultation — called in, or consultation saved but not yet completed */}
-        {withDoctor.length > 0 && (
-          <div className="bg-white rounded-xl border border-amber-200 overflow-hidden">
-            <div className="px-4 py-2.5 bg-amber-50 border-b border-amber-200 flex items-center gap-2">
-              <svg className="w-3.5 h-3.5 text-amber-500" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M12 9v2m0 4h.01M10.29 3.86L1.82 18a2 2 0 001.71 3h16.94a2 2 0 001.71-3L13.71 3.86a2 2 0 00-3.42 0z" />
-              </svg>
-              <span className="text-xs font-semibold text-amber-700">In Consultation</span>
-              <span className="ml-auto text-xs bg-amber-100 text-amber-700 px-1.5 py-0.5 rounded-full font-medium">{withDoctor.length}</span>
-            </div>
-            <div className="divide-y divide-amber-100">
-              {withDoctor.map(v => (
-                <button
-                  key={v.id}
-                  onClick={() => keepNotesThen(v, resumeVisit)}
-                  className={`w-full text-left px-4 py-3 hover:bg-amber-50 transition-colors text-sm ${
-                    selectedVisit?.id === v.id ? 'bg-amber-50 border-l-2 border-amber-500' : ''
-                  }`}
-                >
-                  <div className="flex items-center gap-2 flex-wrap">
-                    {v.token_no && (
-                      <span className="text-xs font-bold text-gray-500 bg-gray-100 px-1.5 py-0.5 rounded">#{v.token_no}</span>
-                    )}
-                    <span className="font-medium text-gray-900">{v.patient_name}</span>
-                    <PriorityBadge priority={v.priority} />
-                    <VitalFlags flags={v.vital_flags} compact />
-                  </div>
-                  <PatientIdentityLine patient={v} />
-                  <p className="text-xs text-amber-600 mt-0.5">In consultation — click to continue</p>
-                </button>
-              ))}
-            </div>
+      {/* Completed Today — expandable */}
+      <div className="bg-white rounded-xl border border-gray-200 overflow-hidden">
+        <button
+          onClick={() => setCompletedOpen(o => !o)}
+          className="w-full px-4 py-3 flex items-center justify-between hover:bg-gray-50 transition-colors"
+        >
+          <div className="flex items-center gap-2">
+            <span className="text-sm font-semibold text-gray-700">Completed Today</span>
+            <span className="text-xs bg-green-100 text-green-700 px-2 py-0.5 rounded-full font-medium">{completedVisits.length}</span>
+          </div>
+          <svg
+            className={`w-4 h-4 text-gray-400 transition-transform ${completedOpen ? 'rotate-180' : ''}`}
+            fill="none" stroke="currentColor" viewBox="0 0 24 24"
+          >
+            <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M19 9l-7 7-7-7" />
+          </svg>
+        </button>
+        {completedOpen && (
+          <div className="divide-y divide-gray-100 border-t border-gray-100">
+            <ListState list={finishedList} isEmpty={completedVisits.length === 0}
+              empty={<div className="p-4 text-center text-gray-400 text-xs">No completed consultations yet today</div>} />
+            {completedVisits.map(v => (
+              <button type="button" key={v.id} onClick={() => keepNotesThen(v, resumeVisit)}
+                className={`block w-full text-left px-4 py-3 hover:bg-gray-50 ${selectedVisit?.id === v.id ? 'bg-blue-50' : ''}`}>
+                <p className="font-medium text-gray-900 text-sm">{v.patient_name}</p>
+                <PatientIdentityLine patient={v} />
+                <div className="flex items-center justify-between mt-0.5">
+                  <p className="text-xs text-gray-400">{new Date(v.created_at).toLocaleTimeString()}</p>
+                  <span className={`text-xs px-2 py-0.5 rounded-full font-medium ${visitStatus(v.status).badge}`}>
+                    {visitStatus(v.status).label}
+                  </span>
+                </div>
+              </button>
+            ))}
           </div>
         )}
+      </div>
+    </fieldset>
+  )
 
-        <CoverList onTaken={() => { refetch() }} />
-
-        {/* Completed Today — expandable */}
-        <div className="bg-white rounded-xl border border-gray-200 overflow-hidden">
-          <button
-            onClick={() => setCompletedOpen(o => !o)}
-            className="w-full px-4 py-3 flex items-center justify-between hover:bg-gray-50 transition-colors"
-          >
-            <div className="flex items-center gap-2">
-              <span className="text-sm font-semibold text-gray-700">Completed Today</span>
-              <span className="text-xs bg-green-100 text-green-700 px-2 py-0.5 rounded-full font-medium">{completedVisits.length}</span>
-            </div>
-            <svg
-              className={`w-4 h-4 text-gray-400 transition-transform ${completedOpen ? 'rotate-180' : ''}`}
-              fill="none" stroke="currentColor" viewBox="0 0 24 24"
-            >
-              <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M19 9l-7 7-7-7" />
-            </svg>
+  return (
+    <div className="p-4 sm:p-6 flex flex-col md:flex-row gap-6">
+      {/* Left: the patient lists, or the open patient's vitals and history (HMS-R035) */}
+      {!notesFirst ? patientLists : (
+        <PatientSidebar patientId={selectedVisit.patient_id} vitals={vitals}>
+          <button type="button" aria-expanded={listsOpen} onClick={() => setListsOpen(o => !o)}
+            className="w-full flex items-center justify-between rounded-xl border border-gray-200 bg-white px-4 py-2.5 text-sm font-semibold text-gray-700 hover:bg-gray-50">
+            <span>Patient lists</span>
+            <span className="text-xs font-medium text-gray-600">{visits.length} waiting</span>
           </button>
-          {completedOpen && (
-            <div className="divide-y divide-gray-100 border-t border-gray-100">
-              <ListState list={finishedList} isEmpty={completedVisits.length === 0}
-                empty={<div className="p-4 text-center text-gray-400 text-xs">No completed consultations yet today</div>} />
-              {completedVisits.map(v => (
-                <button type="button" key={v.id} onClick={() => keepNotesThen(v, resumeVisit)}
-                  className={`block w-full text-left px-4 py-3 hover:bg-gray-50 ${selectedVisit?.id === v.id ? 'bg-blue-50' : ''}`}>
-                  <p className="font-medium text-gray-900 text-sm">{v.patient_name}</p>
-                  <PatientIdentityLine patient={v} />
-                  <div className="flex items-center justify-between mt-0.5">
-                    <p className="text-xs text-gray-400">{new Date(v.created_at).toLocaleTimeString()}</p>
-                    <span className={`text-xs px-2 py-0.5 rounded-full font-medium ${visitStatus(v.status).badge}`}>
-                      {visitStatus(v.status).label}
-                    </span>
-                  </div>
-                </button>
-              ))}
-            </div>
-          )}
-        </div>
-      </fieldset>
+          {listsOpen && patientLists}
+        </PatientSidebar>
+      )}
 
       {/* Right: consultation form */}
       <div className="flex-1 min-w-0 space-y-5">
@@ -683,14 +732,20 @@ export default function ConsultationPage() {
         )}
         <OpinionAlerts onOpenVisit={id => {
           const match = inConsultationVisits.find(v => v.id === id)
-          if (match) void keepNotesThen(match, match.test_wait ? callBackIn : resumeVisit)
+          if (match) void keepNotesThen(match, match.test_wait ? callBackIn : resumeVisit).then(() => setMoreOpen(true))
         }} />
         {keptNotice && <p role="status" className="text-sm text-emerald-800">{keptNotice}</p>}
         <div className="flex flex-wrap items-center justify-between gap-3">
           {selectedVisit
             ? <PatientHeader patient={selectedVisit} title="Consultation" editAllergies />
             : <h1 className="text-2xl font-semibold text-gray-900">Doctor Consultation</h1>}
-          {selectedVisit && (
+          {!selectedVisit && layout.canChoose && (
+            <button type="button" disabled={layout.saving} onClick={layout.toggle}
+              className="rounded-lg border border-gray-300 bg-white px-3 py-1.5 text-sm font-medium text-gray-700 hover:bg-gray-50 disabled:opacity-60">
+              {layout.notesFirst ? 'Go back to the earlier layout' : 'Try the new layout'}
+            </button>
+          )}
+          {selectedVisit && !notesFirst && (
             <div className="flex rounded-lg border border-gray-200 overflow-hidden text-sm font-medium">
               <button
                 onClick={() => setActiveTab('consultation')}
@@ -707,6 +762,7 @@ export default function ConsultationPage() {
             </div>
           )}
         </div>
+        {layout.failed && !selectedVisit && <p role="alert" className="text-sm text-red-700">The layout could not be changed. Try again.</p>}
         {selectedVisit && <VitalFlags flags={vitals?.flags ?? selectedVisit.vital_flags} />}
 
         {!selectedVisit && completionSummary ? (
@@ -730,14 +786,23 @@ export default function ConsultationPage() {
           <div className="bg-white rounded-xl border border-gray-200 p-12 text-center text-gray-400">
             {sentNotice ? <p role="status" className="text-violet-800">{sentNotice}</p> : 'Select a patient from the list to begin consultation'}
           </div>
-        ) : activeTab === 'history' ? (
+        ) : activeTab === 'history' && !notesFirst ? (
           <PatientHistoryPanel history={patientHistory} loading={historyLoading} />
         ) : (
           <Fragment key={selectedVisit.id}>
-            <OpinionPanel visitId={selectedVisit.id} doctorId={selectedVisit.doctor_id} canAsk={selectedVisit.status === 'IN_CONSULTATION'} saveNotes={keepNotes} />
-            <ReferralPanel visitId={selectedVisit.id} doctorId={selectedVisit.doctor_id} />
-            <CertificatesPanel visitId={selectedVisit.id} patientId={selectedVisit.patient_id} canIssue canSign canCancel />
-            <ProcedureOrderPanel visitId={selectedVisit.id} />
+            {notesFirst && (
+              <button type="button" aria-expanded={moreOpen} onClick={() => setMoreOpen(o => !o)}
+                className="rounded-lg border border-gray-300 bg-white px-3 py-1.5 text-sm font-medium text-gray-700 hover:bg-gray-50">
+                {moreOpen ? 'Hide' : 'More'}: opinion, referral, certificates, procedures
+              </button>
+            )}
+            {/* Folded away, not removed: an unfinished certificate or opinion request is still there. */}
+            <div className={notesFirst && !moreOpen ? 'hidden' : 'space-y-5 empty:hidden'}>
+              <OpinionPanel visitId={selectedVisit.id} doctorId={selectedVisit.doctor_id} canAsk={selectedVisit.status === 'IN_CONSULTATION'} saveNotes={keepNotes} />
+              <ReferralPanel visitId={selectedVisit.id} doctorId={selectedVisit.doctor_id} />
+              <CertificatesPanel visitId={selectedVisit.id} patientId={selectedVisit.patient_id} canIssue canSign canCancel />
+              <ProcedureOrderPanel visitId={selectedVisit.id} />
+            </div>
             {isConsultationCompleted && (
               <div role="status" className="bg-emerald-50 border border-emerald-200 rounded-xl p-4 text-sm text-emerald-800 space-y-3">
                 <div className="flex items-start justify-between gap-3">
@@ -763,39 +828,20 @@ export default function ConsultationPage() {
               </div>
             )}
             {isConsultationCompleted && <ConsultationVersionHistory visitId={selectedVisit.id} />}
-            {/* Vitals summary */}
-            {vitals && (
-              <div className="bg-gradient-to-r from-blue-50 to-indigo-50 border border-blue-100 rounded-xl p-4">
-                <h3 className="text-xs font-semibold text-blue-600 uppercase tracking-wide mb-3">Vitals</h3>
-                <div className="grid grid-cols-2 sm:grid-cols-4 gap-4">
-                  <VitalChip label="BP" value={vitals.bp_systolic && vitals.bp_diastolic ? `${vitals.bp_systolic}/${vitals.bp_diastolic}` : '—'} unit="mmHg" />
-                  <VitalChip label="Temp" value={vitals.temperature != null ? (Math.round((vitals.temperature * 9/5 + 32) * 10) / 10).toString() : '—'} unit="°F" />
-                  <VitalChip label="SpO₂" value={vitals.spo2?.toString() ?? '—'} unit="%" />
-                  <VitalChip label="Pulse" value={vitals.pulse?.toString() ?? '—'} unit="bpm" />
-                  <VitalChip label="Weight" value={vitals.weight?.toString() ?? '—'} unit="kg" />
-                  <VitalChip label="Height" value={vitals.height?.toString() ?? '—'} unit="cm" />
-                  <VitalChip label="BMI" value={vitals.bmi?.toString() ?? '—'} unit="kg/m²" />
-                  <VitalChip label="Respiratory Rate" value={vitals.respiratory_rate?.toString() ?? '—'} unit="/min" />
-                  <VitalChip label="Pain" value={vitals.pain_score?.toString() ?? '—'} unit="/10" />
-                </div>
-                <div className="mt-3 grid grid-cols-1 md:grid-cols-2 gap-2 text-xs text-gray-700">
-                  <p><span className="font-medium">Chief complaint:</span> {vitals.chief_complaint ?? '—'}</p>
-                  <p><span className="font-medium">Allergies:</span> {vitals.known_no_allergies ? 'Known no allergies' : vitals.allergies ?? '—'}</p>
-                  <p className="md:col-span-2"><span className="font-medium">Nurse notes:</span> {vitals.nurse_notes ?? '—'}</p>
-                </div>
-              </div>
-            )}
+            {vitals && !notesFirst && <VitalsSummary vitals={vitals} />}
 
             {/* SOAP form */}
             <form onSubmit={handleSubmit(d => saveConsultation(d))} className="space-y-5 bg-white rounded-xl border border-gray-200 p-6">
               <fieldset disabled={loadingSaved || keepingNotes || isPending || (isConsultationCompleted && !amending)} aria-busy={loadingSaved} className="space-y-5">
-              {saveError && <p className="text-sm text-red-700 bg-red-50 border border-red-200 rounded-lg px-3 py-2">{consultationErrorMessage(saveError)}</p>}
+              {!notesFirst && saveFailure}
               <TemplateBar kinds={['consultation', 'diagnosis']} label="Templates & favourites" onInsert={insertTemplate}
                 saveKind="consultation" saveLabel="Save as my template" buildContent={currentConsultation} />
               <FormField label="Chief Complaint *" error={errors.chief_complaint?.message}>
                 <textarea {...register('chief_complaint')} rows={2}
                   className={txtCls(!!errors.chief_complaint)}
                   placeholder="What brings the patient in today?" />
+                {nurseComplaint && watch('chief_complaint') === nurseComplaint
+                  ? <p className="mt-1 text-xs text-gray-600">Written by the nurse. Change it as needed.</p> : null}
               </FormField>
 
               <FormField label="History of Present Illness">
@@ -889,7 +935,10 @@ export default function ConsultationPage() {
                   </div>
                 </div>
               ) : !isConsultationCompleted && (
-              <div className="flex flex-wrap gap-3 pt-2 border-t border-gray-100">
+              <>
+              {notesFirst && sendForTestPart}
+              <div className={`flex flex-wrap gap-3 border-t border-gray-100 ${notesFirst ? 'sticky bottom-0 z-10 -mx-6 -mb-6 rounded-b-xl bg-white px-6 py-3 shadow-[0_-4px_8px_-6px_rgba(0,0,0,0.25)]' : 'pt-2'}`}>
+                  {notesFirst && saveError && <div className="w-full">{saveFailure}</div>}
                   <button type="button" onClick={() => { setCallInError(null); setSelectedVisit(null) }}
                     className="border border-gray-300 text-gray-700 px-5 py-2.5 rounded-lg text-sm font-medium hover:bg-gray-50">
                     Cancel
@@ -907,13 +956,9 @@ export default function ConsultationPage() {
                     Complete Consultation
                   </button>
                 </div>
+              </>
               )}
-              {!isConsultationCompleted && (
-                <>
-                  {sendError && <p role="alert" className="text-sm text-red-700 bg-red-50 border border-red-200 rounded-lg px-3 py-2">{consultationErrorMessage(sendError)}</p>}
-                  <SendForTest disabled={isPending || isCompleting} sending={isSending} onSend={sendForTest} />
-                </>
-              )}
+              {!isConsultationCompleted && !notesFirst && sendForTestPart}
               </fieldset>
             </form>
             {!isConsultationCompleted && <PicturePanel key={selectedVisit.id} codes={diagnosisCodes} getNotes={notesForPictures} />}
@@ -927,198 +972,6 @@ export default function ConsultationPage() {
           </Fragment>
         )}
       </div>
-    </div>
-  )
-}
-
-// ── Patient History Panel ────────────────────────────────────────────────────
-
-function PatientHistoryPanel({ history, loading }: { history: PatientHistoryItem[]; loading: boolean }) {
-  const [openVisit, setOpenVisit] = useState<string | null>(null)
-
-  if (loading) {
-    return (
-      <div className="bg-white rounded-xl border border-gray-200 p-10 text-center text-gray-400 text-sm">
-        Loading history…
-      </div>
-    )
-  }
-
-  // Filter out the current visit (today, active statuses)
-  const pastVisits = history.filter(h => !isOpenVisit(h.status))
-
-  if (pastVisits.length === 0) {
-    return (
-      <div className="bg-white rounded-xl border border-gray-200 p-10 text-center text-gray-400 text-sm">
-        No past visit records found for this patient.
-      </div>
-    )
-  }
-
-  return (
-    <div className="space-y-3">
-      {pastVisits.map(v => {
-        const isOpen = openVisit === v.visit_id
-        const date = new Date(v.visit_date).toLocaleDateString('en-IN', { day: '2-digit', month: 'short', year: 'numeric' })
-        const diagnoses = v.consultation?.diagnosis_icd10 ?? []
-        return (
-          <div key={v.visit_id} className="bg-white rounded-xl border border-gray-200 overflow-hidden">
-            {/* Visit header row */}
-            <button
-              onClick={() => setOpenVisit(isOpen ? null : v.visit_id)}
-              className="w-full px-5 py-3.5 flex items-center justify-between hover:bg-gray-50 transition-colors"
-            >
-              <div className="flex items-center gap-4 text-left">
-                <div>
-                  <p className="text-sm font-semibold text-gray-800">{date}</p>
-                  <p className="text-xs text-gray-400 mt-0.5">
-                    {v.doctor_name ? `Dr. ${v.doctor_name}` : '—'}
-                    {v.department_name ? ` · ${v.department_name}` : ''}
-                  </p>
-                </div>
-                {v.consultation?.chief_complaint && (
-                  <p className="text-sm text-gray-600 hidden sm:block truncate max-w-xs">
-                    {v.consultation.chief_complaint}
-                  </p>
-                )}
-              </div>
-              <div className="flex items-center gap-2 shrink-0">
-                <span className={`text-xs px-2 py-0.5 rounded-full font-medium ${visitStatus(v.status).badge}`}>
-                  {visitStatus(v.status).label}
-                </span>
-                <svg className={`w-4 h-4 text-gray-400 transition-transform ${isOpen ? 'rotate-180' : ''}`}
-                  fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                  <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M19 9l-7 7-7-7" />
-                </svg>
-              </div>
-            </button>
-
-            {isOpen && (
-              <div className="border-t border-gray-100 px-5 py-4 space-y-4 text-sm">
-                {/* Chief Complaint + Examination */}
-                {(v.consultation?.chief_complaint || v.consultation?.examination) && (
-                  <div className="grid grid-cols-2 gap-4">
-                    {v.consultation.chief_complaint && (
-                      <div>
-                        <p className="text-xs font-semibold text-gray-500 uppercase tracking-wide mb-1">Chief Complaint</p>
-                        <p className="text-gray-800">{v.consultation.chief_complaint}</p>
-                      </div>
-                    )}
-                    {v.consultation.examination && (
-                      <div>
-                        <p className="text-xs font-semibold text-gray-500 uppercase tracking-wide mb-1">Examination</p>
-                        <p className="text-gray-800">{v.consultation.examination}</p>
-                      </div>
-                    )}
-                  </div>
-                )}
-
-                {/* Diagnoses */}
-                {diagnoses.length > 0 && (
-                  <div>
-                    <p className="text-xs font-semibold text-gray-500 uppercase tracking-wide mb-2">Diagnoses</p>
-                    <div className="flex flex-wrap gap-2">
-                      {diagnoses.map((d, i) => (
-                        <span key={i} className="bg-blue-50 text-blue-700 px-2.5 py-1 rounded-lg text-xs font-medium">
-                          {d.code} — {d.description}
-                        </span>
-                      ))}
-                    </div>
-                  </div>
-                )}
-
-                {/* Medicines */}
-                {v.medicines && v.medicines.length > 0 && (
-                  <div>
-                    <p className="text-xs font-semibold text-gray-500 uppercase tracking-wide mb-2">Prescription</p>
-                    <ListTable cards={false} className="w-full text-xs border border-gray-100 rounded-lg overflow-hidden">
-                      <thead className="bg-gray-50">
-                        <tr>
-                          {['Medicine', 'Dose', 'Frequency', 'Duration', 'Route'].map(h => (
-                            <th key={h} className="px-3 py-2 text-left text-gray-500 font-medium">{h}</th>
-                          ))}
-                        </tr>
-                      </thead>
-                      <tbody className="divide-y divide-gray-100">
-                        {v.medicines.map((m, i) => (
-                          <tr key={i} className="hover:bg-gray-50">
-                            <td className="px-3 py-2 font-medium text-gray-800">{m.name}</td>
-                            <td className="px-3 py-2 text-gray-600">{m.dose}</td>
-                            <td className="px-3 py-2 text-gray-600">{m.frequency}</td>
-                            <td className="px-3 py-2 text-gray-600">{m.duration}</td>
-                            <td className="px-3 py-2 text-gray-600">{m.route}</td>
-                          </tr>
-                        ))}
-                      </tbody>
-                    </ListTable>
-                    {v.prescription_instructions && (
-                      <p className="mt-1.5 text-xs text-gray-500 italic">Note: {v.prescription_instructions}</p>
-                    )}
-                  </div>
-                )}
-
-                {/* Lab Orders */}
-                {v.lab_orders.length > 0 && (
-                  <div>
-                    <p className="text-xs font-semibold text-gray-500 uppercase tracking-wide mb-2">Lab</p>
-                    <div className="space-y-2">
-                      {v.lab_orders.map((lo, i) => (
-                        <div key={i} className="border border-gray-100 rounded-lg p-3">
-                          <div className="flex items-center justify-between mb-1.5">
-                            <p className="text-xs font-medium text-gray-700">
-                              {lo.tests?.map((t: { test?: string; test_name?: string }) => t.test_name || t.test).join(', ') || 'Lab tests'}
-                            </p>
-                            {['result_ready', 'verified', 'completed'].includes(lo.status)
-                              ? <span className="text-xs px-2 py-0.5 rounded-full font-medium bg-green-100 text-green-700">Results available</span>
-                              : <span className="text-xs px-2 py-0.5 rounded-full font-medium bg-gray-100 text-gray-500">Pending</span>
-                            }
-                          </div>
-                          {lo.result?.results && (
-                            <div className="grid grid-cols-2 gap-x-4 gap-y-0.5 mt-2">
-                              {Object.entries(lo.result.results).map(([k, val]) => (
-                                <p key={k} className="text-xs text-gray-600">
-                                  <span className="font-medium text-gray-700">{k}:</span> {String(val)}
-                                </p>
-                              ))}
-                            </div>
-                          )}
-                          {lo.result?.report_url && lo.id && (
-                            <LabReportButton orderId={lo.id} />
-                          )}
-                        </div>
-                      ))}
-                    </div>
-                  </div>
-                )}
-
-                {/* Notes */}
-                {v.consultation?.notes && (
-                  <div>
-                    <p className="text-xs font-semibold text-gray-500 uppercase tracking-wide mb-1">Clinical Notes</p>
-                    <p className="text-gray-700 bg-yellow-50 rounded-lg px-3 py-2">{v.consultation.notes}</p>
-                  </div>
-                )}
-
-                {/* Follow-up */}
-                {v.consultation?.follow_up_date && (
-                  <p className="text-xs text-gray-500">
-                    Follow-up: <span className="font-medium text-gray-700">{new Date(v.consultation.follow_up_date).toLocaleDateString('en-IN', { day: '2-digit', month: 'short', year: 'numeric' })}</span>
-                  </p>
-                )}
-              </div>
-            )}
-          </div>
-        )
-      })}
-    </div>
-  )
-}
-
-function VitalChip({ label, value, unit }: { label: string; value: string; unit: string }) {
-  return (
-    <div className="text-center">
-      <p className="text-xs text-gray-500 mb-0.5">{label}</p>
-      <p className="font-semibold text-gray-900">{value} <span className="text-xs text-gray-400 font-normal">{unit}</span></p>
     </div>
   )
 }

@@ -1016,6 +1016,15 @@ result and billing screens: name, UHID, age, sex, token, priority, and consent a
 already read them. Lab and billing staff see no allergies or consent, because their roles may not read them today. The
 allergy box now says when allergies could not be loaded or none are recorded, instead of staying empty.
 
+### [x] HMS-R035 Doctor's notes first
+Migration 0139 (`doctors.consultation_layout`). Business decision BD-13 is not confirmed; the recommended default is
+used: each doctor chooses during the trial, and everyone starts on the earlier screen. The new screen has vitals and
+earlier visits on the left, notes on the right with the buttons always in view, and opinion, referral, certificates and
+procedures behind "More". The prescription page follows the same choice. In both layouts the nurse's complaint starts
+the doctor's complaint and can be changed, and adding a medicine puts the cursor in the search box, then in the dose.
+One medicine takes 6 clicks from opening the patient to completing. Medicines and tests stay on their own page. To turn
+the trial off for a doctor, set the column to `classic`; when the group decides, remove the other layout.
+
 ### [ ] HMS-R069 One login, several roles
 Approved 29 Dec, after the planned Release 1 tasks. See the review backlog.
 

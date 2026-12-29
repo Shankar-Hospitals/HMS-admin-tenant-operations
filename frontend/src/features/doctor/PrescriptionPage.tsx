@@ -11,9 +11,11 @@ import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
 import { useForm, useFieldArray, Controller } from 'react-hook-form'
 import { zodFormResolver } from '@/lib/zodFormResolver'
 import { z } from 'zod'
-import { visitService, consultationService } from '@/services/visitService'
+import { visitService, consultationService, vitalsService } from '@/services/visitService'
 import { prescriptionService, SAFETY_OVERRIDE_REQUIRED, type MedicineItemCreate, type SafetyWarning } from '@/services/clinicalService'
 import SafetyWarningsDialog from './SafetyWarningsDialog'
+import PatientSidebar from './PatientSidebar'
+import { useConsultationLayout } from './useConsultationLayout'
 import TemplateBar from './TemplateBar'
 import { usePrescriptionDraft } from './usePrescriptionDraft'
 import { useLeaveGuard } from '@/lib/leaveGuard'
@@ -140,7 +142,7 @@ function MedicineSelector({ index, value, departmentId, setValue }: { index: num
     enabled: query.trim().length >= 2,
     staleTime: 30_000,
   })
-  return <div className="relative"><input aria-label={`Drug name, medicine ${index + 1}`} value={query} onChange={e => { setQuery(e.target.value); setValue(`medicines.${index}.medicine_product_id`, ''); setValue(`medicines.${index}.name`, e.target.value) }} placeholder="Search formulary generic, brand or composition" className="w-full border border-gray-300 rounded-lg px-3 py-2 text-sm" />{data.length > 0 && <div className="absolute z-10 left-0 right-0 mt-1 bg-white border border-gray-200 rounded-lg shadow-lg max-h-48 overflow-auto">{data.map((item: FormularyMedicineSearchResult) => <button type="button" key={item.medicine_product_id} className="block w-full text-left px-3 py-2 hover:bg-blue-50 text-sm" onClick={() => { setQuery(`${item.generic_name}${item.brand_name ? ` (${item.brand_name})` : ''} ${item.strength ?? ''} ${item.dosage_form_name}`); setValue(`medicines.${index}.name`, item.brand_name || item.generic_name); setValue(`medicines.${index}.medicine_product_id`, item.medicine_product_id); setValue(`medicines.${index}.medicine_master_id`, ''); setValue(`medicines.${index}.strength`, item.strength ?? ''); setValue(`medicines.${index}.dosage_form`, item.dosage_form_name); setValue(`medicines.${index}.is_free_text`, false); setValue(`medicines.${index}.free_text_reason`, '') }}><strong>{item.generic_name}</strong>{item.brand_name ? ` · ${item.brand_name}` : ''} · {item.strength || 'unspecified'} · {item.dosage_form_name}</button>)}</div>}</div>
+  return <div className="relative"><input aria-label={`Drug name, medicine ${index + 1}`} autoFocus={!value} value={query} onChange={e => { setQuery(e.target.value); setValue(`medicines.${index}.medicine_product_id`, ''); setValue(`medicines.${index}.name`, e.target.value) }} placeholder="Search formulary generic, brand or composition" className="w-full border border-gray-300 rounded-lg px-3 py-2 text-sm" />{data.length > 0 && <div className="absolute z-10 left-0 right-0 mt-1 bg-white border border-gray-200 rounded-lg shadow-lg max-h-48 overflow-auto">{data.map((item: FormularyMedicineSearchResult) => <button type="button" key={item.medicine_product_id} className="block w-full text-left px-3 py-2 hover:bg-blue-50 text-sm" onClick={() => { setQuery(`${item.generic_name}${item.brand_name ? ` (${item.brand_name})` : ''} ${item.strength ?? ''} ${item.dosage_form_name}`); setValue(`medicines.${index}.name`, item.brand_name || item.generic_name); setValue(`medicines.${index}.medicine_product_id`, item.medicine_product_id); setValue(`medicines.${index}.medicine_master_id`, ''); setValue(`medicines.${index}.strength`, item.strength ?? ''); setValue(`medicines.${index}.dosage_form`, item.dosage_form_name); setValue(`medicines.${index}.is_free_text`, false); setValue(`medicines.${index}.free_text_reason`, ''); document.getElementById(`prescription-dose-${index}`)?.focus() }}><strong>{item.generic_name}</strong>{item.brand_name ? ` · ${item.brand_name}` : ''} · {item.strength || 'unspecified'} · {item.dosage_form_name}</button>)}</div>}</div>
 }
 
 const labTestSchema = z.object({
@@ -226,6 +228,14 @@ export default function PrescriptionPage() {
     queryKey: ['visit', visitId],
     queryFn: () => visitService.get(visitId!),
     enabled: !!visitId,
+  })
+
+  // HMS-R035: vitals and earlier visits beside the medicines, and the buttons always in view.
+  const { notesFirst } = useConsultationLayout()
+  const { data: vitals } = useQuery({
+    queryKey: ['visit-vitals', visitId],
+    queryFn: () => vitalsService.get(visitId!).catch(() => null),
+    enabled: !!visitId && notesFirst,
   })
 
   // HMS-R002: after completion the prescription is read-only; "Amend" unlocks it and a reason is required to save.
@@ -617,7 +627,9 @@ export default function PrescriptionPage() {
         </div>
       </div>
     ) : (
-    <div className="p-6 max-w-4xl space-y-6">
+    <div className={notesFirst ? 'p-4 sm:p-6 flex flex-col md:flex-row gap-6' : 'p-6 max-w-4xl'}>
+      {notesFirst && visit && <PatientSidebar patientId={visit.patient_id} vitals={vitals} />}
+      <div key="work" className={`space-y-6 ${notesFirst ? 'flex-1 min-w-0' : ''}`}>
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
           <h1 className="text-2xl font-semibold text-gray-900">Prescription Builder</h1>
@@ -902,7 +914,7 @@ export default function PrescriptionPage() {
             </div>
           </div>
         )}
-        {!locked && <div className="flex flex-wrap gap-3">
+        {!locked && <div className={`flex flex-wrap gap-3 ${notesFirst ? 'sticky bottom-0 z-10 rounded-xl border border-gray-200 bg-white px-4 py-3 shadow-[0_-4px_8px_-6px_rgba(0,0,0,0.25)]' : ''}`}>
           <button type="button" onClick={backToConsultation}
             className="border border-gray-300 text-gray-700 px-5 py-2.5 rounded-lg text-sm font-medium hover:bg-gray-50">
             Back
@@ -951,6 +963,7 @@ export default function PrescriptionPage() {
           onConfirm={reasons => savePrescription({ data: safety.data, reasons, after: safety.after, snapshot: safety.snapshot })}
         />
       )}
+      </div>
     </div>
     )
   )

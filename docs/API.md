@@ -1073,6 +1073,12 @@ date is counted on from the day it was written down. `GET /visits/{id}` also car
 In `/lab`, nurses and reception get `uhid` only, without age or sex (decision CD-RA-03).
 These fields are never part of WebSocket messages, the token display or the patient screen.
 
+## Consultation screen of a doctor (HMS-R035)
+
+| Method | Path | Roles | Notes |
+| --- | --- | --- | --- |
+| GET, PUT | `/api/v1/doctors/me/consultation-layout` | doctor | `{layout: classic\|notes_first}`. Each doctor changes only their own screen; `classic` until they do. 404 for a login that is not linked to a doctor. |
+
 ## Critical lab results (HMS-R017)
 
 Results are compared on the server when they are entered and again when they are verified. `result.flags` maps each

@@ -26,3 +26,5 @@ class Doctor(Base, TimestampMixin):
     # ``free_follow_up_visits`` times per paid visit. 0 days turns free follow-ups off for this doctor.
     free_follow_up_days: Mapped[int] = mapped_column(Integer, default=7, server_default="7", nullable=False)
     free_follow_up_visits: Mapped[int] = mapped_column(Integer, default=1, server_default="1", nullable=False)
+    # HMS-R035: "classic" or "notes_first"; each doctor chooses during the trial of the new screen
+    consultation_layout: Mapped[str] = mapped_column(String(20), default="classic", server_default="classic", nullable=False)
