@@ -264,6 +264,8 @@ async def seed():
             "nurse_username": NURSE_USERNAME,
             "doctor_b_username": HOSPITAL_B_DOCTOR_USERNAME,
         })
+        # Made by seed_p33_scenario only when missing: left behind, they would belong to no hospital and could not sign in.
+        await conn.execute(delete(User).where(User.id.in_([STORE_MANAGER_USER_ID, RECOUNTER_USER_ID])))
         await conn.execute(text('DELETE FROM public.tenants WHERE id IN (:id_a, :id_b) OR schema_name IN (:schema_a, :schema_b)'), {
             "id_a": TENANT_A_ID,
             "id_b": TENANT_B_ID,
