@@ -27,7 +27,7 @@ def keys(tmp_path_factory):
     def gpg(*args):
         return subprocess.run(["gpg", "--batch", "--quiet", *args], env=env, check=True, capture_output=True).stdout
 
-    gpg("--passphrase", "", "--quick-generate-key", "HMS backup test", "default", "default", "never")
+    gpg("--passphrase", "", "--quick-generate-key", "HMS backup test", "rsa3072", "encr,sign", "never")
     (home / "public.asc").write_bytes(gpg("--armor", "--export"))
     yield home
     subprocess.run(["gpgconf", "--kill", "all"], env=env, check=False)

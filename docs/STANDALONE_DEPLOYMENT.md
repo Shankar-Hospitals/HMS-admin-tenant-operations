@@ -72,10 +72,18 @@ Steps:
    copies can be read only with the private key, so keep that file and its passphrase with the master key (step 4),
    in two places. If it is lost, no backup can be read.
    ```bash
-   gpg --quick-generate-key "HMS backup" default default never      # asks for a passphrase
+   gpg --quick-generate-key "HMS backup" rsa3072 encr,sign never    # asks for a passphrase
    gpg --armor --export "HMS backup" > hms-backup-public.asc        # copy this one to /etc/hms/ on the server
    gpg --armor --export-secret-keys "HMS backup" > hms-backup-private.asc     # never on the server
+
+   # prove that the saved file can read a backup, with an empty keyring:
+   echo test | gpg --trust-model always --recipient-file hms-backup-public.asc --encrypt > test.gpg
+   mkdir -m 700 /tmp/keytest && gpg --homedir /tmp/keytest --import hms-backup-private.asc
+   gpg --homedir /tmp/keytest --decrypt test.gpg                    # must print: test
+   gpgconf --homedir /tmp/keytest --kill all; rm -r /tmp/keytest test.gpg
    ```
+   Use `rsa3072` as written. With gpg 2.4.8 (Ubuntu 26.04), a key of the default kind cannot be read back from its
+   saved file ("Bad secret key"), so its backups could not be restored.
    Then create `/etc/hms/backup.env` (`chmod 600`, readable by the service user):
    ```
    HMS_BACKUP_REMOTE=rsync:backup@backup-host:/srv/hms     # or rclone:remote:bucket/hms
@@ -140,7 +148,8 @@ Everything off the server is encrypted. HMS never deletes `daily/` or `files/` t
 cannot empty them; watch their size. The integration master key is not in the backup (section 1, step 4).
 
 **Loss window: about 15 minutes. Time to restore: record it in the table below.** These are the BD-10 targets
-(15 minutes and 4 hours). The database is dumped in full each time instead of using PostgreSQL WAL archiving: WAL
+(15 minutes and 4 hours). Decrypting takes about 2.5 minutes per 10,000 documents, so 4 hours is enough for several
+hundred thousand. The database is dumped in full each time instead of using PostgreSQL WAL archiving: WAL
 covers the whole PostgreSQL server, so it would need a restart of, and would copy, the insurance app's database too. If one
 dump starts to take more than about 5 minutes, move HMS to its own PostgreSQL and turn on WAL archiving there.
 
@@ -182,7 +191,7 @@ target.
 
 | Date | Environment | Dump (file, size) | Source (local / off-server) | Result, time taken, age of the backup | By |
 | --- | --- | --- | --- | --- | --- |
-| 29 Dec 2026 | Development container, made-up data | 10,000 documents, 1 GB, empty hospital database | copy of the off-server folder | OK, 13 seconds | Claude (HMS-R019) |
+| 29 Dec 2026 | Development container, made-up data | 5,000 documents, 0.5 GB, empty database | copy of the off-server folder | OK, 71 seconds | Claude (HMS-R019) |
 | _pending: needs `hms_restore_check` created by the DBA_ | | | | | |
 
 ## 5. Monitoring

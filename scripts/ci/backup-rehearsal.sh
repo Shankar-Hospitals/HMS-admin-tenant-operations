@@ -38,7 +38,8 @@ CREATE TABLE rehearsal.document_versions AS SELECT 'invoice/a.pdf' AS storage_ke
 CREATE TABLE rehearsal.specialist_opinion_files AS SELECT 'b c.pdf' AS file_key, '$sum_b' AS sha256;
 SQL
 export GNUPGHOME="$work/keys"
-gpg --batch --quiet --passphrase '' --quick-generate-key "HMS backup rehearsal" default default never
+# RSA as in docs/STANDALONE_DEPLOYMENT.md: gpg 2.4.8 cannot read its default kind of key back from an exported file.
+gpg --batch --quiet --passphrase '' --quick-generate-key "HMS backup rehearsal" rsa3072 encr,sign never
 gpg --batch --armor --export > "$work/public.asc"
 gpg --batch --armor --export-secret-keys > "$work/private.asc"
 unset GNUPGHOME
