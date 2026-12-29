@@ -121,7 +121,7 @@ async def _work_items(session: AsyncSession, steps: list[PatientRouteStep], role
         item = PatientRouteWorkItem.model_validate(step)
         route, visit = routes[step.route_id], visits[step.visit_id]
         patient, doctor = patients[route.patient_id], doctors.get(visit.doctor_id)
-        item.patient_name = f"{patient.first_name} {patient.last_name}"
+        item.patient_name = f"{patient.first_name} {patient.last_name}".strip()
         item.uhid = patient.uhid
         item.token_no = tokens.get(step.visit_id)
         item.doctor_name = doctor.full_name if doctor else None

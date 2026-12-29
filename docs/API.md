@@ -1073,6 +1073,14 @@ date is counted on from the day it was written down. `GET /visits/{id}` also car
 In `/lab`, nurses and reception get `uhid` only, without age or sex (decision CD-RA-03).
 These fields are never part of WebSocket messages, the token display or the patient screen.
 
+## Registering with an age or one name (HMS-R036)
+
+`POST /api/v1/patients`: `last_name` is optional (stored as an empty text). Without `dob`, send `age` (years, 0 to 130) or
+`age_months` (0 to 35); HMS works out the birth date on the hospital's day and answers `dob_estimated: true`. A `dob` that is
+sent is exact and wins over an age. `PATCH /patients/{id}`: a `dob` makes the date exact; an `age` moves only an estimated or
+missing date. Worklists show an estimated age as `34 y (est.)`. The 409 for a possible duplicate also gives `patient_age` and
+`patient_gender` for each match, because relatives often share a phone.
+
 ## Consultation screen of a doctor (HMS-R035)
 
 | Method | Path | Roles | Notes |

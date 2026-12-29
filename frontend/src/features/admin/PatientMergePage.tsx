@@ -4,6 +4,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { patientService } from '@/services/patientService'
 import { patientMergeService, type PatientMerge } from '@/services/patientMergeService'
 import type { Patient } from '@/types/common'
+import { fullName } from '@/lib/patientLabel'
 
 const inputCls = 'rounded border border-gray-300 px-2 py-1 text-sm'
 
@@ -38,7 +39,7 @@ function PatientPicker({ title, hint, value, onPick }: {
       {error && <p role="alert" className="text-xs text-red-700">{error}</p>}
       {value && (
         <p className="text-sm">
-          <strong>{value.first_name} {value.last_name}</strong> · {value.uhid}{value.phone ? ` · ${value.phone}` : ''}
+          <strong>{fullName(value)}</strong> · {value.uhid}{value.phone ? ` · ${value.phone}` : ''}
           {!value.is_active && <span className="ml-2 text-xs text-red-700">inactive</span>}
         </p>
       )}

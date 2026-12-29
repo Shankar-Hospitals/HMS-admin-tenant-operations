@@ -532,7 +532,7 @@ def _enrich(order: LabOrder, visit: Visit | None, patient: Patient | None, docto
             normalised.append(t)
         item.tests = normalised
     if patient:
-        item.patient_name = f"{patient.first_name} {patient.last_name}"
+        item.patient_name = f"{patient.first_name} {patient.last_name}".strip()
         patient_labels.add_identity(item, patient, today)
     if doctor:
         item.doctor_name = doctor.full_name

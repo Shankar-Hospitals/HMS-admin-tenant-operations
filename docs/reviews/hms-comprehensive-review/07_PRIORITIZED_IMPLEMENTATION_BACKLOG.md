@@ -948,7 +948,7 @@ Priority: P0 must be fixed before the stage it blocks, P1 next, P2 useful, P3 la
 | Risks | Estimated birth date affects age ranges; label it |
 | Rollback | Revert the PR |
 | Business approval required | Yes, BD-14 |
-| Status | Proposed, not started |
+| Status | Done, waiting for review |
 
 ### HMS-R037
 

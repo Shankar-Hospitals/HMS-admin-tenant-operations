@@ -2,6 +2,7 @@ import { useState } from 'react'
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
 import { patientService } from '@/services/patientService'
 import type { Patient } from '@/types/common'
+import { fullName } from '@/lib/patientLabel'
 import { RegisterPatientModal } from '@/components/shared/RegisterPatientModal'
 import { useViewOnly } from '@/hooks/useViewOnly'
 import { ViewOnlyBanner } from '@/components/shared/ViewOnlyBanner'
@@ -100,7 +101,7 @@ export default function PatientsPage() {
             ) : patients.map(p => (
               <tr key={p.id} className={`hover:bg-gray-50 transition-colors ${!p.is_active ? 'bg-gray-50' : ''}`}>
                 <td className="px-4 py-3 font-mono text-xs text-blue-600">{p.uhid}</td>
-                <td className="px-4 py-3 font-medium text-gray-900">{p.first_name} {p.last_name}</td>
+                <td className="px-4 py-3 font-medium text-gray-900">{fullName(p)}</td>
                 <td className="px-4 py-3 text-gray-600">{p.phone}</td>
                 <td className="px-4 py-3 capitalize text-gray-600">{p.gender}</td>
                 <td className="px-4 py-3 text-gray-600">{p.blood_group || '—'}</td>
@@ -129,7 +130,7 @@ export default function PatientsPage() {
           <div className="bg-white w-full max-w-md h-full shadow-xl overflow-y-auto" onClick={e => e.stopPropagation()}>
             <div className="p-6 border-b border-gray-100 flex items-center justify-between">
               <div>
-                <h2 className="font-semibold text-gray-900">{selected.first_name} {selected.last_name}</h2>
+                <h2 className="font-semibold text-gray-900">{fullName(selected)}</h2>
                 <span className="font-mono text-xs text-blue-600">{selected.uhid}</span>
               </div>
               <button aria-label="Close" onClick={() => setSelected(null)} className="text-gray-400 hover:text-gray-700">
@@ -143,7 +144,7 @@ export default function PatientsPage() {
                 ['Phone', selected.phone],
                 ['Email', selected.email || '—'],
                 ['Gender', selected.gender],
-                ['Date of Birth', selected.dob || '—'],
+                ['Date of Birth', selected.dob ? `${selected.dob}${selected.dob_estimated ? ' (estimated from the age)' : ''}` : '—'],
                 ['Age', selected.age ? `${selected.age} yrs` : '—'],
                 ['Blood Group', selected.blood_group || '—'],
                 ['Prescription language', selected.preferred_language ? `English + ${selected.preferred_language.toUpperCase()}` : 'English'],
@@ -191,7 +192,7 @@ export default function PatientsPage() {
       {showForm && (
         <RegisterPatientModal
           onClose={() => setShowForm(false)}
-          onSuccess={() => setShowForm(false)}
+          onSuccess={patient => { setShowForm(false); setSelected(patient) }}
         />
       )}
     </div>

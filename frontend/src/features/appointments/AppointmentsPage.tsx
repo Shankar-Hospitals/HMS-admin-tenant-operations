@@ -28,7 +28,7 @@ import { canMarkNoShow, canUndoNoShow } from './appointmentActions'
 import type { NewVisit, NewVisitState } from '@/features/queue/newVisit'
 import ListState, { StaleNote } from '@/components/shared/ListState'
 import { PatientIdentityLine } from '@/components/shared/PatientHeader'
-import { identityText } from '@/lib/patientLabel'
+import { fullName, identityText, prefillFrom } from '@/lib/patientLabel'
 
 // ── Helpers ───────────────────────────────────────────────────────────────────
 
@@ -501,7 +501,7 @@ function BookModal({
   const selectPatient = (p: Patient) => {
     setSelectedPatient(p)
     setValue('patient_id', p.id, { shouldValidate: true })
-    setPatientSearch(`${p.first_name} ${p.last_name} (${p.uhid})`)
+    setPatientSearch(`${fullName(p)} (${p.uhid})`)
     setPatientResults([])
     setNoResults(false)
   }
@@ -548,10 +548,14 @@ function BookModal({
                     onClick={() => selectPatient(p)}
                     className="px-4 py-2 hover:bg-gray-50 cursor-pointer text-sm"
                   >
-                    <span className="font-medium">{p.first_name} {p.last_name}</span>
+                    <span className="font-medium">{fullName(p)}</span>
                     <span className="text-gray-400 ml-2">{p.uhid} · {p.phone}</span>
                   </li>
                 ))}
+                <li className="px-4 py-2 text-xs text-gray-600">
+                  Not in the list?{' '}
+                  <button type="button" onClick={() => setShowRegisterModal(true)} className="text-primary font-medium underline">Register a new patient</button>
+                </li>
               </ul>
             )}
             {noResults && !selectedPatient && (
@@ -787,7 +791,7 @@ function BookModal({
       {showRegisterModal && (
         <RegisterPatientModal
           onClose={() => setShowRegisterModal(false)}
-          prefillPhone={/^\d/.test(patientSearch) ? patientSearch.replace(/\D/g, '').slice(0, 15) : undefined}
+          {...prefillFrom(patientSearch)}
           onSuccess={patient => {
             selectPatient(patient)
             setShowRegisterModal(false)

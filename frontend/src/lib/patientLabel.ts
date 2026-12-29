@@ -18,3 +18,13 @@ export function identityText({ uhid, patient_age, patient_gender }: PatientLabel
   const gender = patient_gender ? GENDER[patient_gender.toLowerCase()] ?? patient_gender : null
   return [uhid, patient_age, gender].filter(Boolean).join(' · ')
 }
+
+/** Some patients use one name (HMS-R036), so there may be no last name. */
+export const fullName = ({ first_name, last_name }: { first_name: string; last_name?: string | null }) =>
+  [first_name, last_name].filter(Boolean).join(' ')
+
+/** What was typed in a patient search, carried into the registration form: a phone number or a name. */
+export const prefillFrom = (search: string) => {
+  const text = search.trim()
+  return /^\+?\d/.test(text) ? { prefillPhone: text.replace(/\D/g, '').slice(0, 15) } : /\d/.test(text) ? {} : { prefillName: text }
+}

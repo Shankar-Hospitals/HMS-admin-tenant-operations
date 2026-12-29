@@ -110,6 +110,6 @@ async def failed_messages(
         result.append(FailedMessage(
             id=n.id, created_at=n.created_at, failed_at=n.failed_at, channels=n.channels, reason=n.error,
             message=TEMPLATE_KEYS[n.template_key][0] if n.template_key in TEMPLATE_KEYS else n.template_key,
-            patient_name=f"{patient.first_name} {patient.last_name}" if patient else None,
+            patient_name=f"{patient.first_name} {patient.last_name}".strip() if patient else None,
             uhid=patient.uhid if patient else None))
     return result

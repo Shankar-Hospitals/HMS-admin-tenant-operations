@@ -1025,6 +1025,15 @@ the doctor's complaint and can be changed, and adding a medicine puts the cursor
 One medicine takes 6 clicks from opening the patient to completing. Medicines and tests stay on their own page. To turn
 the trial off for a doctor, set the column to `classic`; when the group decides, remove the other layout.
 
+### [x] HMS-R036 Faster, safer registration
+Migration 0140 (`patients.dob_estimated`). Business decision BD-14 is not confirmed; the recommended default is used.
+The desk can type an age in years or months instead of a birth date; HMS keeps an estimated birth date and marks it
+"(est.)" wherever the age is shown. One name is enough. The form asks before it closes when something was typed. A
+possible duplicate shows age and sex and can be chosen in one click. The registration link stays under the search
+results, because relatives share phones, and what was searched for is carried into the form. A department with one
+doctor needs no choice. A new walk-in takes 5 clicks to a token, 7 where the hospital has published a privacy notice.
+Age-based rules, such as critical lab limits, use the estimated date.
+
 ### [ ] HMS-R069 One login, several roles
 Approved 29 Dec, after the planned Release 1 tasks. See the review backlog.
 

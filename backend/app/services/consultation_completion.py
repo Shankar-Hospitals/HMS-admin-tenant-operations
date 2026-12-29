@@ -54,7 +54,7 @@ def _document_snapshot(prescription: Prescription, visit: Visit, patient: Patien
         "status": prescription.status, "instructions": prescription.instructions,
         "medicines": medicines, "created_at": prescription.created_at,
         "patient_id": patient.id if patient else None,
-        "patient_name": f"{patient.first_name} {patient.last_name}" if patient else None,
+        "patient_name": f"{patient.first_name} {patient.last_name}".strip() if patient else None,
         "doctor_id": doctor.id if doctor else prescription.doctor_id,
         "doctor_name": doctor.full_name if doctor else None,
         # A-46: printed under the doctor's name

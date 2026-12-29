@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { useQueryClient, useMutation, useQuery } from '@tanstack/react-query'
 import { useForm } from 'react-hook-form'
 import { zodFormResolver } from '@/lib/zodFormResolver'
@@ -11,6 +11,8 @@ import { EMPTY_CONSENT, type ConsentDraft } from '@/features/privacy/consentDraf
 import { translationService } from '@/services/translationService'
 import { localDay } from '@/lib/localDay'
 import FormField from '@/components/shared/FormField'
+import { PatientIdentityLine } from '@/components/shared/PatientHeader'
+import { fullName } from '@/lib/patientLabel'
 
 const LABEL = 'block text-xs font-medium text-gray-700 mb-1'
 
@@ -34,13 +36,16 @@ function calcAge(dob: string): number | null {
 
 const patientSchema = z.object({
   first_name: z.string().min(1, 'Required'),
-  last_name: z.string().min(1, 'Required'),
+  last_name: z.string().optional(),   // HMS-R036: many patients use one name
   phone: z.string().min(10, 'Enter valid phone').max(15, 'Enter valid phone'),
   gender: z.enum(['male', 'female', 'other'], { error: 'Select gender' }),
   dob: z.string().optional().refine(
     v => !v || new Date(v) <= new Date(),
     'Date of birth cannot be a future date'
   ),
+  // HMS-R036: typed when the patient does not know the birth date; the server works out an estimated one
+  age: z.string().optional(),
+  age_unit: z.enum(['years', 'months']),
   email: z.string().email('Invalid email').optional().or(z.literal('')),
   blood_group: z.string().optional(),
   address: z.string().optional(),
@@ -56,6 +61,12 @@ const patientSchema = z.object({
   emergency_contact_phone: z.string().optional(),
   emergency_contact_relation: z.string().optional(),
   preferred_language: z.string().optional(),   // A-51
+}).superRefine((v, ctx) => {
+  if (v.dob || !v.age?.trim()) return
+  const limit = v.age_unit === 'months' ? 35 : 130
+  if (!/^\d+$/.test(v.age.trim()) || Number(v.age) > limit) {
+    ctx.addIssue({ code: z.ZodIssueCode.custom, path: ['age'], message: `Enter a whole number up to ${limit}` })
+  }
 })
 
 type FormValues = z.infer<typeof patientSchema>
@@ -70,12 +81,15 @@ export function RegisterPatientModal({
   onClose,
   onSuccess,
   prefillPhone,
+  prefillName,
 }: {
   onClose: () => void
-  /** Called with the newly created patient after successful registration */
+  /** Called with the new patient, or with the registered patient the staff chose instead */
   onSuccess: (patient: Patient) => void
   /** Optionally pre-fill the phone field (e.g. from appointment search) */
   prefillPhone?: string
+  /** What was searched for, when it was a name */
+  prefillName?: string
 }) {
   const qc = useQueryClient()
   const [duplicates, setDuplicates] = useState<PatientDuplicateCandidate[] | null>(null)
@@ -116,17 +130,30 @@ export function RegisterPatientModal({
     handleSubmit,
     setValue,
     watch,
-    formState: { errors },
+    formState: { errors, isDirty },
   } = useForm<FormValues>({
     resolver: zodFormResolver(patientSchema),
-    defaultValues: { phone: prefillPhone ?? '' },
+    defaultValues: { phone: prefillPhone ?? '', first_name: prefillName ?? '', age_unit: 'years' },
   })
 
   const dobValue = watch('dob')
   const calculatedAge = dobValue ? calcAge(dobValue) : null
   const todayStr = localDay()
 
-  const onSubmit = (values: FormValues) => {
+  // HMS-R036: a click beside the form, Cancel and the cross ask first when something was typed.
+  const [confirmClose, setConfirmClose] = useState(false)
+  const typed = isDirty || JSON.stringify(consentDraft) !== JSON.stringify(EMPTY_CONSENT)
+  const close = () => (typed ? setConfirmClose(true) : onClose())
+  const keepButton = useRef<HTMLButtonElement>(null)
+  useEffect(() => { if (confirmClose) keepButton.current?.focus() }, [confirmClose])
+
+  // HMS-R036: the person at the desk is already registered: go on with them, in one click.
+  const choose = useMutation({
+    mutationFn: (id: string) => patientService.get(id),
+    onSuccess,
+  })
+
+  const onSubmit = ({ age, age_unit, ...values }: FormValues) => {
     if (notice && !consentDraft.shown) {
       setConsentError('Show the privacy notice to the patient and record their answers.')
       return
@@ -134,12 +161,14 @@ export function RegisterPatientModal({
     setConsentError(null)
     const data: PatientCreate = {
       ...values,
+      last_name: values.last_name ?? '',
       email: values.email || undefined,
       dob: values.dob || undefined,
       aadhar_number: values.aadhar_number || undefined,
       legacy_uhid: values.legacy_uhid?.trim() || undefined,
       preferred_language: values.preferred_language || undefined,
-      age: calculatedAge ?? undefined,
+      age: calculatedAge ?? (age?.trim() && age_unit === 'years' ? Number(age) : undefined),
+      age_months: !values.dob && age?.trim() && age_unit === 'months' ? Number(age) : undefined,
       consent: notice ? { notice_version: notice.version, purposes: consentDraft.purposes } : undefined,
     }
     setPendingValues(data)
@@ -155,21 +184,34 @@ export function RegisterPatientModal({
 
   return (
     <div
-      className="fixed inset-0 bg-black/40 z-50 flex items-center justify-center p-4"
-      onClick={onClose}
+      className="fixed inset-0 !m-0 bg-black/40 z-50 flex items-center justify-center p-4"
+      onClick={close}
     >
       <div
+        role="dialog" aria-modal="true" aria-labelledby="register-patient-title"
         className="bg-white rounded-2xl shadow-xl w-full max-w-2xl overflow-y-auto max-h-[90vh]"
         onClick={e => e.stopPropagation()}
       >
         <div className="p-6 border-b border-gray-100 flex items-center justify-between">
-          <h2 className="font-semibold text-gray-900">Register New Patient</h2>
-          <button aria-label="Close" onClick={onClose} className="text-gray-400 hover:text-gray-700">
+          <h2 id="register-patient-title" className="font-semibold text-gray-900">Register New Patient</h2>
+          <button aria-label="Close" onClick={close} className="text-gray-400 hover:text-gray-700">
             <svg className="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
               <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M6 18L18 6M6 6l12 12" />
             </svg>
           </button>
         </div>
+
+        {confirmClose && (
+          <div role="alertdialog" aria-label="Close without registering?" className="sticky top-0 z-10 flex flex-wrap items-center justify-between gap-3 border-b border-amber-200 bg-amber-50 px-6 py-3 text-sm text-amber-900">
+            <p>The patient is not registered yet. Close and lose what you typed?</p>
+            <div className="flex gap-2">
+              <button ref={keepButton} type="button" onClick={() => setConfirmClose(false)}
+                className="rounded-lg bg-primary px-3 py-1.5 text-xs font-medium text-white hover:bg-primary/90">Keep typing</button>
+              <button type="button" onClick={onClose}
+                className="rounded-lg border border-amber-700 px-3 py-1.5 text-xs font-medium hover:bg-amber-100">Close and lose it</button>
+            </div>
+          </div>
+        )}
 
         <form onSubmit={handleSubmit(onSubmit)} className="p-6 space-y-4">
           {createError && !duplicates && !consentError && (
@@ -185,22 +227,30 @@ export function RegisterPatientModal({
               </p>
               <ul className="space-y-1.5">
                 {duplicates.map(d => (
-                  <li key={d.id} className="text-xs text-amber-800 bg-white rounded-lg border border-amber-100 px-3 py-2">
-                    <span className="font-medium">{d.first_name} {d.last_name}</span>
-                    <span className="ml-2 font-mono text-amber-600">{d.uhid}</span>
-                    <span className="block text-amber-500 mt-0.5">
-                      Matched on: {d.matched_on.join(', ')} · {d.phone}
-                    </span>
+                  <li key={d.id} className="flex flex-wrap items-center justify-between gap-2 text-xs text-amber-900 bg-white rounded-lg border border-amber-200 px-3 py-2">
+                    <div>
+                      <span className="font-medium">{fullName(d)}</span>
+                      <PatientIdentityLine patient={d} />
+                      <span className="block text-gray-600 mt-0.5">
+                        Same {d.matched_on.map(m => m === 'aadhar_number' ? 'Aadhaar' : m).join(' and ')} · {d.phone}
+                      </span>
+                    </div>
+                    <button type="button" disabled={isPending || choose.isPending} onClick={() => choose.mutate(d.id)}
+                      aria-label={`Use this patient: ${fullName(d)}, ${d.uhid}`}
+                      className="rounded-lg bg-primary px-3 py-2 text-xs font-medium text-white hover:bg-primary/90 disabled:opacity-60">
+                      Use this patient
+                    </button>
                   </li>
                 ))}
               </ul>
+              {choose.isError && <p role="alert" className="text-xs text-red-700">The patient could not be opened. Try again.</p>}
               <div className="flex gap-2 pt-1">
                 <button
                   type="button"
                   onClick={() => setDuplicates(null)}
                   className="flex-1 border border-amber-300 text-amber-700 py-2 rounded-lg text-xs font-medium hover:bg-amber-100"
                 >
-                  Cancel — I'll search instead
+                  Back to the form
                 </button>
                 <button
                   type="button"
@@ -208,7 +258,7 @@ export function RegisterPatientModal({
                   onClick={confirmOverride}
                   className="flex-1 bg-amber-600 text-white py-2 rounded-lg text-xs font-medium hover:bg-amber-700 disabled:opacity-60"
                 >
-                  {isPending ? 'Registering…' : 'Register anyway'}
+                  {isPending ? 'Registering…' : 'Someone else: register anyway'}
                 </button>
               </div>
             </div>
@@ -216,10 +266,10 @@ export function RegisterPatientModal({
 
           <div className="grid grid-cols-2 gap-4">
             <FormField labelClassName={LABEL} label="First Name *" error={errors.first_name?.message}>
-              <input {...register('first_name')} className={inputCls(!!errors.first_name)} placeholder="First name" />
+              <input {...register('first_name')} autoFocus className={inputCls(!!errors.first_name)} placeholder="First name" />
             </FormField>
-            <FormField labelClassName={LABEL} label="Last Name *" error={errors.last_name?.message}>
-              <input {...register('last_name')} className={inputCls(!!errors.last_name)} placeholder="Last name" />
+            <FormField labelClassName={LABEL} label="Last Name" error={errors.last_name?.message}>
+              <input {...register('last_name')} className={inputCls(!!errors.last_name)} placeholder="Last name, if any" />
             </FormField>
           </div>
 
@@ -246,15 +296,23 @@ export function RegisterPatientModal({
                 className={inputCls(!!errors.dob)}
               />
             </FormField>
-            <FormField labelClassName={LABEL} label="Age">
-              <input
-                type="text"
-                readOnly
-                value={calculatedAge !== null ? `${calculatedAge} yrs` : ''}
-                placeholder="Auto-calculated"
-                className={inputCls(false) + ' bg-gray-50 cursor-default text-gray-500'}
-              />
-            </FormField>
+            {calculatedAge !== null ? (
+              <FormField labelClassName={LABEL} label="Age">
+                <input type="text" readOnly value={`${calculatedAge} yrs`} className={inputCls(false) + ' bg-gray-50 cursor-default text-gray-500'} />
+              </FormField>
+            ) : (
+              <div className="flex gap-2 items-start">
+                <div className="flex-1 min-w-0">
+                  <FormField labelClassName={LABEL} label="or Age" error={errors.age?.message}>
+                    <input {...register('age')} inputMode="numeric" className={inputCls(!!errors.age)} placeholder="e.g. 34" />
+                  </FormField>
+                </div>
+                <select {...register('age_unit')} aria-label="Age in" className={inputCls(false) + ' mt-5 !w-24 !px-2'}>
+                  <option value="years">years</option>
+                  <option value="months">months</option>
+                </select>
+              </div>
+            )}
             {secondLanguage && (
               <FormField labelClassName={LABEL} label="Prescription language">
                 <select aria-label="Prescription language" {...register('preferred_language')} className={inputCls(false)}>
@@ -331,7 +389,7 @@ export function RegisterPatientModal({
           <div className="flex gap-3 pt-2">
             <button
               type="button"
-              onClick={onClose}
+              onClick={close}
               className="flex-1 border border-gray-300 text-gray-700 py-2.5 rounded-lg text-sm font-medium hover:bg-gray-50"
             >
               Cancel

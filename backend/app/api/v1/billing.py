@@ -235,7 +235,7 @@ def _invoice_to_snapshot(invoice: Invoice, visit: Visit | None, patient: Patient
             "created_at": invoice.created_at,
             "paid_at": invoice.paid_at,
             "patient_id": patient.id if patient else None,
-            "patient_name": f"{patient.first_name} {patient.last_name}" if patient else None,
+            "patient_name": f"{patient.first_name} {patient.last_name}".strip() if patient else None,
             "patient_phone": patient.phone if patient else None,
             "doctor_id": visit.doctor_id if visit else None,
             "department_id": visit.department_id if visit else None,
@@ -855,7 +855,7 @@ async def resend_pos_request(
         "invoice_id": str(invoice.id),
         "amount": int(invoice.balance * 100),
         "amount_display": f"₹{invoice.balance:.0f}",
-        "patient_name": f"{patient.first_name} {patient.last_name}" if patient else "Patient",
+        "patient_name": f"{patient.first_name} {patient.last_name}".strip() if patient else "Patient",
         "uhid": invoice.uhid or "",
         "description": invoice.line_items[0]["description"] if invoice.line_items else "Consultation Fee",
     }

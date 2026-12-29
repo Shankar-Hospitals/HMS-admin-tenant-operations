@@ -23,7 +23,7 @@ import PriorityBadge from '@/components/shared/PriorityBadge'
 import ListState, { StaleNote } from '@/components/shared/ListState'
 import ListTable from '@/components/shared/ListTable'
 import { PatientIdentityLine } from '@/components/shared/PatientHeader'
-import { identityText } from '@/lib/patientLabel'
+import { fullName, identityText, prefillFrom } from '@/lib/patientLabel'
 
 const STATUS_BADGE: Record<string, string> = {
   checked_in: 'bg-blue-50 text-blue-700',
@@ -131,6 +131,16 @@ export default function QueuePage() {
     enabled: !!selectedDeptId,
     staleTime: 30_000,
   })
+
+  // HMS-R036: fewer steps at the desk. A department with one doctor needs no choice, and once the patient is chosen
+  // the next field is ready to type in.
+  useEffect(() => {
+    if (!selectedDoctorId && deptDoctors.length === 1) setSelectedDoctorId(deptDoctors[0].id)
+  }, [deptDoctors, selectedDoctorId])
+  useEffect(() => {
+    if (selectedPatient && issueForm) document.getElementById('queue-department')?.focus()
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [selectedPatient?.id])
 
   const { data: editDeptDoctors = [] } = useQuery<Doctor[]>({
     queryKey: ['doctors', 'by-dept', editDeptId],
@@ -583,7 +593,7 @@ export default function QueuePage() {
             <div className="p-5 space-y-4">
               <div>
                 <label htmlFor="queue-search-patient" className="block text-xs font-medium text-gray-700 mb-1">Search Patient</label>
-                <input id="queue-search-patient"
+                <input id="queue-search-patient" autoFocus={!selectedPatient}
                   value={patientSearch}
                   onChange={e => setPatientSearch(e.target.value)}
                   placeholder="Name, phone or UHID…"
@@ -599,16 +609,17 @@ export default function QueuePage() {
                       onClick={() => { setSelectedPatient(p); setPatientSearch('') }}
                       className={`w-full text-left px-3 py-2 text-sm hover:bg-blue-50 transition-colors ${selectedPatient?.id === p.id ? 'bg-blue-50' : ''}`}
                     >
-                      <div className="font-medium">{p.first_name} {p.last_name}</div>
+                      <div className="font-medium">{fullName(p)}</div>
                       <div className="text-xs text-gray-400">{p.uhid} · {p.phone}</div>
                     </button>
                   ))}
                 </div>
               )}
 
-              {patientSearch.length >= 2 && patients.length === 0 && !selectedPatient && (
-                <p className="text-xs text-gray-500">
-                  No patients found.{' '}
+              {/* Also under a list of matches: a relative may share the phone number (HMS-R036) */}
+              {patientSearch.length >= 2 && !selectedPatient && (
+                <p className="text-xs text-gray-600">
+                  {patients.length === 0 ? 'No patients found.' : 'Not in the list?'}{' '}
                   <button
                     type="button"
                     onClick={() => setShowRegisterModal(true)}
@@ -622,7 +633,7 @@ export default function QueuePage() {
               {selectedPatient && (
                 <div className="bg-blue-50 rounded-lg px-3 py-2 text-sm flex items-center justify-between">
                   <span>
-                    <span className="font-medium">{selectedPatient.first_name} {selectedPatient.last_name}</span>
+                    <span className="font-medium">{fullName(selectedPatient)}</span>
                     <span className="text-xs text-blue-600 ml-2">{selectedPatient.uhid}</span>
                   </span>
                   <button aria-label="Choose another patient" onClick={() => setSelectedPatient(null)} className="text-blue-400 hover:text-blue-700 text-xs">✕</button>
@@ -726,7 +737,7 @@ export default function QueuePage() {
               <div className="p-5 space-y-4">
                 {/* Summary card */}
                 <div className="bg-gray-50 rounded-xl divide-y divide-gray-200 border border-gray-200">
-                  <ConfirmRow label="Patient" value={`${selectedPatient!.first_name} ${selectedPatient!.last_name}`} sub={selectedPatient!.uhid} />
+                  <ConfirmRow label="Patient" value={fullName(selectedPatient!)} sub={selectedPatient!.uhid} />
                   <ConfirmRow label="Department" value={selDept?.name ?? '—'} />
                   <ConfirmRow label="Doctor" value={selDoctor ? `Dr. ${selDoctor.full_name}` : '—'} sub={selDoctor?.specialization} />
                   <ConfirmRow label="Priority" value={priority.replace('_', ' ')} highlight={priority === 'emergency' ? 'red' : priority === 'senior_citizen' ? 'yellow' : undefined} />
@@ -1037,7 +1048,7 @@ export default function QueuePage() {
       {showRegisterModal && (
         <RegisterPatientModal
           onClose={() => setShowRegisterModal(false)}
-          prefillPhone={/^\d/.test(patientSearch) ? patientSearch.replace(/\D/g, '').slice(0, 15) : undefined}
+          {...prefillFrom(patientSearch)}
           onSuccess={patient => {
             setSelectedPatient(patient)
             setPatientSearch('')

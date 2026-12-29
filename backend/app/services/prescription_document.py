@@ -47,7 +47,7 @@ def prescription_to_snapshot(rx: Prescription, patient: Patient | None, doctor: 
             "medicines": rx.medicines,
             "created_at": rx.created_at,
             "patient_id": patient.id if patient else None,
-            "patient_name": f"{patient.first_name} {patient.last_name}" if patient else None,
+            "patient_name": f"{patient.first_name} {patient.last_name}".strip() if patient else None,
             "doctor_id": rx.doctor_id,
             "doctor_name": doctor.full_name if doctor else None,
             "clinical": clinical,

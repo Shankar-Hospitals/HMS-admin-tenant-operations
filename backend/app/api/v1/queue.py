@@ -70,7 +70,7 @@ async def _read(session: AsyncSession, token: QueueToken) -> QueueTokenRead:
     doctor = await session.get(Doctor, token.doctor_id) if token.doctor_id else None
     result = QueueTokenRead.model_validate(token)
     if patient:
-        result.patient_name = f"{patient.first_name} {patient.last_name}"
+        result.patient_name = f"{patient.first_name} {patient.last_name}".strip()
         patient_labels.add_identity(result, patient, await tariff.tenant_today(session))
         result.patient_phone = patient.phone
     result.department_name = dept.name if dept else None
@@ -321,7 +321,7 @@ async def issue_token(
             "invoice_id": str(invoice.id),
             "amount": int(Decimal(str(invoice.balance)) * 100),  # paise
             "amount_display": f"₹{invoice.balance:.0f}",
-            "patient_name": f"{patient.first_name} {patient.last_name}",
+            "patient_name": f"{patient.first_name} {patient.last_name}".strip(),
             "uhid": patient.uhid,
             "description": f"Consultation Fee — Dr. {doctor.full_name}" if doctor else "Consultation Fee",
         })
@@ -349,7 +349,7 @@ async def issue_token(
     })
 
     result = QueueTokenRead.model_validate(token)
-    result.patient_name = f"{patient.first_name} {patient.last_name}"
+    result.patient_name = f"{patient.first_name} {patient.last_name}".strip()
     patient_labels.add_identity(result, patient, await tariff.tenant_today(session))
     result.patient_phone = patient.phone
     result.department_name = dept.name if dept else None
@@ -394,7 +394,7 @@ async def list_queue(
     for token, patient in rows:
         item = QueueTokenRead.model_validate(token)
         item.vital_flags = flags_by_visit.get(token.visit_id, []) if token.visit_id else []
-        item.patient_name = f"{patient.first_name} {patient.last_name}"
+        item.patient_name = f"{patient.first_name} {patient.last_name}".strip()
         patient_labels.add_identity(item, patient, today)
         item.patient_phone = patient.phone
         if token.department_id:
@@ -565,7 +565,7 @@ async def update_token_status(
 
     result = QueueTokenRead.model_validate(token)
     if patient:
-        result.patient_name = f"{patient.first_name} {patient.last_name}"
+        result.patient_name = f"{patient.first_name} {patient.last_name}".strip()
         patient_labels.add_identity(result, patient, await tariff.tenant_today(session))
         result.patient_phone = patient.phone
     result.department_name = dept.name if dept else None

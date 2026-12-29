@@ -122,7 +122,7 @@ async def create_visit(
     dept = await session.get(Department, visit.department_id) if visit.department_id else None
 
     result = VisitRead.model_validate(visit)
-    result.patient_name = f"{patient.first_name} {patient.last_name}" if patient else None
+    result.patient_name = f"{patient.first_name} {patient.last_name}".strip() if patient else None
     patient_labels.add_identity(result, patient, await tariff.tenant_today(session))
     result.doctor_name = doctor.full_name if doctor else None
     result.department_name = dept.name if dept else None
@@ -253,7 +253,7 @@ async def list_visits(
         item.vital_flags = flags_by_visit.get(v.id, [])
         item.test_wait = VisitTestWaitRead(**waits[v.id]) if v.id in waits else None
         patient, doctor, dept = patients.get(v.patient_id), doctors.get(v.doctor_id), departments.get(v.department_id)
-        item.patient_name = f"{patient.first_name} {patient.last_name}" if patient else None
+        item.patient_name = f"{patient.first_name} {patient.last_name}".strip() if patient else None
         patient_labels.add_identity(item, patient, today)
         item.doctor_name = doctor.full_name if doctor else None
         item.department_name = dept.name if dept else None
@@ -319,7 +319,7 @@ async def get_visit(
     doctor = await session.get(Doctor, visit.doctor_id) if visit.doctor_id else None
     dept = await session.get(Department, visit.department_id) if visit.department_id else None
     result = VisitRead.model_validate(visit)
-    result.patient_name = f"{patient.first_name} {patient.last_name}" if patient else None
+    result.patient_name = f"{patient.first_name} {patient.last_name}".strip() if patient else None
     patient_labels.add_identity(result, patient, await tariff.tenant_today(session))
     result.doctor_name = doctor.full_name if doctor else None
     result.department_name = dept.name if dept else None
@@ -413,7 +413,7 @@ async def transition_visit_status(
     doctor = await session.get(Doctor, visit.doctor_id) if visit.doctor_id else None
     dept = await session.get(Department, visit.department_id) if visit.department_id else None
     result = VisitRead.model_validate(visit)
-    result.patient_name = f"{patient.first_name} {patient.last_name}" if patient else None
+    result.patient_name = f"{patient.first_name} {patient.last_name}".strip() if patient else None
     patient_labels.add_identity(result, patient, await tariff.tenant_today(session))
     result.doctor_name = doctor.full_name if doctor else None
     result.department_name = dept.name if dept else None
@@ -529,7 +529,7 @@ async def dispatch_visit(
     doctor = await session.get(Doctor, visit.doctor_id) if visit.doctor_id else None
     dept = await session.get(Department, visit.department_id) if visit.department_id else None
     result = VisitRead.model_validate(visit)
-    result.patient_name = f"{patient.first_name} {patient.last_name}" if patient else None
+    result.patient_name = f"{patient.first_name} {patient.last_name}".strip() if patient else None
     patient_labels.add_identity(result, patient, await tariff.tenant_today(session))
     result.doctor_name = doctor.full_name if doctor else None
     result.department_name = dept.name if dept else None

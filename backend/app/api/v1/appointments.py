@@ -96,7 +96,7 @@ async def _enrich_many(appts: List[Appointment], session: AsyncSession) -> List[
         read = AppointmentRead.model_validate(appt)
         patient = patients.get(appt.patient_id)
         if patient:
-            read.patient_name = f"{patient.first_name} {patient.last_name}"
+            read.patient_name = f"{patient.first_name} {patient.last_name}".strip()
             read.patient_uhid = patient.uhid
             patient_labels.add_identity(read, patient, today)
         doctor = doctors.get(appt.doctor_id)
@@ -730,7 +730,7 @@ async def checkin_appointment(
             "invoice_id": str(invoice.id),
             "amount": int(Decimal(str(invoice.balance)) * 100),
             "amount_display": f"₹{invoice.balance:.0f}",
-            "patient_name": f"{patient.first_name} {patient.last_name}" if patient else "",
+            "patient_name": f"{patient.first_name} {patient.last_name}".strip() if patient else "",
             "uhid": patient.uhid if patient else "",
             "description": f"Consultation Fee — Dr. {doctor.full_name}",
         })

@@ -47,6 +47,7 @@ export interface Patient {
   first_name: string
   last_name: string
   dob?: string
+  dob_estimated?: boolean   // HMS-R036: worked out from the age given at the desk
   age?: number
   gender: Gender
   phone: string

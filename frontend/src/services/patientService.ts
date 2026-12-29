@@ -6,7 +6,9 @@ export interface PatientCreate {
   first_name: string
   last_name: string
   dob?: string
+  /** Without a birth date: the server keeps an estimated one (HMS-R036). */
   age?: number
+  age_months?: number
   gender: string
   phone: string
   email?: string
@@ -35,6 +37,8 @@ export interface PatientDuplicateCandidate {
   last_name: string
   phone: string
   dob?: string
+  patient_age?: string | null
+  patient_gender?: string | null
   aadhaar_masked?: string | null
   matched_on: string[]
 }
