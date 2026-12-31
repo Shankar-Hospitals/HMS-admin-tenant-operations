@@ -23,11 +23,13 @@ from app.db.engine import AsyncSessionLocal, get_session, tenant_schema_var
 from app.integrations.providers import public_provider_catalogue
 from app.models.public.tenant_integration import TenantProviderAuditEvent, TenantProviderConnection, TenantProviderCredentialVersion, TenantProviderWebhookRoute
 from app.models.public.user import Tenant
-from app.models.tenant.invoice import Invoice
+from app.models.tenant.invoice import Invoice, Payment
 from app.services.invoice_payments import apply_payment
 from app.integrations.twilio import twilio_signature
 from app.services.notification_webhooks import apply_msg91_reports, apply_status_report, apply_twilio_reply
 from app.worker.outbox_consumer import quoted_schema
+from app.services.payment_refunds import refund_failed_later
+from app.services.razorpay_keys import ACCOUNT_OF_PROVIDER, HOSPITAL
 from app.services.tenant_integration_service import (
     get_msg91_webhook_secret,
     get_twilio_auth_token,
@@ -246,7 +248,7 @@ async def razorpay_webhook(integration_endpoint_id: str, request: Request):
                 TenantProviderConnection, TenantProviderWebhookRoute.connection_id == TenantProviderConnection.id
             ).where(
                 TenantProviderConnection.endpoint_id == integration_endpoint_id,
-                TenantProviderWebhookRoute.provider == "razorpay",
+                TenantProviderWebhookRoute.provider.in_(ACCOUNT_OF_PROVIDER),
                 TenantProviderWebhookRoute.is_active.is_(True),
                 TenantProviderConnection.status == "LIVE",
             )
@@ -256,7 +258,7 @@ async def razorpay_webhook(integration_endpoint_id: str, request: Request):
         connection = await public_session.get(TenantProviderConnection, route.connection_id)
         try:
             _, secrets, _ = await get_razorpay_credentials(
-                session=public_session, tenant_id=route.tenant_id, environment=route.environment
+                session=public_session, tenant_id=route.tenant_id, environment=route.environment, provider=route.provider
             )
         except (KeyError, ValueError):
             raise HTTPException(status_code=400, detail="Webhook integration is not configured") from None
@@ -271,9 +273,9 @@ async def razorpay_webhook(integration_endpoint_id: str, request: Request):
         order_id = payment.get("order_id") or order.get("id")
         payment_id = payment.get("id")
         event_name = event_data.get("event")
-        if event_name not in {"payment.captured", "payment.authorized"}:
+        if event_name not in {"payment.captured", "payment.authorized", "refund.failed"}:
             return {"status": "ignored"}
-        if not order_id or not payment_id:
+        if event_name != "refund.failed" and (not order_id or not payment_id):
             raise HTTPException(status_code=400, detail="Webhook payment identity is missing")
         tenant = await public_session.get(Tenant, route.tenant_id)
         if tenant is None or not tenant.is_active:
@@ -284,8 +286,16 @@ async def razorpay_webhook(integration_endpoint_id: str, request: Request):
     try:
         async with AsyncSessionLocal() as tenant_session:
             await tenant_session.execute(text(f'SET search_path TO "{tenant.schema_name}", public'))
+            account = ACCOUNT_OF_PROVIDER[route.provider]       # HMS-R044
+            if event_name == "refund.failed":
+                refund = event_data.get("payload", {}).get("refund", {}).get("entity", {})
+                changed = await refund_failed_later(tenant_session, account, refund)
+                await tenant_session.commit()
+                return {"status": "processed" if changed else "ignored"}
             invoice = await tenant_session.scalar(select(Invoice).where(Invoice.razorpay_order_id == order_id).with_for_update())
-            if invoice is None:
+            if invoice is None and await tenant_session.scalar(select(Payment.id).where(Payment.transaction_reference == payment_id)):
+                return {"status": "idempotent"}     # the bill has a newer order by now
+            if invoice is None or (invoice.payment_account or HOSPITAL) != account:
                 raise HTTPException(status_code=400, detail="Webhook order is not linked to an invoice")
             if invoice.razorpay_payment_id == payment_id:
                 return {"status": "idempotent"}
@@ -326,7 +336,7 @@ async def razorpay_webhook(integration_endpoint_id: str, request: Request):
             except HTTPException as exc:
                 await tenant_session.rollback()
                 logger.warning("Paid pharmacy order not dispensed: invoice=%s reason=%s", invoice_id, exc.detail)
-            tenant_session.add(TenantProviderAuditEvent(tenant_id=route.tenant_id, provider="razorpay", capability=connection.capability, environment=connection.environment, event_type="webhook_payment_processed", result="SUCCESS", event_metadata={"order_id": str(order_id), "payment_id": str(payment_id), "event": str(event_data.get("event"))}))
+            tenant_session.add(TenantProviderAuditEvent(tenant_id=route.tenant_id, provider=route.provider, capability=connection.capability, environment=connection.environment, event_type="webhook_payment_processed", result="SUCCESS", event_metadata={"order_id": str(order_id), "payment_id": str(payment_id), "event": str(event_data.get("event"))}))
             await tenant_session.commit()
             logger.info("Processed Razorpay webhook endpoint=%s event=%s", integration_endpoint_id, event_data.get("event"))
             return {"status": "processed"}

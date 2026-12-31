@@ -24,7 +24,7 @@ class TenantProviderConnection(Base, TimestampMixin):
         UniqueConstraint("endpoint_id", name="uq_provider_connections_endpoint_id"),
         Index("ix_provider_connections_tenant_provider", "tenant_id", "provider"),
         Index("ix_provider_connections_status", "status"),
-        CheckConstraint("provider IN ('twilio', 'msg91', 'razorpay', 'cloudinary')", name="ck_provider_connections_provider"),
+        CheckConstraint("provider IN ('twilio', 'msg91', 'razorpay', 'cloudinary', 'razorpay_pharmacy', 'razorpay_lab')", name="ck_provider_connections_provider"),
         CheckConstraint("capability IN ('communication', 'payment', 'document_storage')", name="ck_provider_connections_capability"),
         CheckConstraint("environment IN ('TEST', 'LIVE')", name="ck_provider_connections_environment"),
         CheckConstraint("status IN ('DISABLED', 'TEST', 'LIVE')", name="ck_provider_connections_status"),
@@ -62,7 +62,7 @@ class TenantProviderCredentialVersion(Base, TimestampMixin):
             name="uq_provider_credentials_tenant_provider_env_version",
         ),
         Index("ix_provider_credentials_tenant_provider", "tenant_id", "provider"),
-        CheckConstraint("provider IN ('twilio', 'msg91', 'razorpay', 'cloudinary')", name="ck_provider_credentials_provider"),
+        CheckConstraint("provider IN ('twilio', 'msg91', 'razorpay', 'cloudinary', 'razorpay_pharmacy', 'razorpay_lab')", name="ck_provider_credentials_provider"),
         CheckConstraint("capability IN ('communication', 'payment', 'document_storage')", name="ck_provider_credentials_capability"),
         CheckConstraint("environment IN ('TEST', 'LIVE')", name="ck_provider_credentials_environment"),
         CheckConstraint("credential_version > 0", name="ck_provider_credentials_version"),
@@ -88,7 +88,7 @@ class TenantProviderWebhookRoute(Base):
     __tablename__ = "tenant_provider_webhook_routes"
     __table_args__ = (
         Index("ix_provider_webhook_routes_tenant_provider", "tenant_id", "provider"),
-        CheckConstraint("provider IN ('twilio', 'msg91', 'razorpay', 'cloudinary')", name="ck_provider_webhook_routes_provider"),
+        CheckConstraint("provider IN ('twilio', 'msg91', 'razorpay', 'cloudinary', 'razorpay_pharmacy', 'razorpay_lab')", name="ck_provider_webhook_routes_provider"),
         CheckConstraint("capability IN ('communication', 'payment', 'document_storage')", name="ck_provider_webhook_routes_capability"),
         CheckConstraint("environment IN ('TEST', 'LIVE')", name="ck_provider_webhook_routes_environment"),
         {"schema": "public"},
@@ -143,7 +143,7 @@ class TenantProviderAuditEvent(Base):
     __tablename__ = "tenant_provider_audit_events"
     __table_args__ = (
         Index("ix_provider_audit_events_tenant_time", "tenant_id", "created_at"),
-        CheckConstraint("provider IN ('twilio', 'msg91', 'razorpay', 'cloudinary')", name="ck_provider_audit_events_provider"),
+        CheckConstraint("provider IN ('twilio', 'msg91', 'razorpay', 'cloudinary', 'razorpay_pharmacy', 'razorpay_lab')", name="ck_provider_audit_events_provider"),
         CheckConstraint("capability IN ('communication', 'payment', 'document_storage')", name="ck_provider_audit_events_capability"),
         CheckConstraint("environment IN ('TEST', 'LIVE')", name="ck_provider_audit_events_environment"),
         {"schema": "public"},

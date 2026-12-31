@@ -1168,7 +1168,7 @@ Priority: P0 must be fixed before the stage it blocks, P1 next, P2 useful, P3 la
 | Risks | High-risk: payments |
 | Rollback | Fall back to the hospital account |
 | Business approval required | Yes, BD-16 |
-| Status | Proposed, not started |
+| Status | Done, waiting for review |
 
 ### HMS-R045
 

@@ -116,8 +116,13 @@ export interface BillingApprovalRequest {
   bill_total?: string | null
 }
 
+/** HMS-R044: who the money belongs to. Nothing means the hospital. */
+export type PaymentAccount = 'hospital' | 'pharmacy' | 'lab'
+/** HMS-R044: a credit note returns money to each online payment it goes back to. `pending`: HMS is sending it. */
+export interface RefundPart { id: string; amount: string; payment_method?: string | null; account?: PaymentAccount | null; status: string; failure?: string | null }
+
 // HMS-R042: the money screens. Money is text, as sent.
-export interface BillPayment { id: string; amount: number; payment_method: string; status: string; transaction_reference?: string | null; gateway?: string | null; paid_at: string }
+export interface BillPayment { id: string; amount: number; payment_method: string; status: string; transaction_reference?: string | null; gateway?: string | null; account?: PaymentAccount | null; paid_at: string }
 export interface BillLine { id: string; line_no: number; description: string; qty: string; rate: string; discount: string; gst_rate: string; total: string; details?: { service_code?: string } | null }
 export interface CreditNote {
   id: string
@@ -126,6 +131,7 @@ export interface CreditNote {
   total: string
   refund_amount?: string | null
   refund_method?: string | null
+  refunds?: RefundPart[]
   created_at?: string | null
   lines: { invoice_line_id: string; description: string; total: string }[]
 }
@@ -164,6 +170,8 @@ export interface BillingWorkItem {
   balance: string
   refund_due?: string
   visit_cancelled?: boolean
+  /** HMS-R044: Razorpay refused to return money of this bill. */
+  refund_failed?: boolean
   receipt_number?: string
   created_at: string
 }
@@ -243,8 +251,15 @@ export const billingService = {
   syncPayment: (invoiceId: string) =>
     apiClient.post<Invoice>(`/billing/${invoiceId}/sync-payment`).then(r => r.data),
 
+  /** Sends the bill to the payment screen; a bill without an online order gets one (HMS-R044). */
   resendPos: (invoiceId: string) =>
     apiClient.post<Invoice>(`/billing/${invoiceId}/resend-pos`).then(r => r.data),
+
+  retryRefund: (refundId: string) =>
+    apiClient.post<RefundPart>(`/billing/refunds/${refundId}/retry`).then(r => r.data),
+
+  refundReturnedByHand: (refundId: string, note: string) =>
+    apiClient.post<RefundPart>(`/billing/refunds/${refundId}/returned-by-hand`, { note }).then(r => r.data),
 
   admitPatient: (invoiceId: string) =>
     apiClient.post<Invoice>(`/billing/${invoiceId}/admit-patient`).then(r => r.data),

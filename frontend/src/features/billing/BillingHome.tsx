@@ -15,7 +15,7 @@ import { identityText } from '@/lib/patientLabel'
 import StatusBadge from '@/components/shared/StatusBadge'
 import PageHeader from '@/components/shared/PageHeader'
 import { useHasRole } from '@/lib/roles'
-import { REFUND_ROLES, rupees } from './money'
+import { billName, REFUND_ROLES, rupees } from './money'
 
 const TABS: { id: BillState; label: string; empty: string }[] = [
   { id: 'unpaid', label: 'Unpaid', empty: 'No unpaid bills.' },
@@ -109,10 +109,10 @@ export default function BillingHome() {
                   <td className="px-4 py-3">{row.token_no ?? '—'}</td>
                   <td className="px-4 py-3">
                     <StatusBadge kind="bill" status={row.status} />
-                    <p className="mt-1 text-xs text-gray-600">{[row.source === 'pharmacy_dispense' && 'Pharmacy', row.receipt_number, new Date(row.created_at).toLocaleDateString('en-IN')].filter(Boolean).join(' · ')}</p>
+                    <p className="mt-1 text-xs text-gray-600">{[row.status !== 'no_bill' && billName(row.source) !== 'Hospital bill' && billName(row.source), row.receipt_number, new Date(row.created_at).toLocaleDateString('en-IN')].filter(Boolean).join(' · ')}</p>
                   </td>
                   {row.status === 'no_bill' ? <td colSpan={3} /> : (
-                    <><td className="px-4 py-3">{rupees(row.total)}</td><td className="px-4 py-3">{rupees(row.paid_amount)}{Number(row.refund_due) > 0 && <p className="text-xs font-medium text-red-700">{row.visit_cancelled ? 'Visit cancelled: return' : 'Return'} {rupees(row.refund_due!)}</p>}</td><td className="px-4 py-3 font-medium">{rupees(row.balance)}</td></>
+                    <><td className="px-4 py-3">{rupees(row.total)}</td><td className="px-4 py-3">{rupees(row.paid_amount)}{Number(row.refund_due) > 0 && <p className="text-xs font-medium text-red-700">{row.visit_cancelled ? 'Visit cancelled: return' : 'Return'} {rupees(row.refund_due!)}</p>}{row.refund_failed && <p className="text-xs font-medium text-red-700">Online refund failed</p>}</td><td className="px-4 py-3 font-medium">{rupees(row.balance)}</td></>
                   )}
                   <td className="px-4 py-3 text-right"><RowAction row={row} /></td>
                 </tr>

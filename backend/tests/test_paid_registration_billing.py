@@ -83,7 +83,7 @@ def gateway(monkeypatch):
     """Records Razorpay order calls and broadcasts; ``state['keys']`` is what the hospital has configured."""
     state = {"keys": KEYS, "orders": [], "broadcasts": []}
 
-    async def _keys(session, tenant_schema):
+    async def _keys(session, tenant_schema, account="hospital"):
         return state["keys"]
 
     def _create_order(**kwargs):
@@ -223,7 +223,7 @@ def test_tenant_keys_prefer_enabled_live_connection(tenant, monkeypatch):
     schema, tenant_id = tenant
     asked = []
 
-    async def _credentials(*, session, tenant_id, environment):
+    async def _credentials(*, session, tenant_id, environment, provider="razorpay"):
         asked.append(environment)
         return f"rzp_{environment.lower()}", {"key_secret": "s3cret", "webhook_secret": "w"}, None
     monkeypatch.setattr(razorpay_keys, "get_razorpay_credentials", _credentials)

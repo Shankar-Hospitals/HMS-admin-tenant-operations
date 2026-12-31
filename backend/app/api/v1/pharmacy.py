@@ -19,7 +19,7 @@ from app.core.dependencies import ensure_feature_enabled, require_permission, re
 from app.core.razorpay_service import create_razorpay_order, fetch_order_payments
 from app.services import patient_labels, worklist
 from app.services.hospital_day import hospital_today
-from app.services.razorpay_keys import tenant_razorpay_keys
+from app.services.razorpay_keys import HOSPITAL, PHARMACY, account_for, department_account, tenant_razorpay_keys
 from app.db.engine import get_session
 from app.models.tenant.dosage_form import DosageForm
 from app.models.tenant.doctor import Doctor
@@ -1651,7 +1651,8 @@ async def bill_pharmacy_dispense(
     # A-50: an online bill needs the hospital's Razorpay connection; check before any invoice exists.
     if payload.payment_method == "online":
         await ensure_feature_enabled("razorpay", current_user, session)
-        if await tenant_razorpay_keys(session, current_user.get("tenant_schema")) is None:
+        account = await department_account(session, current_user.get("tenant_schema"), PHARMACY)     # HMS-R044
+        if await tenant_razorpay_keys(session, current_user.get("tenant_schema"), account) is None:
             raise HTTPException(status_code=409, detail=_PAYMENTS_NOT_CONFIGURED)
 
     rx = await session.get(Prescription, pq.prescription_id)
@@ -1779,7 +1780,8 @@ async def bill_pharmacy_dispense(
         await session.refresh(invoice)
         logger.info("Pharmacy bill: Committed invoice to DB, now creating Razorpay order")
         
-        rz_keys = await tenant_razorpay_keys(session, tenant)
+        account = await account_for(session, tenant, invoice)
+        rz_keys = await tenant_razorpay_keys(session, tenant, account)
         rz_order = await asyncio.to_thread(
             create_razorpay_order,
             amount_rupees=float(total),
@@ -1791,7 +1793,7 @@ async def bill_pharmacy_dispense(
         logger.info("Pharmacy bill: Razorpay order created: %s", rz_order)
         
         if rz_order:
-            invoice.razorpay_order_id = rz_order["id"]
+            invoice.razorpay_order_id, invoice.payment_account = rz_order["id"], account
             logger.info("Pharmacy bill: Set razorpay_order_id=%s on invoice", rz_order["id"])
             
             await session.commit()
@@ -1909,7 +1911,7 @@ async def verify_pharmacy_payment(
         await session.commit()
         return {"success": False, "status": "pending", "reason": "No Razorpay order created"}
 
-    rz_keys = await tenant_razorpay_keys(session, current_user.get("tenant_schema"))
+    rz_keys = await tenant_razorpay_keys(session, current_user.get("tenant_schema"), invoice.payment_account or HOSPITAL)
     payment = await asyncio.to_thread(
         fetch_order_payments, order_id=invoice.razorpay_order_id, key_id=rz_keys.key_id, key_secret=rz_keys.key_secret,
     ) if rz_keys else None

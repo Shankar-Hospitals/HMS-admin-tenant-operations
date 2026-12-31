@@ -9,7 +9,7 @@ import ListTable from '@/components/shared/ListTable'
 import PageHeader from '@/components/shared/PageHeader'
 import StatusBadge from '@/components/shared/StatusBadge'
 import { identityText } from '@/lib/patientLabel'
-import { rupees } from './money'
+import { billName, rupees } from './money'
 
 export default function VisitStatementView({ visitId }: { visitId: string }) {
   const hospital = useAuthStore(state => state.user?.hospitalName)
@@ -39,7 +39,7 @@ export default function VisitStatementView({ visitId }: { visitId: string }) {
         {statement?.invoices.map(bill => (
           <section key={bill.id} className="overflow-hidden rounded-xl border border-gray-200 bg-white">
             <div className="flex flex-wrap items-center justify-between gap-2 bg-gray-50 px-3 py-2">
-              <h3 className="text-sm font-semibold text-gray-900">{bill.source?.startsWith('pharmacy') ? 'Pharmacy bill' : 'Hospital bill'}{bill.receipt_number && ` ${bill.receipt_number}`}</h3>
+              <h3 className="text-sm font-semibold text-gray-900">{billName(bill.source)}{bill.receipt_number && ` ${bill.receipt_number}`}</h3>
               <StatusBadge kind="bill" status={bill.status} />
             </div>
             <ListTable className="w-full text-sm">

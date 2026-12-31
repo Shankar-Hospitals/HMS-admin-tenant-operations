@@ -149,6 +149,8 @@ Cancelling a token (HMS-R011) cancels the visit, its appointment and a visit bil
 without a separate approval. A part-paid one is reduced to what was collected and becomes `paid`, so that billing can
 return the money with a credit note.
 
+Where the lab has its own payment account (HMS-R044) a visit also has at most one live lab bill, with the same states.
+
 One live visit bill per visit; after `cancelled`/`refunded` the next charge opens a new one.
 
 A-15: `draft`/`pending` → `cancelled` needs a reason and a hospital admin (directly or by approving a request);
@@ -160,6 +162,19 @@ stateDiagram-v2
     [*] --> APPROVED: discount within the requester's limit
     PENDING --> APPROVED: approver (not the requester)
     PENDING --> REJECTED: approver
+```
+
+### Refund (HMS-R044)
+
+```mermaid
+stateDiagram-v2
+    [*] --> completed: at the counter, or online with refunds by hand
+    [*] --> pending: online money, automatic refunds
+    pending --> completed: Razorpay took the refund
+    pending --> failed: refused, or no answer after all attempts
+    completed --> failed: Razorpay reports refund.failed
+    failed --> pending: sent again
+    failed --> completed: returned another way (note)
 ```
 
 ### Cashier shift (A-16)

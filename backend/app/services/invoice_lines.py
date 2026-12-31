@@ -234,20 +234,21 @@ async def replace_line(session: AsyncSession, invoice: Invoice, line: InvoiceLin
 
 
 async def open_visit_bill(session: AsyncSession, visit: Visit, *, uhid: str | None = None,
-                          create: bool = True) -> Invoice | None:
-    """The visit's open consolidated bill, created (status ``draft``) when there is none and ``create`` is set.
+                          create: bool = True, source: str = VISIT_BILL_SOURCE) -> Invoice | None:
+    """The visit's open consolidated bill (or with ``source`` its lab bill, HMS-R044), created (status ``draft``)
+    when there is none and ``create`` is set.
 
     Locks the visit row first so two concurrent callers cannot both create a bill.
     """
     await session.execute(select(Visit.id).where(Visit.id == visit.id).with_for_update())
     bill = await session.scalar(select(Invoice).where(
         Invoice.visit_id == visit.id,
-        Invoice.source == VISIT_BILL_SOURCE,
+        Invoice.source == source,
         Invoice.status.not_in(CLOSED_INVOICE_STATUSES),
     ).with_for_update())
     if bill is not None or not create:
         return bill
-    bill = Invoice(id=uuid.uuid4(), visit_id=visit.id, uhid=uhid or visit.uhid, source=VISIT_BILL_SOURCE,
+    bill = Invoice(id=uuid.uuid4(), visit_id=visit.id, uhid=uhid or visit.uhid, source=source,
                    line_items=[], subtotal=ZERO, discount=ZERO, tax=ZERO, total=ZERO, paid_amount=ZERO,
                    status="draft")
     session.add(bill)

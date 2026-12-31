@@ -95,6 +95,13 @@ class CloudinaryProvider:
         return f"https://example.invalid/{tenant_id}/{resource_path}?expires={ttl_seconds}"
 
 
+def _razorpay(code: str, name: str) -> ProviderConfig:
+    return ProviderConfig(
+        code, name, "payment", "razorpay", ("TEST", "LIVE"), (_field("key_id", "Key ID", required=True),),
+        (_field("key_secret", "Key Secret", required=True), _field("webhook_secret", "Webhook Secret", required=True)),
+        True, True, 1)
+
+
 PROVIDER_CONFIGS: dict[str, ProviderConfig] = {
     # Connections hold account and sender details only. Message template ids (MSG91 flow ids, Twilio Content
     # SIDs, the OTP template) live on the Message Templates page, per message.
@@ -131,7 +138,10 @@ PROVIDER_CONFIGS: dict[str, ProviderConfig] = {
         False, True, 1, supported_channels=("SMS", "WHATSAPP"),
         legacy_public_fields=("otp_template_id", "sms_template_id"),
     ),
-    "razorpay": ProviderConfig("razorpay", "Razorpay", "payment", "razorpay", ("TEST", "LIVE"), (_field("key_id", "Key ID", required=True),), (_field("key_secret", "Key Secret", required=True), _field("webhook_secret", "Webhook Secret", required=True)), True, True, 1),
+    "razorpay": _razorpay("razorpay", "Razorpay"),
+    # HMS-R044: accounts of their own. Without them the pharmacy and the lab use the hospital's.
+    "razorpay_pharmacy": _razorpay("razorpay_pharmacy", "Razorpay, pharmacy account"),
+    "razorpay_lab": _razorpay("razorpay_lab", "Razorpay, lab account"),
     "cloudinary": ProviderConfig("cloudinary", "Cloudinary", "document_storage", "cloudinary", ("TEST", "LIVE"), (_field("cloud_name", "Cloud Name", required=True), _field("api_key", "API Key", required=True), _field("tenant_folder", "Tenant Folder", required=True)), (_field("api_secret", "API Secret", required=True),), True, False, 1),
 }
 

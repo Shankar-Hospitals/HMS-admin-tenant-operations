@@ -130,7 +130,7 @@ describe('Billing home (HMS-R009)', () => {
     await waitFor(() => expect(billing.worklist).toHaveBeenLastCalledWith(expect.objectContaining({ state: 'to_refund', older: false })))
     expect(await screen.findByText('Return ₹200.00')).toBeInTheDocument()
     fireEvent.click(screen.getByRole('link', { name: 'Open' }))
-    expect(await screen.findByText(/₹120.00 was returned to the patient/)).toBeInTheDocument()
+    expect(await screen.findByText(/Closed with a refund of ₹120.00/)).toBeInTheDocument()
     expect(screen.queryByRole('button', { name: /^Confirm Payment/ })).toBeNull()
   })
 

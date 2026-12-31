@@ -13,10 +13,12 @@ from decimal import Decimal
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.db.engine import tenant_schema_var
 from app.models.tenant.invoice import CLOSED_INVOICE_STATUSES, Invoice, Payment, invoice_status_for_payment
 from app.services.invoice_lines import d, q
 from app.services.outbox import emit_invoice_paid
 from app.services.patient_routing import follow_bill
+from app.services.razorpay_keys import HOSPITAL, account_for
 
 
 class PaymentRejected(ValueError):
@@ -37,11 +39,13 @@ async def apply_payment(
     gateway: str | None = None,
     paid_at: datetime | None = None,
     shift=None,
+    account: str | None = None,
 ) -> Payment | None:
     """Record ``amount`` against ``invoice``. Returns ``None`` when ``transaction_reference`` was already recorded.
 
     Raises ``PaymentRejected`` for a closed or settled invoice, or an amount that is not positive or exceeds
-    the balance. ``shift`` (A-16) is the collector's open cash shift for money taken at a counter.
+    the balance. ``account`` (HMS-R044) is the payment account; by default the one the online order was made with, or
+    for money taken at a counter the one of the bill's department. ``shift`` (A-16) is the collector's open cash shift for that money.
     """
     if transaction_reference:
         seen = await session.scalar(select(Payment.id).where(Payment.transaction_reference == transaction_reference))
@@ -53,9 +57,11 @@ async def apply_payment(
     balance = invoice.balance
     if amount <= 0 or amount > balance:
         raise PaymentRejected("Payment amount must be greater than zero and no more than the balance")
+    if account is None:
+        account = (invoice.payment_account or HOSPITAL) if gateway else await account_for(session, tenant_schema_var.get(), invoice)
     paid_at = paid_at or datetime.now(timezone.utc)
     payment = Payment(id=uuid.uuid4(), invoice_id=invoice.id, amount=amount, payment_method=payment_method,
-                      transaction_reference=transaction_reference, gateway=gateway, paid_at=paid_at,
+                      transaction_reference=transaction_reference, gateway=gateway, paid_at=paid_at, account=account,
                       shift_id=shift.id if shift is not None else None,
                       collected_by=shift.user_id if shift is not None else None)
     session.add(payment)

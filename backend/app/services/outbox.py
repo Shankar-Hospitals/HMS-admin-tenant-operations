@@ -36,6 +36,7 @@ class EventType:
     APPOINTMENT_NO_SHOW_REVERTED = "appointment.no_show_reverted"   # A-10a: admin correction
     VISIT_CLOSED = "visit.closed"
     INVOICE_PAID = "invoice.paid"
+    REFUND_REQUESTED = "refund.requested"                # HMS-R044: return money paid online
     NOTIFICATION_REQUESTED = "notification.requested"
     NOTIFICATION_SMS_FALLBACK = "notification.sms_fallback"
     NOTIFICATION_REPLY_RECEIVED = "notification.reply_received"

@@ -52,6 +52,9 @@ from app.models.tenant.invoice import (
     Payment,
     Refund,
 )
+from app.db.engine import tenant_schema_var
+from app.services import payment_refunds
+from app.services.razorpay_keys import HOSPITAL, account_for
 from app.services.invoice_lines import LineInput, ZERO, _apply_totals, allocate_discount, compute_line, d, invoice_lines, q
 from app.services.patient_routing import follow_bill
 
@@ -370,10 +373,21 @@ async def issue_credit_note(session: AsyncSession, invoice: Invoice, current_use
             sums[key] += value
     note.taxable_value, note.cgst, note.sgst, note.igst = sums["taxable_value"], sums["cgst"], sums["sgst"], sums["igst"]
     refunded = min(total, refundable)
-    session.add(Refund(id=uuid.uuid4(), invoice_id=invoice.id, amount=refunded, reason=note.reason,
-                       credit_note_id=note.id, refunded_at=datetime.now(timezone.utc),
-                       payment_method=payment_method or invoice.payment_method,
-                       shift_id=shift.id if shift is not None else None, refunded_by=_uid(current_user)))
+    method = payment_method or invoice.payment_method
+    # HMS-R044: money paid online goes back to its payment, and so to its account
+    online = method == GATEWAY_REFUND_METHOD
+    parts = await payment_refunds.plan_refunds(session, invoice, refunded) if online else [(None, refunded)]
+    counter_account = await account_for(session, tenant_schema_var.get(), invoice)
+    automatic = online and await payment_refunds.is_automatic(session)
+    for payment, amount in parts:
+        refund = Refund(id=uuid.uuid4(), invoice_id=invoice.id, amount=amount, reason=note.reason,
+                        credit_note_id=note.id, refunded_at=datetime.now(timezone.utc), payment_method=method,
+                        shift_id=shift.id if shift is not None else None, refunded_by=_uid(current_user),
+                        status="completed", payment_id=payment.id if payment else None,
+                        account=(payment.account or HOSPITAL) if payment else counter_account)
+        session.add(refund)
+        if automatic and payment is not None:
+            payment_refunds.send(session, refund)
     invoice.refunded_amount = d(invoice.refunded_amount) + refunded
     invoice.refund_due = max(d(invoice.refund_due) - refunded, ZERO)
     if invoice.refunded_amount >= d(invoice.paid_amount):

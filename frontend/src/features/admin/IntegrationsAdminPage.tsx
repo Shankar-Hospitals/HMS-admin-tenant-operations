@@ -95,6 +95,12 @@ export default function IntegrationsAdminPage() {
     mutationFn: ({ connection, action }: { connection: IntegrationConnection; action: 'enable' | 'disable' }) => action === 'enable' ? integrationService.enable(connection.provider, connection.environment) : integrationService.disable(connection.provider, connection.environment),
     onSuccess: refreshConnections,
   })
+  // HMS-R044: only the payment accounts can be tested so far; a live one must pass before it can be enabled.
+  const check = useMutation({
+    mutationFn: (connection: IntegrationConnection) => integrationService.test(connection.provider, { environment: connection.environment, credential_type: connection.capability }),
+    onSettled: refreshConnections,
+  })
+  const canEnable = (connection: IntegrationConnection) => connection.status === 'DISABLED' || (connection.environment === 'LIVE' && connection.status === 'TEST')
   const fieldInput = (field: Field, secret = false) => <label key={field.field_code} className={labelCls}>
     {field.label}{field.required ? ' *' : ''}
     <input aria-label={field.label} type={secret ? 'password' : 'text'} autoComplete={secret ? 'new-password' : 'off'} value={values[field.field_code] ?? ''} onChange={event => setValues(current => ({ ...current, [field.field_code]: event.target.value }))} className={inputCls} />
@@ -145,12 +151,17 @@ export default function IntegrationsAdminPage() {
             <div><p className="font-medium text-gray-900">{connection.connection_name || providerName(connection.provider)}</p><p className="text-gray-500">{providerName(connection.provider)} · {connection.capability} · {connection.environment}</p></div>
             <StatusBadge kind="integration" status={connection.status} />
           </div>
-          {detailsId === connection.id && <div className="mt-3 rounded-md bg-gray-50 p-3 text-xs text-gray-600"><p className="font-medium text-gray-700">Public configuration</p>{Object.entries(connection.public_configuration).map(([key, value]) => <p key={key} className="mt-1"><span className="font-medium">{key}:</span> {value}</p>)}<p className="mt-2"><span className="font-medium">Secrets:</span> configured and write-only</p><p className="mt-1"><span className="font-medium">Credential version:</span> {connection.credential_version ?? 1}</p></div>}
+          {detailsId === connection.id && <div className="mt-3 rounded-md bg-gray-50 p-3 text-xs text-gray-600"><p className="font-medium text-gray-700">Public configuration</p>{Object.entries(connection.public_configuration).map(([key, value]) => <p key={key} className="mt-1"><span className="font-medium">{key}:</span> {value}</p>)}<p className="mt-2"><span className="font-medium">Secrets:</span> configured and write-only</p><p className="mt-1"><span className="font-medium">Credential version:</span> {connection.credential_version ?? 1}</p>{connection.capability === 'payment' && connection.endpoint_id && <p className="mt-1 break-all"><span className="font-medium">Webhook address (enter it in this Razorpay account, for payment.captured and refund.failed):</span> {`${window.location.origin}/api/v1/integrations/webhooks/razorpay/${connection.endpoint_id}`}</p>}</div>}
           <div className="mt-3 flex flex-wrap gap-2">
             <button type="button" onClick={() => setDetailsId(detailsId === connection.id ? null : connection.id)} className={smallBtn}>{detailsId === connection.id ? 'Hide details' : 'View details'}</button>
             <button type="button" onClick={() => beginEdit(connection)} className={smallBtn}>Amend</button>
-            <button type="button" onClick={() => toggle.mutate({ connection, action: connection.status === 'DISABLED' ? 'enable' : 'disable' })} disabled={toggle.isPending} className={smallBtn}>{connection.status === 'DISABLED' ? 'Enable' : 'Disable'}</button>
+            <button type="button" onClick={() => toggle.mutate({ connection, action: canEnable(connection) ? 'enable' : 'disable' })} disabled={toggle.isPending} className={smallBtn}>{canEnable(connection) ? 'Enable' : 'Disable'}</button>
+            {connection.capability === 'payment' && <button type="button" onClick={() => check.mutate(connection)} disabled={check.isPending} className={smallBtn}>{check.isPending && check.variables?.id === connection.id ? 'Testing...' : 'Test'}</button>}
           </div>
+          {check.variables?.id === connection.id && check.data && (check.data.success
+            ? <p role="status" className="mt-2 text-sm text-green-800">Razorpay accepts these keys.{connection.status !== 'LIVE' && ' You can enable this account now.'}</p>
+            : <p role="alert" className="mt-2 text-sm text-red-700">{check.data.error}</p>)}
+          {check.variables?.id === connection.id && check.isError && <p role="alert" className="mt-2 text-sm text-red-700">{errorMessage(check.error, 'The test could not be made.')}</p>}
         </div>)}</div> : <p className="p-5 text-sm text-gray-500">No provider connections configured yet. Add one using the form on the right.</p>}
         {toggle.isError && <p role="alert" className="border-t border-red-100 px-5 py-3 text-sm text-red-600">{errorMessage(toggle.error, 'Could not change the integration status.')}</p>}
       </Card>

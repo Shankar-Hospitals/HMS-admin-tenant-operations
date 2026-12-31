@@ -14,6 +14,8 @@ from app.db.base import Base, TimestampMixin
 # A-14: ``source`` of the visit's consolidated bill (consultation, lab and procedure lines). One open visit bill
 # per visit; pharmacy dispenses keep their own invoice (``pharmacy_dispense``) because payment gates the dispense.
 VISIT_BILL_SOURCE = "visit"
+# HMS-R044: the lab charges of a visit, on a bill of their own, where the lab has its own payment account
+LAB_BILL_SOURCE = "visit_lab"
 CLOSED_INVOICE_STATUSES = ("cancelled", "refunded")
 
 
@@ -24,6 +26,9 @@ class Invoice(Base, TimestampMixin):
         UniqueConstraint("lab_order_id", name="uq_invoices_lab_order_id"),
         Index("ix_invoices_created_at", "created_at"),
         Index("ix_invoices_status", "status"),
+        Index("uq_invoices_open_lab_bill", "visit_id", unique=True,
+              postgresql_where=text("source = 'visit_lab' AND status NOT IN ('cancelled', 'refunded')"),
+              sqlite_where=text("source = 'visit_lab' AND status NOT IN ('cancelled', 'refunded')")),
         Index("uq_invoices_open_visit_bill", "visit_id", unique=True,
               postgresql_where=text("source = 'visit' AND status NOT IN ('cancelled', 'refunded')"),
               sqlite_where=text("source = 'visit' AND status NOT IN ('cancelled', 'refunded')")),
@@ -48,6 +53,8 @@ class Invoice(Base, TimestampMixin):
     receipt_number: Mapped[Optional[str]] = mapped_column(String(40), nullable=True, unique=True)
     razorpay_order_id: Mapped[Optional[str]] = mapped_column(String(120), nullable=True)
     razorpay_payment_id: Mapped[Optional[str]] = mapped_column(String(120), nullable=True)
+    # HMS-R044: the account the online order was made with: hospital (also NULL) | pharmacy | lab
+    payment_account: Mapped[Optional[str]] = mapped_column(String(20), nullable=True)
     # pharmacy billing fields
     source: Mapped[Optional[str]] = mapped_column(String(20), nullable=True, default="consultation")
     pharmacy_queue_id: Mapped[Optional[uuid.UUID]] = mapped_column(nullable=True)
@@ -128,6 +135,7 @@ class Payment(Base):
     # A-16: money taken at a counter belongs to the collector's open cash shift; gateway payments have neither
     shift_id: Mapped[Optional[uuid.UUID]] = mapped_column(ForeignKey("cashier_shifts.id"), nullable=True, index=True)
     collected_by: Mapped[Optional[uuid.UUID]] = mapped_column(nullable=True, index=True)
+    account: Mapped[Optional[str]] = mapped_column(String(20), nullable=True)      # HMS-R044: NULL = hospital
 
 
 class Refund(Base):
@@ -144,6 +152,11 @@ class Refund(Base):
     payment_method: Mapped[Optional[str]] = mapped_column(String(20), nullable=True)
     shift_id: Mapped[Optional[uuid.UUID]] = mapped_column(ForeignKey("cashier_shifts.id"), nullable=True, index=True)
     refunded_by: Mapped[Optional[uuid.UUID]] = mapped_column(nullable=True)
+    # HMS-R044: ``status`` is completed, or for money HMS returns online itself: pending, then completed or failed
+    account: Mapped[Optional[str]] = mapped_column(String(20), nullable=True)
+    payment_id: Mapped[Optional[uuid.UUID]] = mapped_column(ForeignKey("payments.id"), nullable=True)
+    gateway_refund_id: Mapped[Optional[str]] = mapped_column(String(120), nullable=True)
+    failure: Mapped[Optional[str]] = mapped_column(String(300), nullable=True)
 
 
 class DiscountLimit(Base, TimestampMixin):

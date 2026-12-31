@@ -29,6 +29,8 @@ export interface Catalogue { rate_plan_id?: string | null; may_type_charges: boo
 export type TypedCharges = 'billing' | 'counter'
 export type ServiceInput = Partial<{ code: string; name: string; category: string; sac_hsn: string | null; gst_rate: string; is_active: boolean }>
 
+export interface BillingRules { typed_charges: TypedCharges; online_refunds: 'manual' | 'automatic' }
+
 export const tariffService = {
   services: ({ page_size, ...params }: { q?: string; category?: string; include_inactive?: boolean; page: number; page_size: number }) =>
     apiClient.get<TariffService[]>('/tariff/services', { params: { ...params, limit: page_size } }).then(r => r.data),
@@ -42,6 +44,7 @@ export const tariffService = {
   updatePlan: (id: string, data: { name?: string; is_active?: boolean }) => apiClient.patch<RatePlan>(`/tariff/rate-plans/${id}`, data).then(r => r.data),
   catalogue: (visit_id: string, q: string) => apiClient.get<Catalogue>('/tariff/catalogue', { params: { visit_id, q } }).then(r => r.data),
   setVisitPlan: (visitId: string, rate_plan_id: string) => apiClient.put(`/tariff/visits/${visitId}/rate-plan`, { rate_plan_id }).then(() => undefined),
-  rules: () => apiClient.get<{ typed_charges: TypedCharges }>('/tariff/billing-rules').then(r => r.data),
-  saveRules: (typed_charges: TypedCharges) => apiClient.put('/tariff/billing-rules', { typed_charges }).then(() => undefined),
+  rules: () => apiClient.get<BillingRules>('/tariff/billing-rules').then(r => r.data),
+  /** Only the rules given are changed. */
+  saveRules: (rules: Partial<BillingRules>) => apiClient.put('/tariff/billing-rules', rules).then(() => undefined),
 }

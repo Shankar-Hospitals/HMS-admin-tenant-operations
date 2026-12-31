@@ -1,8 +1,9 @@
 from __future__ import annotations
 
+import asyncio
 import json
 import uuid
-from datetime import datetime
+from datetime import datetime, timezone
 from typing import Any
 
 import httpx
@@ -339,7 +340,7 @@ async def rotate_secret(*, session: AsyncSession, tenant_id: uuid.UUID, provider
     next_version = (existing.credential_version or 0) + 1
     store = secret_store or get_secret_store()
     secret_payload: str = secret
-    if provider_key == "razorpay":
+    if PROVIDER_CONFIGS[provider_key].adapter_key == "razorpay":
         current = await session.scalar(select(TenantProviderCredentialVersion).where(
             TenantProviderCredentialVersion.tenant_id == tenant_id,
             TenantProviderCredentialVersion.provider == provider_key,
@@ -384,6 +385,7 @@ async def rotate_secret(*, session: AsyncSession, tenant_id: uuid.UUID, provider
     )
     session.add(version_record)
     existing.credential_version = next_version
+    existing.connection_tested_at = None      # the test was of the old secret (HMS-R044)
     store.invalidate_cache(tenant_id=tenant_id, provider=provider_key, environment=environment.upper())
     await _audit_event(session=session, tenant_id=tenant_id, provider=provider_key, capability=existing.capability, environment=environment.upper(), event_type="secret_rotated", result="SUCCESS", metadata={"previous_version": next_version - 1, "new_version": next_version})
     await session.commit()
@@ -593,11 +595,11 @@ async def get_msg91_webhook_secret(*, session: AsyncSession, connection: TenantP
     return secret or None
 
 
-async def get_razorpay_credentials(*, session: AsyncSession, tenant_id: uuid.UUID, environment: str = "LIVE") -> tuple[str, dict[str, str], TenantProviderConnection]:
+async def get_razorpay_credentials(*, session: AsyncSession, tenant_id: uuid.UUID, environment: str = "LIVE", provider: str = "razorpay") -> tuple[str, dict[str, str], TenantProviderConnection]:
     connection = await session.scalar(
         select(TenantProviderConnection).where(
             TenantProviderConnection.tenant_id == tenant_id,
-            TenantProviderConnection.provider == "razorpay",
+            TenantProviderConnection.provider == provider,
             TenantProviderConnection.capability == "payment",
             TenantProviderConnection.environment == environment.upper(),
             TenantProviderConnection.status == "LIVE",
@@ -609,7 +611,7 @@ async def get_razorpay_credentials(*, session: AsyncSession, tenant_id: uuid.UUI
     if not key_id:
         raise ValueError("Razorpay key ID is not configured")
     decrypted = await get_persisted_secret(
-        session=session, tenant_id=tenant_id, provider="razorpay", capability="payment",
+        session=session, tenant_id=tenant_id, provider=provider, capability="payment",
         environment=connection.environment, credential_version=connection.credential_version,
     )
     try:
@@ -619,6 +621,36 @@ async def get_razorpay_credentials(*, session: AsyncSession, tenant_id: uuid.UUI
     if not isinstance(secrets, dict):
         raise ValueError("Razorpay credential record is invalid")
     return key_id, {str(key): str(value) for key, value in secrets.items()}, connection
+
+
+async def _test_razorpay(session: AsyncSession, record: TenantProviderConnection) -> dict[str, Any]:
+    """HMS-R044: ask Razorpay for one order with the saved keys. Without a passed test a LIVE account cannot be enabled."""
+    from app.core.razorpay_service import check_keys
+
+    now, error = datetime.now(timezone.utc), None
+    try:
+        secrets = _secret_values(await get_persisted_secret(
+            session=session, tenant_id=record.tenant_id, provider=record.provider, capability=record.capability,
+            environment=record.environment, credential_version=record.credential_version))
+        key_id, key_secret = str((record.public_configuration or {}).get("key_id", "")).strip(), str(secrets.get("key_secret", "")).strip()
+        if not (key_id and key_secret and str(secrets.get("webhook_secret", "")).strip()):
+            error = "The key ID, key secret or webhook secret is missing"
+        elif not key_id.startswith("rzp_live_" if record.environment == "LIVE" else "rzp_test_"):
+            error = f"The key ID is not a {record.environment} key"
+        else:
+            error = await asyncio.to_thread(check_keys, key_id=key_id, key_secret=key_secret)
+    except (KeyError, ValueError):
+        error = "The saved keys cannot be read. Enter them again"
+    record.connection_tested_at, record.last_error = now, error
+    if error is None:
+        record.last_success_at = now
+        if record.status == "DISABLED":
+            record.status = "TEST"      # tested, and may be enabled
+    await _audit_event(session=session, tenant_id=record.tenant_id, provider=record.provider, capability=record.capability,
+                       environment=record.environment, event_type="connection_test", result="SUCCESS" if error is None else "FAILED")
+    await session.commit()
+    return {"provider": record.provider, "environment": record.environment, "status": record.status,
+            "success": error is None, "state": "CONNECTED" if error is None else "FAILED", "error": error}
 
 
 async def test_connection(*, session: AsyncSession, tenant_id: uuid.UUID, provider: str, environment: str, credential_type: str, secret: str | None) -> dict[str, Any]:
@@ -631,6 +663,8 @@ async def test_connection(*, session: AsyncSession, tenant_id: uuid.UUID, provid
     record = await session.scalar(select(TenantProviderConnection).where(TenantProviderConnection.tenant_id == tenant_id, TenantProviderConnection.provider == provider_key, TenantProviderConnection.environment == environment.upper()))
     if record is None:
         record = await create_connection(session=session, tenant_id=tenant_id, provider=provider_key, environment=environment, capability=credential_type)
+    if config.adapter_key == "razorpay":
+        return await _test_razorpay(session, record)
     record.last_error = "Provider connection testing is not implemented"
     await _audit_event(session=session, tenant_id=tenant_id, provider=provider_key, capability=credential_type, environment=environment.upper(), event_type="connection_test", result="NOT_IMPLEMENTED", metadata={"provider": provider_key})
     await session.commit()

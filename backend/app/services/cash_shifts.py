@@ -182,6 +182,27 @@ async def _day_bounds(session: AsyncSession, day: date) -> tuple[datetime, datet
     return start.astimezone(timezone.utc), (start + timedelta(days=1)).astimezone(timezone.utc)
 
 
+async def _by_account(session: AsyncSession, facility_id: uuid.UUID | None, start: datetime, end: datetime) -> list[dict]:
+    """HMS-R044: what each payment account took and gave back that day, online and at the counters. A refund that Razorpay
+    has not made yet is not in it."""
+    rows: dict[str, dict[str, Decimal]] = {}
+    for model, at, key in ((Payment, Payment.paid_at, "collected"), (Refund, Refund.refunded_at, "refunded")):
+        account = func.coalesce(model.account, "hospital")
+        online = model.gateway.is_not(None) if model is Payment else model.payment_method == "razorpay"
+        stmt = select(account, online, func.sum(model.amount)).where(at >= start, at < end)
+        if model is Refund:
+            stmt = stmt.where(Refund.status == "completed")
+        if facility_id is not None:
+            stmt = stmt.join(Invoice, Invoice.id == model.invoice_id).join(Visit, Visit.id == Invoice.visit_id).where(
+                Visit.facility_id == facility_id)
+        for name, is_online, amount in (await session.execute(stmt.group_by(account, online))).all():
+            row = rows.setdefault(name, {})
+            for field in (key, f"{key}_online") if is_online else (key,):
+                row[field] = row.get(field, ZERO) + d(amount)
+    return [{"account": name, **{f: row.get(f, ZERO) for f in ("collected", "collected_online", "refunded", "refunded_online")},
+             "net": row.get("collected", ZERO) - row.get("refunded", ZERO)} for name, row in sorted(rows.items())]
+
+
 async def day_end_report(session: AsyncSession, facility_id: uuid.UUID | None, day: date) -> dict[str, Any]:
     start, end = await _day_bounds(session, day)
     stmt = select(CashierShift).where(CashierShift.opened_at >= start, CashierShift.opened_at < end)
@@ -215,6 +236,7 @@ async def day_end_report(session: AsyncSession, facility_id: uuid.UUID | None, d
         outside = outside.join(Invoice, Invoice.id == Payment.invoice_id).join(Visit, Visit.id == Invoice.visit_id) \
             .where(Visit.facility_id == facility_id)
     not_in_shift = {m: d(t) for m, t in (await session.execute(outside.group_by(Payment.payment_method))).all()}
+    accounts = await _by_account(session, facility_id, start, end)
     dues_total, dues_count = await billing_worklist.dues(session, facility_id, start=start, end=end)
     return {
         "dues_total": dues_total, "dues_count": dues_count,
@@ -229,6 +251,7 @@ async def day_end_report(session: AsyncSession, facility_id: uuid.UUID | None, d
         "total_variance": sum((d(s.total_variance) for s in shifts if s.total_variance is not None), ZERO),
         "not_in_shift_by_mode": money_map(not_in_shift),
         "not_in_shift_total": sum(not_in_shift.values(), ZERO),
+        "accounts": accounts,
     }
 
 

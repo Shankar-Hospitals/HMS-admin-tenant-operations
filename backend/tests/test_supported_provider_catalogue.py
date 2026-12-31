@@ -19,6 +19,8 @@ def test_catalogue_contains_only_enabled_registered_providers_and_no_secret_valu
         ("communication", "twilio", "Twilio"),
         ("communication", "msg91", "MSG91"),
         ("payment", "razorpay", "Razorpay"),
+        ("payment", "razorpay_pharmacy", "Razorpay, pharmacy account"),   # HMS-R044
+        ("payment", "razorpay_lab", "Razorpay, lab account"),
         ("document_storage", "cloudinary", "Cloudinary"),
     ]
     assert all(field["write_only"] and "value" not in field for item in catalogue for field in item["secret_fields"])

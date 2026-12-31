@@ -4,6 +4,12 @@ import { serverMessage } from '@/lib/serverMessage'
 /** Who may return money and cancel bills (BD-07: the billing role, never the desk). The server decides; this only shows. */
 export const REFUND_ROLES = ['billing_officer', 'hospital_admin']
 
+/** HMS-R044: a visit can have a bill per department. */
+export const billName = (source?: string | null) =>
+  source?.startsWith('pharmacy') ? 'Pharmacy bill' : source === 'lab' || source === 'visit_lab' ? 'Lab bill' : 'Hospital bill'
+
+export const ACCOUNT_LABELS: Record<string, string> = { hospital: 'Hospital', pharmacy: 'Pharmacy', lab: 'Lab' }
+
 export const rupees = (value: string | number) => Number(value).toLocaleString('en-IN', { style: 'currency', currency: 'INR' })
 
 /** Sums are made in paise, so that 0.1 + 0.2 is 0.3. */

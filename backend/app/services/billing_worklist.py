@@ -6,11 +6,11 @@ from datetime import datetime
 from decimal import Decimal
 
 from fastapi import Response
-from sqlalchemy import func, select
+from sqlalchemy import and_, func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.models.tenant.doctor import Doctor
-from app.models.tenant.invoice import BillingApprovalRequest, Invoice
+from app.models.tenant.invoice import BillingApprovalRequest, Invoice, Refund
 from app.models.tenant.patient import Patient
 from app.models.tenant.queue_token import QueueToken
 from app.models.tenant.visit import Visit, VisitStatus
@@ -26,6 +26,11 @@ def _due(facility_id: uuid.UUID | None) -> tuple:
     """What counts as money to collect, here and in the day-end report."""
     return (Invoice.status.in_(DUE), Invoice.total > Invoice.paid_amount,
             *(() if facility_id is None else (Visit.facility_id == facility_id,)))
+
+
+def _refund_failed():
+    """HMS-R044: Razorpay refused, so the patient still waits for the money."""
+    return select(Refund.id).where(Refund.invoice_id == Invoice.id, Refund.status == "failed").exists()
 
 
 async def dues(session: AsyncSession, facility_id: uuid.UUID | None, *, start: datetime | None = None,
@@ -49,8 +54,10 @@ async def bills(session: AsyncSession, facility_id: uuid.UUID, *, state: str, ol
         stmt = stmt.join(Patient, Patient.id == Visit.patient_id).where(patient_search.matches(
             q, Invoice.visit_id, today_start=start, also=(Invoice.receipt_number.icontains(q, autoescape=True),)))
     elif state == "to_refund":      # HMS-R042: whatever their date
-        stmt = stmt.where(Invoice.status != "cancelled", Invoice.paid_amount > Invoice.refunded_amount,
-                          (Visit.status == VisitStatus.CANCELLED.value) | (Invoice.refund_due > 0))
+        stmt = stmt.where(or_(
+            and_(Invoice.status != "cancelled", Invoice.paid_amount > Invoice.refunded_amount,
+                 (Visit.status == VisitStatus.CANCELLED.value) | (Invoice.refund_due > 0)),
+            _refund_failed()))
     else:
         stmt = stmt.where(Invoice.status.in_(STATES[state]))
         if state != "paid":
@@ -86,6 +93,8 @@ async def _present(session: AsyncSession, invoices: list[Invoice], without_bill:
     tokens = dict((await session.execute(select(QueueToken.visit_id, QueueToken.token_no).where(
         QueueToken.visit_id.in_(visits)).order_by(QueueToken.issued_at))).all()) if visits else {}
 
+    failed = set(await session.scalars(select(Refund.invoice_id).where(
+        Refund.invoice_id.in_([i.id for i in invoices]), Refund.status == "failed"))) if invoices else set()
     today = await tariff.tenant_today(session)
 
     def item(visit: Visit, **bill) -> BillingWorkItem:
@@ -94,7 +103,7 @@ async def _present(session: AsyncSession, invoices: list[Invoice], without_bill:
                                token_no=tokens.get(visit.id), doctor_name=doctor.full_name if doctor else None, **bill)
 
     return [item(visits[i.visit_id], id=i.id, status=i.status, source=i.source, total=i.total, paid_amount=i.paid_amount,
-                 balance=i.balance, refund_due=_refund_due(i, visits[i.visit_id]),
+                 balance=i.balance, refund_due=_refund_due(i, visits[i.visit_id]), refund_failed=i.id in failed,
                  visit_cancelled=visits[i.visit_id].status == VisitStatus.CANCELLED.value, receipt_number=i.receipt_number, created_at=i.created_at) for i in invoices] + [
         item(v, id=v.id, status="no_bill", created_at=v.created_at) for v in without_bill]
 

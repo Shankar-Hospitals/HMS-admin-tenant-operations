@@ -18,13 +18,13 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core import roles as user_roles
 from app.api.dependencies import get_facility_id
-from app.core.dependencies import require_permission, require_role, require_feature, roles_with_permission
+from app.core.dependencies import ensure_feature_enabled, require_permission, require_role, require_feature, roles_with_permission
 from app.core.invoice_pdf_service import (
     build_invoice_pdf,
     canonical_invoice_snapshot,
 )
 from app.core.razorpay_service import create_razorpay_order, fetch_order_payments, verify_webhook_signature
-from app.services.razorpay_keys import tenant_razorpay_keys
+from app.services.razorpay_keys import HOSPITAL, LAB, account_for, has_own_account, tenant_razorpay_keys
 from app.db.engine import AsyncSessionLocal, get_session, tenant_schema_var
 from app.models.tenant.document import DOCUMENT_TYPE_INVOICE
 from app.models.tenant.invoice import (
@@ -33,6 +33,7 @@ from app.models.tenant.invoice import (
     CreditNoteLine,
     DiscountLimit,
     CLOSED_INVOICE_STATUSES,
+    LAB_BILL_SOURCE,
     VISIT_BILL_SOURCE,
     Invoice,
     Payment,
@@ -63,10 +64,12 @@ from app.schemas.invoice import (
     InvoiceRead,
     QueueBillRead,
     PaymentRead,
+    RefundByHand,
+    RefundPartRead,
     RefundCreate,
     VisitStatement,
 )
-from app.services import billing_controls, billing_worklist, tariff, worklist
+from app.services import billing_controls, billing_worklist, payment_refunds, tariff, worklist
 from app.services.invoice_lines import (
     LineInput,
     add_lines,
@@ -362,7 +365,8 @@ async def create_invoice(
     Each line may name a tariff ``service_id`` (its SAC and GST rate are used) or give a free-text description
     and amount (GST from ``gst_rate``, default 0), which needs the right to type charges (HMS-R043). A service without
     an amount is charged at today's price for the visit's rate plan and facility. A bill-level ``discount`` is spread
-    over the new lines before GST. GST is always computed from the lines: a non-zero ``tax`` is refused.
+    over the new lines before GST. Where the lab has its own payment account (HMS-R044) lab services go on the visit's lab
+    bill; sent together with other charges, ``lab_bill_id`` names it. GST is always computed from the lines: a non-zero ``tax`` is refused.
     """
     visit = await session.get(Visit, payload.visit_id)
     if not visit:
@@ -406,38 +410,50 @@ async def create_invoice(
         ))
     try:
         allocate_discount(inputs, Decimal(str(payload.discount or 0)))
-        bill = await open_visit_bill(session, visit, uhid=patient.uhid if patient else None)
-        gross_added = sum((compute_line(li).taxable_value + compute_line(li).discount for li in inputs), Decimal("0"))
-        await _controls(billing_controls.check_inline_discount(
-            session, bill, current_user, Decimal(str(payload.discount or 0)), gross_added))
-        created = not bill.line_items
-        added = await add_lines(session, bill, inputs)
+        groups = [(VISIT_BILL_SOURCE, inputs)]
+        if await has_own_account(session, tenant_schema_var.get(), LAB):
+            lab = [li for li in inputs if li.source == "lab"]
+            groups = [(name, lines) for name, lines in (
+                (VISIT_BILL_SOURCE, [li for li in inputs if li.source != "lab"]), (LAB_BILL_SOURCE, lab)) if lines]
+        changed = []
+        for bill_source, lines in groups:
+            bill = await open_visit_bill(session, visit, uhid=patient.uhid if patient else None, source=bill_source)
+            gross_added = sum((compute_line(li).taxable_value + compute_line(li).discount for li in lines), Decimal("0"))
+            discount = sum((Decimal(str(li.discount)) for li in lines), Decimal("0"))
+            await _controls(billing_controls.check_inline_discount(session, bill, current_user, discount, gross_added))
+            created = not bill.line_items
+            changed.append((bill, created, discount, await add_lines(session, bill, lines)))
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
     if visit.billing_started_at is None:
         visit.billing_started_at = datetime.now(timezone.utc)
-    record_audit(
-        session,
-        current_user=current_user,
-        action="CREATE" if created else "UPDATE",
-        resource_type="invoice",
-        resource_id=bill.id,
-        visit_id=bill.visit_id,
-        new_value={
-            "lines_added": [{"description": li.description, "total": str(li.total), "gst_rate": str(li.gst_rate)}
-                            for li in added],
-            **({"other_than_list_price": overridden} if overridden else {}),
-            "discount": str(payload.discount),
-            "total": str(bill.total),
-            "status": bill.status,
-        },
-    )
+    for bill, created, discount, added in changed:
+        record_audit(
+            session,
+            current_user=current_user,
+            action="CREATE" if created else "UPDATE",
+            resource_type="invoice",
+            resource_id=bill.id,
+            visit_id=bill.visit_id,
+            new_value={
+                "lines_added": [{"description": li.description, "total": str(li.total), "gst_rate": str(li.gst_rate)}
+                                for li in added],
+                **({"other_than_list_price": overridden} if overridden else {}),
+                "discount": str(discount),
+                "total": str(bill.total),
+                "status": bill.status,
+            },
+        )
 
     # Billing is a separate downstream workflow; it does not mutate OPD visit state.
 
     await session.commit()
+    bill = changed[0][0]
     await session.refresh(bill)
-    return bill
+    result = InvoiceRead.model_validate(bill)
+    if len(changed) > 1:
+        result.lab_bill_id = changed[1][0].id
+    return result
 
 
 @router.get("/visit/{visit_id}/statement", response_model=VisitStatement)
@@ -807,7 +823,7 @@ async def sync_razorpay_payment(
     if not invoice.razorpay_order_id:
         raise HTTPException(status_code=400, detail="No Razorpay order linked to this invoice")
 
-    keys = await tenant_razorpay_keys(session, current_user.get("tenant_schema"))
+    keys = await tenant_razorpay_keys(session, current_user.get("tenant_schema"), invoice.payment_account or HOSPITAL)
     if keys is None:
         raise HTTPException(status_code=409, detail=_PAYMENTS_NOT_CONFIGURED)
     payment = await asyncio.to_thread(fetch_order_payments, order_id=invoice.razorpay_order_id,
@@ -845,19 +861,22 @@ async def sync_razorpay_payment(
 async def resend_pos_request(
     invoice_id: uuid.UUID,
     session: AsyncSession = Depends(get_session),
-    current_user: dict = Depends(require_role("receptionist", "nurse", "hospital_admin")),
+    current_user: dict = Depends(require_role("receptionist", "billing_officer", "nurse", "hospital_admin")),
 ):
     """
-    Re-broadcast the Razorpay POS payment request to the kiosk screen.
-    Used when the POS screen was missed or timed out.
+    Send the payment request of a bill to the kiosk screen, again or (HMS-R044) for the first time.
+
+    A bill without an online order, or whose order is paid while money is still owed, gets a new order for its balance
+    in its department's account.
     """
-    invoice = await session.get(Invoice, invoice_id)
-    if not invoice:
-        raise HTTPException(status_code=404, detail="Invoice not found")
+    invoice = await _locked_invoice(session, invoice_id)
     if invoice.status == "paid":
         raise HTTPException(status_code=400, detail="Invoice already paid")
-    if not invoice.razorpay_order_id:
-        raise HTTPException(status_code=400, detail="No Razorpay order linked to this invoice")
+    if invoice.status in CLOSED_INVOICE_STATUSES or invoice.balance <= 0:
+        raise HTTPException(status_code=400, detail="Nothing is owed on this bill")
+    needs_order = not invoice.razorpay_order_id or invoice.razorpay_payment_id is not None
+    if needs_order:
+        await ensure_feature_enabled("razorpay", current_user, session)
 
     visit = await session.get(Visit, invoice.visit_id)
     patient = await session.get(Patient, visit.patient_id) if visit else None
@@ -865,10 +884,21 @@ async def resend_pos_request(
     tenant = current_user.get("tenant_schema", "public")
     
     # Validate Razorpay is configured for this hospital
-    keys = await tenant_razorpay_keys(session, tenant)
+    account = await account_for(session, tenant, invoice) if needs_order else invoice.payment_account or HOSPITAL
+    keys = await tenant_razorpay_keys(session, tenant, account)
     if keys is None:
         logger.error("Razorpay payment requested but no Razorpay connection is configured for tenant %s", tenant)
         raise HTTPException(status_code=409, detail=_PAYMENTS_NOT_CONFIGURED)
+    if needs_order:     # the bill stays locked meanwhile, so two clicks make one order
+        order = await asyncio.to_thread(
+            create_razorpay_order, amount_rupees=float(invoice.balance), receipt=str(invoice.id)[:40],
+            key_id=keys.key_id, key_secret=keys.key_secret,
+            notes={"tenant_schema": tenant, "invoice_id": str(invoice.id)})
+        if not order:
+            raise HTTPException(status_code=502, detail="Razorpay did not accept the payment request. Try again, or take the payment at the counter")
+        invoice.razorpay_order_id, invoice.payment_account, invoice.razorpay_payment_id = order["id"], account, None
+    await session.commit()
+    await session.refresh(invoice)
     
     broadcast_payload = {
         "event": "payment_request",
@@ -1130,6 +1160,27 @@ async def create_credit_note(
     return await _credit_note_read(session, note.id)
 
 
+@router.post("/refunds/{refund_id}/retry", response_model=RefundPartRead)
+async def retry_refund(
+    refund_id: uuid.UUID,
+    session: AsyncSession = Depends(get_session),
+    current_user: dict = Depends(require_role("billing_officer", "hospital_admin")),
+):
+    """HMS-R044: send a refund that Razorpay refused, or did not answer, once more."""
+    return await payment_refunds.send_again(session, refund_id, current_user)
+
+
+@router.post("/refunds/{refund_id}/returned-by-hand", response_model=RefundPartRead)
+async def refund_returned_by_hand(
+    refund_id: uuid.UUID,
+    payload: RefundByHand,
+    session: AsyncSession = Depends(get_session),
+    current_user: dict = Depends(require_role("billing_officer", "hospital_admin")),
+):
+    """HMS-R044: a failed refund was returned in another way (in Razorpay itself, by bank transfer); ``note`` says how."""
+    return await payment_refunds.returned_by_hand(session, refund_id, current_user, payload.note)
+
+
 @router.get("/{invoice_id}/credit-notes", response_model=List[CreditNoteRead])
 async def list_credit_notes(
     invoice_id: uuid.UUID,
@@ -1144,7 +1195,8 @@ async def list_credit_notes(
 async def _credit_note_read(session: AsyncSession, note_id: uuid.UUID) -> dict:
     note = await session.get(CreditNote, note_id)
     lines = (await session.execute(select(CreditNoteLine).where(CreditNoteLine.credit_note_id == note_id))).scalars().all()
-    refund = await session.scalar(select(Refund).where(Refund.credit_note_id == note_id))
-    return {**CreditNoteRead.model_validate(note, from_attributes=True).model_dump(exclude={"lines", "refund_id"}),
+    refunds = list(await session.scalars(select(Refund).where(Refund.credit_note_id == note_id).order_by(Refund.amount.desc(), Refund.id)))
+    refund = refunds[0] if refunds else None
+    return {**CreditNoteRead.model_validate(note, from_attributes=True).model_dump(exclude={"lines", "refund_id", "refunds"}),
             "lines": lines, "refund_id": refund.id if refund else None,
-            "refund_amount": refund.amount if refund else None, "refund_method": refund.payment_method if refund else None}
+            "refunds": refunds, "refund_amount": sum((r.amount for r in refunds), Decimal("0")) if refund else None, "refund_method": refund.payment_method if refund else None}
