@@ -15,13 +15,14 @@ import {
 import ListTable from '@/components/shared/ListTable'
 import PageHeader from '@/components/shared/PageHeader'
 
-type Tab = 'census' | 'revenue' | 'collections' | 'no-shows'
+type Tab = 'census' | 'revenue' | 'collections' | 'no-shows' | 'vitals-skipped'
 const FINANCE_ROLES = ['billing_officer', 'hospital_admin']
-const TABS: { id: Tab; label: string; finance: boolean }[] = [
+const TABS: { id: Tab; label: string; finance: boolean; clinical?: boolean }[] = [
   { id: 'census', label: 'OPD census', finance: false },
   { id: 'revenue', label: 'Revenue', finance: true },
   { id: 'collections', label: 'Collections', finance: true },
   { id: 'no-shows', label: 'No-shows', finance: false },
+  { id: 'vitals-skipped', label: 'Vitals skipped', finance: false, clinical: true },
 ]
 
 const today = () => new Date().toLocaleDateString('en-CA')
@@ -68,7 +69,8 @@ const noShowRows = (g: NoShowGroup[]) => g.map(r => [r.name, r.booked, r.attende
 
 export default function MisReportsPage() {
   const finance = useHasRole(...FINANCE_ROLES)
-  const tabs = TABS.filter(t => finance || !t.finance)
+  const clinical = useHasRole('hospital_admin')   // HMS-R045
+  const tabs = TABS.filter(t => (finance || !t.finance) && (clinical || !t.clinical))
   const [tab, setTab] = useState<Tab>('census')
   const [start, setStart] = useState(today())
   const [end, setEnd] = useState(today())
@@ -78,7 +80,8 @@ export default function MisReportsPage() {
   const revenue = useQuery({ queryKey: ['mis', 'revenue', range], queryFn: () => misReportService.revenue(range), enabled: tab === 'revenue' && finance })
   const collections = useQuery({ queryKey: ['mis', 'collections', range], queryFn: () => misReportService.collections(range), enabled: tab === 'collections' && finance })
   const noShows = useQuery({ queryKey: ['mis', 'no-shows', range], queryFn: () => misReportService.noShows(range), enabled: tab === 'no-shows' })
-  const active = { census, revenue, collections, 'no-shows': noShows }[tab]
+  const skipped = useQuery({ queryKey: ['mis', 'vitals-skipped', range], queryFn: () => misReportService.vitalsSkipped(range), enabled: tab === 'vitals-skipped' && clinical })
+  const active = { census, revenue, collections, 'no-shows': noShows, 'vitals-skipped': skipped }[tab]
 
   return (
     <div className="max-w-5xl space-y-5 p-6">
@@ -137,6 +140,17 @@ export default function MisReportsPage() {
         </div>
         <Table title="By doctor" head={['Doctor', 'Booked', 'Attended', 'No-show', 'Pending', 'Rate']} rows={noShowRows(noShows.data.by_doctor)} />
         <Table title="By booking channel" head={['Channel', 'Booked', 'Attended', 'No-show', 'Pending', 'Rate']} rows={noShowRows(noShows.data.by_channel)} />
+      </>}
+
+      {tab === 'vitals-skipped' && skipped.data && <>
+        <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
+          <Stat label="OPD visits" value={skipped.data.visits} /><Stat label="Sent without vitals" value={skipped.data.skipped} />
+          <Stat label="Share of visits" value={pct(skipped.data.share)} /><Stat label="Vitals taken later" value={skipped.data.taken_later} />
+        </div>
+        <Table title="By department" head={['Department', 'Visits', 'Without vitals', 'Taken later', 'Share']}
+          rows={skipped.data.by_department.map(r => [r.name, r.visits, r.skipped, r.taken_later, pct(r.share ?? null)])} />
+        <Table title="By person who decided" head={['Person', 'Without vitals', 'Taken later']} rows={skipped.data.by_person.map(r => [r.name, r.skipped, r.taken_later])} />
+        <Table title="By reason" head={['Reason', 'Without vitals', 'Taken later']} rows={skipped.data.by_reason.map(r => [r.name, r.skipped, r.taken_later])} />
       </>}
     </div>
   )

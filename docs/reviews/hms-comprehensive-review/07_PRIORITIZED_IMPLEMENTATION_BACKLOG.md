@@ -1192,7 +1192,7 @@ Priority: P0 must be fixed before the stage it blocks, P1 next, P2 useful, P3 la
 | Risks | Overuse; report monthly |
 | Rollback | Turn off by setting |
 | Business approval required | Yes, BD-17 |
-| Status | Proposed, not started |
+| Status | Done, waiting for review |
 
 ### HMS-R046
 

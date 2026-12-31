@@ -96,6 +96,29 @@ class VitalsCreate(BaseModel):
         return self
 
 
+class VitalsSkip(BaseModel):
+    """HMS-R045: why the patient goes to the doctor without pre-vitals."""
+    reason: Literal["URGENT", "REFUSED", "NOT_NEEDED", "OTHER"]
+    note: Optional[str] = Field(None, max_length=500)
+
+    @model_validator(mode="after")
+    def _other_is_explained(self):
+        self.note = (self.note or "").strip() or None
+        if self.reason == "OTHER" and len(self.note or "") < 3:
+            raise ValueError("Write the reason")
+        return self
+
+
+class VitalsSkipRule(BaseModel):
+    """HMS-R045: whether pre-vitals can be skipped, and which nurses count as senior. Doctors always may, when it is on."""
+    enabled: bool
+    nurse_ids: List[uuid.UUID] = Field(default_factory=list, max_length=200)
+
+
+class VitalsSkipAllowed(BaseModel):
+    allowed: bool
+
+
 class VitalsRead(BaseModel):
     id: uuid.UUID
     visit_id: uuid.UUID

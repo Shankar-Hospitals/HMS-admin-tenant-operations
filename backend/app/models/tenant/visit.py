@@ -74,6 +74,11 @@ class Visit(Base, TimestampMixin):
     # A-61: set while the patient is away for a test mid-consultation; the status stays IN_CONSULTATION
     sent_for_test_at: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True))
     sent_for_test_note: Mapped[Optional[str]] = mapped_column(String(200))
+    # HMS-R045: sent to the doctor without pre-vitals, by whom and why (services/vitals_skip.py)
+    vitals_skipped_at: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True))
+    vitals_skipped_by: Mapped[Optional[uuid.UUID]] = mapped_column()
+    vitals_skip_reason: Mapped[Optional[str]] = mapped_column(String(20))
+    vitals_skip_note: Mapped[Optional[str]] = mapped_column(String(500))
     # A-13: rate plan this encounter is priced under (the patient's plan at registration, else the default).
     rate_plan_id: Mapped[Optional[uuid.UUID]] = mapped_column(ForeignKey("rate_plans.id"))
     # A-17: set when this visit is a free follow-up of an earlier paid visit (fee waived by the doctor's rule)

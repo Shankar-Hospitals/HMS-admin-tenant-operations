@@ -1101,6 +1101,14 @@ lab has one, refunds through the account that took the money, and the day-end re
 **Out of scope:** an account per branch; other providers than Razorpay; a package that contains lab tests stays on the
 hospital bill. A real Razorpay test account must be tried before go-live. The worker needs a restart.
 
+### [x] HMS-R045 See a patient without vitals when care cannot wait
+The patient's doctor, or a nurse named as senior on the Logo & Colors page, sends the patient on with a reason. The chart and
+the doctor's list say that vitals were not taken, by whose decision and why. The nurse can still take them. MIS reports have
+a monthly count by department, person and reason. Rules are in `docs/API.md`, "To the doctor without vitals (HMS-R045)".
+Migration 0146: four columns on `visits`. To go back, turn it off on the same page.
+**BD-17 default used, not confirmed:** B, a doctor or a senior nurse with a reason. No nurse is senior until one is named.
+**Out of scope:** the department's payment rule still applies at Call In; the report is read on screen, not sent.
+
 ## Track A — Billing (weeks 3–6)
 
 ### [ ] A-13 Service/tariff master and rate plans — week 3

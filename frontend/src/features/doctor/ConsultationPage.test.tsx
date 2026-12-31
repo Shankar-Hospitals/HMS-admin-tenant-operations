@@ -13,6 +13,7 @@ import { consultationLayoutService } from '@/services/consultationLayoutService'
 import { mayLeave } from '@/lib/leaveGuard'
 import { useAuthStore } from '@/features/auth/authStore'
 import type { Visit } from '@/types/common'
+import { useWebSocket } from '@/hooks/useWebSocket'
 
 type InitialEntry = NonNullable<MemoryRouterProps['initialEntries']>[number]
 const navigateMock = vi.fn()
@@ -24,7 +25,7 @@ vi.mock('react-router-dom', async () => {
 vi.mock('@/hooks/useWebSocket', () => ({ useWebSocket: vi.fn() }))
 vi.mock('@/services/visitService', () => ({
   visitService: { list: vi.fn(), updateStatus: vi.fn(), sendForTest: vi.fn(), callBackIn: vi.fn() },
-  vitalsService: { get: vi.fn() },
+  vitalsService: { get: vi.fn(), skipAllowed: vi.fn().mockResolvedValue(false), skip: vi.fn() },
   consultationService: { create: vi.fn(), update: vi.fn(), get: vi.fn(), versions: vi.fn() },
 }))
 vi.mock('@/services/patientService', () => ({
@@ -436,7 +437,29 @@ describe('ConsultationPage — requests (HMS-R005)', () => {
     renderPage()
     await screen.findByRole('button', { name: /call in/i })
     const asked = mockedVisitService.list.mock.calls.map(([params]) => params?.status)
-    expect(asked.sort()).toEqual(['CONSULTATION_COMPLETED,CLOSED', 'IN_PRE_VITAL', 'WAITING_FOR_DOCTOR,IN_CONSULTATION'])
+    expect(asked.sort()).toEqual(['CONSULTATION_COMPLETED,CLOSED', 'WAITING_FOR_DOCTOR,IN_CONSULTATION', 'WAITING_FOR_NURSE,IN_PRE_VITAL'])
+  })
+})
+
+describe('ConsultationPage — a patient sent on without vitals (HMS-R045)', () => {
+  it('says so in the list and on the chart, and shows the vitals when the nurse takes them later', async () => {
+    const vitals_skip = { at: '2026-12-31T04:30:00Z', by_name: 'Nurse One', reason: 'URGENT', note: null, taken_later: false }
+    mockedVisitService.list.mockImplementation(({ status }: { status?: string } = {}) =>
+      Promise.resolve(status?.includes('WAITING_FOR_DOCTOR') ? [{ ...visit, vitals_skip } as unknown as Visit] : []))
+    renderPage()
+    expect(await screen.findByText('No vitals')).toBeInTheDocument()
+    await callInAndFillChiefComplaint('Chest pain')
+    expect(screen.getByText('Vitals not taken')).toBeInTheDocument()
+
+    mockedVitalsService.get.mockResolvedValue({ id: 'x', visit_id: 'visit-1', status: 'completed', pulse: 104 } as never)
+    const live = vi.mocked(useWebSocket).mock.calls.filter(([channel]) => channel === 'visit:update')
+    const tell = (id: string) => act(async () => { live.forEach(([, handler]) => handler({ event: 'vitals_recorded', visit_id: id })) })
+    await tell('visit-2')
+    expect(screen.getByText('Vitals not taken')).toBeInTheDocument()
+    await tell('visit-1')
+    expect(await screen.findByText('Vitals were taken later')).toBeInTheDocument()
+    expect(screen.getByText('104')).toBeInTheDocument()
+    expect(screen.getByPlaceholderText(/what brings the patient in today/i)).toHaveValue('Chest pain')
   })
 })
 

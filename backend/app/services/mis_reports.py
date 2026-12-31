@@ -16,6 +16,8 @@ Bases (also in docs/API.md):
   refunds (hospital refunds and retail returns) by their date.
 - No-shows: appointments by slot time, held and cancelled left out. Rate = no-shows / (attended + no-shows),
   where attended is checked_in or completed; appointments still scheduled/confirmed are reported as pending.
+- Vitals skipped (HMS-R045): the visits of the census that went to the doctor without pre-vitals, and how many of them
+  had their vitals taken afterwards.
 """
 from __future__ import annotations
 
@@ -29,6 +31,7 @@ from sqlalchemy import String, and_, case, cast, func, literal, select, union_al
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import aliased
 
+from app.models.public.user import User
 from app.models.tenant.appointment import Appointment
 from app.models.tenant.department import Department
 from app.models.tenant.doctor import Doctor
@@ -36,6 +39,8 @@ from app.models.tenant.invoice import CreditNote, CreditNoteLine, Invoice, Invoi
 from app.models.tenant.pharmacy_retail_sale import PharmacyRetailInvoice, PharmacyRetailPayment, PharmacyRetailReturn
 from app.models.tenant.tariff import Service
 from app.models.tenant.visit import Visit, VisitStatus
+from app.models.tenant.vitals import Vitals
+from app.services.vitals_skip import REASONS
 
 ZERO = Decimal("0.00")
 MAX_RANGE_DAYS = 366
@@ -269,4 +274,49 @@ async def no_shows(session: AsyncSession, *, start: datetime, end: datetime,
         "totals": row(*(await session.execute(select(*counts))).one()),
         "by_doctor": await grouped(base.c.doctor_key, base.c.doctor_name),
         "by_channel": await grouped(base.c.channel, base.c.channel),
+    }
+
+
+# ── Vitals skipped ──────────────────────────────────────────────────────────
+
+async def vitals_skipped(session: AsyncSession, *, start: datetime, end: datetime,
+                         facility_id: uuid.UUID | None = None) -> dict[str, Any]:
+    seen_at = func.coalesce(Visit.registered_at, Visit.created_at)
+    conditions = [seen_at >= start, seen_at < end, Visit.status != VisitStatus.CANCELLED.value]
+    if facility_id:
+        conditions.append(Visit.facility_id == facility_id)
+    skipped = Visit.vitals_skipped_at.is_not(None)
+    later = select(Vitals.id).where(Vitals.visit_id == Visit.id, Vitals.status == "completed").correlate(Visit).exists()
+    base = (
+        select(cast(Visit.department_id, String).label("dept_key"),
+               func.coalesce(Department.name, "Unassigned").label("dept_name"),
+               cast(Visit.vitals_skipped_by, String).label("by_key"),
+               func.coalesce(User.full_name, "Unknown").label("by_name"),
+               Visit.vitals_skip_reason.label("reason"),
+               case((skipped, 1), else_=0).label("skipped"),
+               case((and_(skipped, later), 1), else_=0).label("later"))
+        .select_from(Visit)
+        .outerjoin(Department, Department.id == Visit.department_id)
+        .outerjoin(User, User.id == Visit.vitals_skipped_by)
+        .where(*conditions)
+    ).subquery()
+    counts = (func.count(), func.coalesce(func.sum(base.c.skipped), 0), func.coalesce(func.sum(base.c.later), 0))
+
+    def share(visits: int, count: int) -> Decimal | None:
+        return (Decimal(count * 100) / visits).quantize(Decimal("0.1")) if visits else None
+
+    async def grouped(key, name, *where):
+        rows = (await session.execute(select(key, name, *counts).where(*where).group_by(key, name)
+                                      .order_by(counts[1].desc(), name))).all()
+        return [{"key": k, "name": n, "visits": v, "skipped": int(s), "taken_later": int(t)} for k, n, v, s, t in rows]
+
+    visits, count, taken = (await session.execute(select(*counts))).one()
+    only = base.c.skipped == 1
+    return {
+        "visits": visits, "skipped": int(count), "taken_later": int(taken), "share": share(visits, int(count)),
+        "by_department": [{**row, "share": share(row["visits"], row["skipped"])}
+                          for row in await grouped(base.c.dept_key, base.c.dept_name)],
+        "by_person": await grouped(base.c.by_key, base.c.by_name, only),
+        "by_reason": [{**row, "name": REASONS.get(row["key"], row["key"])}
+                      for row in await grouped(base.c.reason, base.c.reason, only)],
     }

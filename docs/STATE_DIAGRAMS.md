@@ -8,6 +8,7 @@ stateDiagram-v2
     REGISTERED --> WAITING_FOR_NURSE
     WAITING_FOR_NURSE --> IN_PRE_VITAL
     IN_PRE_VITAL --> WAITING_FOR_DOCTOR
+    WAITING_FOR_NURSE --> WAITING_FOR_DOCTOR: vitals skipped with a reason (HMS-R045)
     WAITING_FOR_DOCTOR --> IN_CONSULTATION
     IN_CONSULTATION --> CONSULTATION_COMPLETED
     CONSULTATION_COMPLETED --> CLOSED
@@ -20,6 +21,9 @@ stateDiagram-v2
 
 `WAITING_FOR_DOCTOR` to `IN_CONSULTATION` is refused (402) while the visit's bill is unpaid, only in a department whose
 `payment_rule` is `block` and never for an emergency token (HMS-R043).
+
+Vitals are skipped only through `POST /vitals/{visit_id}/skip`, by the patient's doctor or a named senior nurse, from
+`WAITING_FOR_NURSE` or `IN_PRE_VITAL`. Vitals taken afterwards do not change the status (HMS-R045).
 
 ### Waiting for test (A-61)
 

@@ -25,6 +25,8 @@ import ListState from '@/components/shared/ListState'
 import { ALL_REQUIRED, ALL_VITALS, isMeasurement, MEASUREMENTS, NOT_TAKEN_REASONS, VITAL_NAMES, type Measurement, type VitalName } from '@/lib/vitalRequirements'
 import FormField from '@/components/shared/FormField'
 import PatientHeader, { PatientIdentityLine } from '@/components/shared/PatientHeader'
+import { SkipVitalsDialog, VitalsSkippedNotice } from '@/components/shared/SkipVitals'
+import { useMaySkipVitals } from '@/hooks/useMaySkipVitals'
 import PageHeader from '@/components/shared/PageHeader'
 
 const LABEL = 'block text-xs font-medium text-gray-600 mb-1'
@@ -104,10 +106,10 @@ export default function NurseVitalsPage() {
 
   // Awaiting Vitals = patients waiting for the nurse OR mid pre-vitals draft
   // (canonical states: WAITING_FOR_NURSE, IN_PRE_VITAL).
-  // Both statuses in one request (HMS-R005).
+  // Both statuses in one request (HMS-R005), with those sent to the doctor without vitals, which are still owed (HMS-R045).
   const nurseList = useQuery({
     queryKey: ['visits', 'nurse', deptId],
-    queryFn: () => visitService.list({ status: 'WAITING_FOR_NURSE,IN_PRE_VITAL', department_id: deptId }),
+    queryFn: () => visitService.list({ status: 'WAITING_FOR_NURSE,IN_PRE_VITAL', vitals_owed: true, department_id: deptId }),
     refetchInterval: 30_000,
   })
   // In the order the server sends: today first, by priority, then by token number (HMS-R020).
@@ -143,6 +145,8 @@ export default function NurseVitalsPage() {
     enabled: !!selectedVisit?.id,
     retry: false,
   })
+  const maySkip = useMaySkipVitals()
+  const [skipping, setSkipping] = useState<Visit | null>(null)
   const isCompletedAlready = existingVitals?.status === 'completed'
 
   // HMS-R037: the department and the patient's age decide what is asked. Until that is known everything is, as before.
@@ -249,7 +253,7 @@ export default function NurseVitalsPage() {
       const hasAllergyInfo = !!values.known_no_allergies || !!(values.allergies && values.allergies.trim())
       if (missing.length > 0 || !hasAllergyInfo) {
         const missingLabels = [...missing.map(vital => ALL_VITALS[vital].label), ...(!hasAllergyInfo ? ['Allergies/KNA'] : [])]
-        setClientValidationError(`Cannot send to doctor. Complete: ${missingLabels.join(', ')}.`
+        setClientValidationError(`${registeredVisits.find(v => v.id === selectedVisit.id)?.vitals_skip ? 'Not complete yet' : 'Cannot send to doctor'}. Complete: ${missingLabels.join(', ')}.`
           + (missing.some(isMeasurement) ? ' If one could not be taken, choose why below it.' : ''))
         setFocus(missing.length ? ALL_VITALS[missing[0]].fields.find(field => isBlank(values[field]))! : 'allergies')
         return
@@ -387,7 +391,9 @@ export default function NurseVitalsPage() {
                         </p>
                       </div>
                       <div className="flex items-center gap-2">
-                        <span className="text-xs bg-blue-100 text-blue-700 px-2 py-0.5 rounded-full">Waiting</span>
+                        {v.vitals_skip
+                          ? <span className="text-xs bg-amber-100 text-amber-900 px-2 py-0.5 rounded-full">Sent without vitals</span>
+                          : <span className="text-xs bg-blue-100 text-blue-700 px-2 py-0.5 rounded-full">Waiting</span>}
                         <svg
                           className={`w-4 h-4 text-gray-400 transition-transform ${selectedVisit?.id === v.id ? 'rotate-180' : ''}`}
                           fill="none" stroke="currentColor" viewBox="0 0 24 24"
@@ -400,6 +406,7 @@ export default function NurseVitalsPage() {
                   {selectedVisit?.id === v.id && (
                     <form onSubmit={event => event.preventDefault()} className="px-5 pb-5 pt-3 bg-blue-50 border-t border-blue-100 space-y-4">
                       <PatientHeader patient={v} as="h2" title="Pre-vitals" editAllergies />
+                      <VitalsSkippedNotice skip={v.vitals_skip} />
                       {isCompletedAlready && (
                         <div className="bg-green-50 border border-green-200 rounded-lg px-4 py-3 text-sm text-green-700">
                           Pre-vitals already completed for this visit and sent to the doctor.
@@ -575,11 +582,17 @@ export default function NurseVitalsPage() {
                             </button>
                             <button type="button" disabled={isPending} onClick={submitWithStatus('completed')}
                               className="flex-1 bg-primary text-white py-2 rounded-lg text-sm font-medium hover:bg-primary/90 disabled:opacity-60">
-                              {isPending && activeSubmission === 'completed' ? 'Sending…' : 'Complete & Send to Doctor'}
+                              {isPending && activeSubmission === 'completed' ? 'Sending…' : v.vitals_skip ? 'Complete Vitals' : 'Complete & Send to Doctor'}
                             </button>
                           </>
                         )}
                       </div>
+                      {maySkip && !v.vitals_skip && !isCompletedAlready && (
+                        <button type="button" disabled={isPending} onClick={() => setSkipping(v)}
+                          className="text-sm font-medium text-amber-900 underline disabled:opacity-60">
+                          Care cannot wait: send to the doctor without vitals
+                        </button>
+                      )}
                     </form>
                   )}
                 </div>
@@ -633,6 +646,7 @@ export default function NurseVitalsPage() {
         </div>
       </div>
 
+      {skipping && <SkipVitalsDialog visit={skipping} onClose={() => setSkipping(null)} />}
     </div>
   )
 }

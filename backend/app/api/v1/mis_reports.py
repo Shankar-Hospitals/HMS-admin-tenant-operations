@@ -54,6 +54,8 @@ opd_census = _endpoint("/opd-census", mis_reports.opd_census, OPERATIONS_ROLES,
                        "OPD census: new/repeat by department, doctor and channel")
 no_shows = _endpoint("/no-shows", mis_reports.no_shows, OPERATIONS_ROLES,
                      "Appointment no-show rate by doctor and channel")
+vitals_skipped = _endpoint("/vitals-skipped", mis_reports.vitals_skipped, ("hospital_admin",),
+                          "Patients sent to the doctor without pre-vitals, by department, person and reason")
 revenue = _endpoint("/revenue", mis_reports.revenue, FINANCE_ROLES,
                     "Revenue by department, doctor and service, less credit notes")
 collections = _endpoint("/collections", mis_reports.collections, FINANCE_ROLES,

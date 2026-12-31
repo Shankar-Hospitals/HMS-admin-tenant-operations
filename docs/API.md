@@ -572,6 +572,7 @@ both default to today, at most 366 days) and optional `facility_id`. Each respon
 | --- | --- | --- | --- |
 | GET | `/reports/mis/opd-census` | hospital_admin, billing_officer, operations_manager | `total`, `new`, `repeat`, and `by_department`, `by_doctor`, `by_channel` (each `{key, name, total, new, repeat}`) |
 | GET | `/reports/mis/no-shows` | hospital_admin, billing_officer, operations_manager | `totals` and `by_doctor`, `by_channel`: `{booked, attended, no_show, pending, no_show_rate}` |
+| GET | `/reports/mis/vitals-skipped` | hospital_admin | HMS-R045: `visits`, `skipped`, `taken_later`, `share` (percent), and `by_department`, `by_person`, `by_reason` (each `{key, name, visits, skipped, taken_later}`) |
 | GET | `/reports/mis/revenue` | hospital_admin, billing_officer | `totals` and `by_department`, `by_doctor`, `by_service`: `{discount, tax, billed, credited, net}` |
 | GET | `/reports/mis/collections` | hospital_admin, billing_officer | `by_mode` (`{mode, hospital, pharmacy_counter, total, count}`), `collected`, `refunded`, `net` |
 
@@ -585,6 +586,8 @@ How each figure is counted:
   `Pharmacy counter` department with no doctor, less retail returns by return date. `net = billed − credited`.
 - **Collections:** captured hospital payments and retail pharmacy payments by payment time, by mode; refunds
   (hospital refunds and retail returns) by their date. `net = collected − refunded`.
+- **Vitals skipped:** the visits of the census that went to the doctor without pre-vitals; `taken_later` are those whose
+  vitals were completed afterwards.
 - **No-shows:** appointments by slot time; held and cancelled ones are left out. `no_show_rate` =
   no-shows ÷ (attended + no-shows) × 100, one decimal, where attended is `checked_in` or `completed`;
   `null` when nothing has an outcome yet. Appointments still `scheduled`/`confirmed` are counted as `pending`.
@@ -1388,6 +1391,25 @@ Signature images and scans are stored under `uploads/consents/` with the same wr
   vitals with a required one neither entered nor explained returns 422 naming what is missing. Allergies, or "known no
   allergies", are always required. Drafts are not checked.
 - Existing callers that send the full set are not affected.
+
+## To the doctor without vitals (HMS-R045)
+
+When care cannot wait, the patient's own doctor, or a nurse whom the hospital admin has named as senior, sends the patient
+from the nurse to the doctor without pre-vitals. A reason is required.
+
+| Method | Path | Roles | Notes |
+|---|---|---|---|
+| POST | `/vitals/{visit_id}/skip` | nurse, doctor | `{reason: "URGENT"\|"REFUSED"\|"NOT_NEEDED"\|"OTHER", note?}`; `OTHER` needs a note. 204. 403 for a nurse who is not senior or not in the patient's department, for another doctor, and when it is turned off; 409 unless the patient is still with the nurse. |
+| GET | `/vitals/skip-allowed` | nurse, doctor, hospital_admin | `{allowed}`: whether this user's screen should offer it. |
+| GET, PUT | `/vitals/skip-rule` | hospital_admin | `{enabled, nurse_ids}`. Default: on, for doctors only. 422 for a user who is not a nurse of this hospital. Audited. |
+
+- The visit moves to `WAITING_FOR_DOCTOR` and keeps when, who and why. `GET /visits` and `GET /visits/{id}` return them as
+  `vitals_skip: {at, by_name, reason, note, taken_later}`. The audit log has `vitals.skipped`, and `visit:update` is
+  broadcast with `event: "vitals_skipped"`.
+- `POST /vitals` still accepts the vitals of such a visit while the patient waits for the doctor or is in consultation. The
+  visit's status does not change then. `GET /visits?status=...&vitals_owed=true` adds these patients to the nurse's list.
+- The payment rule of the department (HMS-R043) still applies when the doctor calls the patient in.
+- `GET /reports/mis/vitals-skipped` counts them, see "MIS reports (A-20)".
 
 ## Abnormal vitals flags (A-49)
 
