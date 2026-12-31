@@ -10,11 +10,11 @@ from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.models.tenant.doctor import Doctor
-from app.models.tenant.invoice import Invoice
+from app.models.tenant.invoice import BillingApprovalRequest, Invoice
 from app.models.tenant.patient import Patient
 from app.models.tenant.queue_token import QueueToken
 from app.models.tenant.visit import Visit, VisitStatus
-from app.schemas.invoice import BillingWorkItem
+from app.schemas.invoice import ApprovalRequestItem, ApprovalRequestRead, BillingWorkItem
 from app.services import patient_labels, patient_search, tariff, worklist
 
 STATES = {"unpaid": ("draft", "pending"), "part_paid": ("partially_paid",), "paid": ("paid",)}
@@ -48,6 +48,9 @@ async def bills(session: AsyncSession, facility_id: uuid.UUID, *, state: str, ol
     if q:       # every bill, whatever its date or state
         stmt = stmt.join(Patient, Patient.id == Visit.patient_id).where(patient_search.matches(
             q, Invoice.visit_id, today_start=start, also=(Invoice.receipt_number.icontains(q, autoescape=True),)))
+    elif state == "to_refund":      # HMS-R042: whatever their date
+        stmt = stmt.where(Invoice.status != "cancelled", Invoice.paid_amount > Invoice.refunded_amount,
+                          (Visit.status == VisitStatus.CANCELLED.value) | (Invoice.refund_due > 0))
     else:
         stmt = stmt.where(Invoice.status.in_(STATES[state]))
         if state != "paid":
@@ -70,9 +73,10 @@ async def bills(session: AsyncSession, facility_id: uuid.UUID, *, state: str, ol
 
 
 def _refund_due(bill: Invoice, visit: Visit) -> Decimal:
-    if visit.status != VisitStatus.CANCELLED.value or bill.status == "cancelled":
+    if bill.status == "cancelled":
         return Decimal("0")
-    return Decimal(str(bill.paid_amount or 0)) - Decimal(str(bill.refunded_amount or 0))
+    kept = Decimal(str(bill.paid_amount or 0)) - Decimal(str(bill.refunded_amount or 0))
+    return kept if visit.status == VisitStatus.CANCELLED.value else min(kept, Decimal(str(bill.refund_due or 0)))
 
 
 async def _present(session: AsyncSession, invoices: list[Invoice], without_bill: list[Visit]) -> list[BillingWorkItem]:
@@ -90,5 +94,22 @@ async def _present(session: AsyncSession, invoices: list[Invoice], without_bill:
                                token_no=tokens.get(visit.id), doctor_name=doctor.full_name if doctor else None, **bill)
 
     return [item(visits[i.visit_id], id=i.id, status=i.status, source=i.source, total=i.total, paid_amount=i.paid_amount,
-                 balance=i.balance, refund_due=_refund_due(i, visits[i.visit_id]), receipt_number=i.receipt_number, created_at=i.created_at) for i in invoices] + [
+                 balance=i.balance, refund_due=_refund_due(i, visits[i.visit_id]),
+                 visit_cancelled=visits[i.visit_id].status == VisitStatus.CANCELLED.value, receipt_number=i.receipt_number, created_at=i.created_at) for i in invoices] + [
         item(v, id=v.id, status="no_bill", created_at=v.created_at) for v in without_bill]
+
+
+async def with_bills(session: AsyncSession, requests: list[BillingApprovalRequest]) -> list[ApprovalRequestItem]:
+    """HMS-R042: approval requests with the patient and total of their bill, so that the approver knows what is asked."""
+    bills_ = await worklist.load(session, Invoice, (r.invoice_id for r in requests))
+    visits = await worklist.load(session, Visit, (b.visit_id for b in bills_.values()))
+    patients = await worklist.load(session, Patient, (v.patient_id for v in visits.values()))
+    today = await tariff.tenant_today(session) if requests else None
+    items = []
+    for request in requests:
+        bill = bills_[request.invoice_id]
+        patient = patients[visits[bill.visit_id].patient_id]
+        items.append(ApprovalRequestItem(
+            **ApprovalRequestRead.model_validate(request).model_dump(), **patient_labels.identity(patient, today),
+            visit_id=bill.visit_id, bill_total=bill.total, patient_name=f"{patient.first_name} {patient.last_name}".strip()))
+    return items

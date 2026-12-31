@@ -1,16 +1,17 @@
 /**
  * Billing Screen
  *
- * Route: /billing (dues and search, BillingHome) and /billing?visitId=<uuid>[&invoiceId=<uuid>]
+ * Route: /billing (dues and search, BillingHome), /billing?visitId=<uuid>[&invoiceId=<uuid>] and
+ * /billing?visitId=<uuid>&view=statement (VisitStatementView)
  * - Shows consultation + prescription details
  * - Adds charges to the visit's one open bill (A-14); GST is computed per line on the server
- * - Processes payment (cash / UPI / card)
+ * - Processes payment (cash / UPI / card), in parts when the patient splits it
+ * - Discount, cancel and return of money on the bill (BillActions, HMS-R042)
  * - Closes the visit
  */
 import { useState, useEffect } from 'react'
 import { Link, useSearchParams, useNavigate } from 'react-router-dom'
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
-import { fromProxy } from '@/lib/connectionStore'
 import { serverMessage } from '@/lib/serverMessage'
 import { visitService } from '@/services/visitService'
 import { billingService } from '@/services/clinicalService'
@@ -21,6 +22,11 @@ import OpinionDesk from '@/features/opinions/OpinionDesk'
 import PatientHeader from '@/components/shared/PatientHeader'
 import StatusBadge from '@/components/shared/StatusBadge'
 import PageHeader from '@/components/shared/PageHeader'
+import FormField from '@/components/shared/FormField'
+import BillActions from './BillActions'
+import BillHistory from './BillHistory'
+import VisitStatementView from './VisitStatementView'
+import { noAnswer, rupees } from './money'
 
 const PAYMENT_METHODS = [
   { value: 'cash', label: 'Cash', icon: '💵' },
@@ -38,9 +44,15 @@ export default function BillingPage() {
   const [params] = useSearchParams()
   const visitId = params.get('visitId') ?? ''
   if (!visitId) return <BillingHome />
+  if (params.get('view') === 'statement') return <VisitStatementView visitId={visitId} />
   // A new visit or bill starts from a clean form.
   return <VisitBilling key={`${visitId}/${params.get('invoiceId') ?? ''}`} visitId={visitId} />
 }
+
+type Step = 'build' | 'confirm' | 'paid' | 'closed'
+
+const stepOf = (bill: Invoice): Step =>
+  bill.status === 'paid' ? 'paid' : bill.status === 'cancelled' || bill.status === 'refunded' ? 'closed' : 'confirm'
 
 function VisitBilling({ visitId }: { visitId: string }) {
   const [params] = useSearchParams()
@@ -57,7 +69,10 @@ function VisitBilling({ visitId }: { visitId: string }) {
   const [discount, setDiscount] = useState('0')
   const [paymentMethod, setPaymentMethod] = useState('cash')
   const [invoice, setInvoice] = useState<Invoice | null>(null)
-  const [step, setStep] = useState<'build' | 'confirm' | 'paid'>('build')
+  const [step, setStep] = useState<Step>('build')
+  const [amount, setAmount] = useState('')      // empty: the whole balance
+  const [reference, setReference] = useState('')
+  const [received, setReceived] = useState('')
 
   const { data: visit } = useQuery({
     queryKey: ['visit', visitId],
@@ -87,7 +102,7 @@ function VisitBilling({ visitId }: { visitId: string }) {
         && !!item.line_items?.some(line => line.source === invoiceSource))
     if (!existingInvoice) return
     setInvoice(existingInvoice)
-    setStep(existingInvoice.status === 'paid' ? 'paid' : 'confirm')
+    setStep(stepOf(existingInvoice))
   }, [invoice, invoiceSource, visitInvoices])
 
   // HMS-R009: opened from the billing home, straight at that bill
@@ -95,7 +110,7 @@ function VisitBilling({ visitId }: { visitId: string }) {
   useEffect(() => {
     if (!chosen) return
     setInvoice(chosen)
-    setStep(chosen.status === 'paid' ? 'paid' : 'confirm')
+    setStep(stepOf(chosen))
   // Once: a later refresh must not take the cashier back to this step.
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [chosen?.id])
@@ -132,13 +147,39 @@ function VisitBilling({ visitId }: { visitId: string }) {
     },
   })
 
+  const balance = Number(invoice?.balance ?? invoice?.total ?? 0)
+  const payingNow = amount === '' ? balance : Number(amount)
+  const amountWrong = !(payingNow > 0 && payingNow <= balance)
+
+  // After a discount, a cancellation, a refund, or a payment refused because someone else took one.
+  const reload = async () => {
+    const id = invoice!.id
+    qc.invalidateQueries({ queryKey: ['billing'] })
+    const fresh = (await billingService.listByVisit(visitId)).find(item => item.id === id)
+    if (!fresh) return
+    if (Number(fresh.paid_amount) !== Number(invoice!.paid_amount)) setAmount('')
+    setInvoice(fresh)
+    setStep(stepOf(fresh))
+  }
+
   const { mutate: processPayment, isPending: paying, error: payError, reset: resetPayment } = useMutation({
-    mutationFn: () => billingService.pay(invoice!.id, paymentMethod),
+    mutationFn: () => billingService.pay(invoice!.id, {
+      payment_method: paymentMethod,
+      ...(amount !== '' && { amount: payingNow }),
+      ...(paymentMethod !== 'cash' && reference.trim() && { transaction_reference: reference.trim() }),
+      expected_paid: Number(invoice!.paid_amount),
+    }),
     onSuccess: (paid) => {
+      setReceived(`${rupees(payingNow)} received by ${PAYMENT_METHODS.find(m => m.value === paymentMethod)?.label}.`)
       setInvoice(paid)
-      setStep('paid')
+      setStep(stepOf(paid))
+      setAmount('')
+      setReference('')
+      qc.invalidateQueries({ queryKey: ['billing'] })
       qc.invalidateQueries({ queryKey: ['visits'] })
     },
+    // 409: someone else took or returned money meanwhile, so show the bill as it is now.
+    onError: error => { if ((error as { response?: { status?: number } }).response?.status === 409) void reload() },
   })
 
   const { mutate: syncPayment, isPending: syncing, error: syncError, reset: resetSync } = useMutation({
@@ -170,7 +211,7 @@ function VisitBilling({ visitId }: { visitId: string }) {
           <PageHeader title="Billing" />
           {visit && <PatientHeader patient={visit} as="h2" />}
         </div>
-        {step === 'paid' && (
+        {(step === 'paid' || step === 'closed') && (
           <button onClick={() => navigate(returnTo === 'queue' ? '/queue' : '/billing')}
             className="bg-green-600 text-white px-4 py-2 rounded-lg text-sm font-medium hover:bg-green-700">
             {returnTo === 'queue' ? 'Back to Queue' : 'New Billing'}
@@ -196,7 +237,7 @@ function VisitBilling({ visitId }: { visitId: string }) {
           <p className="text-green-700 text-sm mb-1">
             {invoice.payment_method === 'follow_up'
               ? <span className="font-semibold">Free follow-up — consultation fee waived</span>
-              : <>₹{invoice.total.toFixed(2)} paid via <span className="font-semibold capitalize">{invoice.payment_method?.replace('_', ' ')}</span></>
+              : <>₹{invoice.total.toFixed(2)} paid</>
             }
           </p>
           <p className="text-xs text-green-600">
@@ -206,6 +247,17 @@ function VisitBilling({ visitId }: { visitId: string }) {
           </p>
         </div>
       )}
+
+      {step === 'closed' && invoice && (
+        <div className="rounded-xl border border-gray-200 bg-gray-50 p-5 text-sm text-gray-700">
+          <StatusBadge kind="bill" status={invoice.status} />
+          <p className="mt-2">{invoice.status === 'cancelled'
+            ? <>This bill was cancelled. {invoice.cancel_reason && <>Reason: {invoice.cancel_reason}</>}</>
+            : <>{rupees(invoice.refunded_amount ?? 0)} was returned to the patient. Nothing is owed on this bill.</>}</p>
+        </div>
+      )}
+
+      {(step === 'paid' || step === 'closed') && invoice && <BillSummary invoice={invoice} />}
 
       {step === 'build' && <ProceduresToBill visitId={visitId} />}
       {step === 'build' && <OpinionDesk visitId={visitId} />}
@@ -309,26 +361,8 @@ function VisitBilling({ visitId }: { visitId: string }) {
       {/* Payment confirmation */}
       {step === 'confirm' && invoice && (
         <div className="space-y-5">
-          <div className="bg-white rounded-xl border border-gray-200 p-5 space-y-3">
-            <h2 className="font-semibold text-gray-900">Invoice Summary</h2>
-            <div className="space-y-1">
-              {invoice.line_items?.map((li: any, i: number) => (
-                <SumRow key={i} label={li.batch ? `${li.description} (batch ${li.batch}, exp ${li.expiry || '-'})` : li.description} value={`₹${parseFloat(li.amount).toFixed(2)}`} />
-              ))}
-            </div>
-            <div className="pt-2 border-t border-gray-100 space-y-1">
-              <SumRow label="Discount" value={`-₹${Number(invoice.discount).toFixed(2)}`} />
-              <SumRow label="GST" value={`₹${Number(invoice.tax).toFixed(2)}`} />
-              <SumRow label="Bill total" value={`₹${Number(invoice.total).toFixed(2)}`} />
-              {Number(invoice.paid_amount) > 0 && (
-                <SumRow label="Paid so far" value={`-₹${Number(invoice.paid_amount).toFixed(2)}`} />
-              )}
-              <div className="flex items-center justify-between pt-1">
-                <span className="font-bold text-gray-900">Balance Due</span>
-                <span className="text-2xl font-black text-primary">₹{Number(invoice.balance ?? invoice.total).toFixed(2)}</span>
-              </div>
-            </div>
-          </div>
+          {received && <p role="status" className="rounded-lg border border-green-200 bg-green-50 px-4 py-3 text-sm text-green-800">{received} Collect the rest below, in the same way or another.</p>}
+          <BillSummary invoice={invoice} />
 
           <div className="bg-white rounded-xl border border-gray-200 p-5">
             <h3 className="font-semibold text-gray-900 mb-3">Payment Method</h3>
@@ -348,6 +382,19 @@ function VisitBilling({ visitId }: { visitId: string }) {
                 </button>
               ))}
             </div>
+            <div className="mt-4 grid gap-3 sm:grid-cols-2">
+              <FormField label="Amount received now (₹)" error={amount !== '' && amountWrong ? `Enter an amount up to ${rupees(balance)}.` : undefined}>
+                <input type="number" min="0" step="0.01" inputMode="decimal" value={amount} placeholder={balance.toFixed(2)} onChange={e => setAmount(e.target.value)}
+                  className="w-full rounded-lg border border-gray-300 px-3 py-2 text-sm" />
+              </FormField>
+              {paymentMethod !== 'cash' && (
+                <FormField label="Reference number (optional)">
+                  <input value={reference} maxLength={100} autoComplete="off" onChange={e => setReference(e.target.value)}
+                    className="w-full rounded-lg border border-gray-300 px-3 py-2 text-sm" />
+                </FormField>
+              )}
+            </div>
+            <p className="mt-2 text-xs text-gray-600">To split the payment, enter the first part, confirm it, then take the rest another way.</p>
           </div>
 
           {/* Razorpay sync — shown only when Razorpay order exists and payment may have been missed */}
@@ -377,29 +424,60 @@ function VisitBilling({ visitId }: { visitId: string }) {
           {payError && <PaymentRefused error={payError} />}
 
           <div className="flex gap-3">
-            <button onClick={() => { resetPayment(); setStep('build') }}
+            <button onClick={() => { resetPayment(); setReceived(''); setStep('build') }}
               className="border border-gray-300 text-gray-700 px-5 py-2.5 rounded-lg text-sm font-medium hover:bg-gray-50">
               Back
             </button>
-            <button onClick={() => processPayment()} disabled={paying}
+            <button onClick={() => processPayment()} disabled={paying || amountWrong}
               className="flex-1 bg-green-600 text-white py-2.5 rounded-lg text-sm font-medium hover:bg-green-700 disabled:opacity-60">
-              {paying ? 'Processing…' : `Confirm Payment — ₹${Number(invoice.balance ?? invoice.total).toFixed(2)}`}
+              {paying ? 'Processing…' : `Confirm Payment — ₹${(amountWrong ? balance : payingNow).toFixed(2)}`}
             </button>
           </div>
         </div>
       )}
+
+      {step !== 'build' && invoice && <BillActions invoice={invoice} onChanged={reload} />}
+      {step !== 'build' && invoice && <BillHistory invoice={invoice} />}
+      <Link to={`/billing?visitId=${visitId}&view=statement`} className="inline-block text-sm font-medium text-primary hover:underline">Statement of the whole visit</Link>
+    </div>
+  )
+}
+
+function BillSummary({ invoice }: { invoice: Invoice }) {
+  const returned = Number(invoice.refunded_amount ?? 0)
+  return (
+    <div className="bg-white rounded-xl border border-gray-200 p-5 space-y-3">
+      <h2 className="font-semibold text-gray-900">Invoice Summary</h2>
+      <div className="space-y-1">
+        {invoice.line_items?.map((li: any, i: number) => (
+          <SumRow key={i} label={li.batch ? `${li.description} (batch ${li.batch}, exp ${li.expiry || '-'})` : li.description} value={`₹${parseFloat(li.amount).toFixed(2)}`} />
+        ))}
+      </div>
+      <div className="pt-2 border-t border-gray-100 space-y-1">
+        <SumRow label="Discount" value={`-₹${Number(invoice.discount).toFixed(2)}`} />
+        <SumRow label="GST" value={`₹${Number(invoice.tax).toFixed(2)}`} />
+        <SumRow label="Bill total" value={`₹${Number(invoice.total).toFixed(2)}`} />
+        {Number(invoice.paid_amount) > 0 && (
+          <SumRow label="Paid so far" value={`-₹${Number(invoice.paid_amount).toFixed(2)}`} />
+        )}
+        {returned > 0 && <SumRow label="Returned to the patient" value={`₹${returned.toFixed(2)}`} />}
+        {stepOf(invoice) === 'confirm' && (
+          <div className="flex items-center justify-between pt-1">
+            <span className="font-bold text-gray-900">Balance Due</span>
+            <span className="text-2xl font-black text-primary">₹{Number(invoice.balance ?? invoice.total).toFixed(2)}</span>
+          </div>
+        )}
+      </div>
     </div>
   )
 }
 
 function PaymentRefused({ error }: { error: Error }) {
-  const { response } = error as { response?: { status: number; data?: unknown } }
-  const answered = !!response && !fromProxy(response)
   const reason = serverMessage(error, 'The payment was not recorded.')
   return (
     <div role="alert" className="mb-4 rounded-lg border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700">
       {/* Without an answer the payment may have been saved, so it must not be collected again blindly. */}
-      {answered ? reason : 'HMS did not answer, so the payment may or may not be recorded. Reload this page and check the balance before collecting again.'}
+      {!noAnswer(error) ? reason : 'HMS did not answer, so the payment may or may not be recorded. Reload this page and check the balance before collecting again.'}
       {/cash shift/i.test(reason) && <> <Link to="/cash-shift" className="font-medium underline">Open cash shift</Link></>}
     </div>
   )

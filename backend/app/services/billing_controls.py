@@ -20,6 +20,8 @@ Credit notes
     original line's GST in proportion, so ``taxable + CGST + SGST + IGST = total`` per line and in total; the credit
     note is paired with one refund of the same amount. When everything collected has been refunded the bill
     becomes ``refunded``.
+    A part-paid bill can only be closed (HMS-R042): the credit note covers the whole bill, the refund is what was paid,
+    and nothing more is owed.
 
 Refund channel (A-50)
     A refund goes back the way the money came in (the latest payment on the bill decides) unless the refunder names
@@ -317,8 +319,11 @@ async def issue_credit_note(session: AsyncSession, invoice: Invoice, current_use
     """
     if not (reason or "").strip():
         raise BillingControlError("A reason is required")
-    if invoice.status != "paid":
-        raise Conflict("Credit notes are issued against fully paid bills")
+    closing = invoice.status == "partially_paid"
+    if invoice.status != "paid" and not closing:
+        raise Conflict("Credit notes are issued against bills that were paid")
+    if closing and lines is not None:
+        raise Conflict("This bill is not fully paid. Collect the balance first, or return everything that was paid")
     refundable = d(invoice.paid_amount) - d(invoice.refunded_amount)
     if refundable <= 0:
         raise Conflict("Nothing left to refund on this invoice")
@@ -329,7 +334,7 @@ async def issue_credit_note(session: AsyncSession, invoice: Invoice, current_use
         open_lines = {lid: amt for lid, amt in creditable.items() if amt > 0}
         if not open_lines:
             raise Conflict("Nothing left to credit on this invoice")
-        wanted = _split(open_lines, min(refundable, sum(open_lines.values(), ZERO)))
+        wanted = open_lines if closing else _split(open_lines, min(refundable, sum(open_lines.values(), ZERO)))
     else:
         wanted = {}
         for line_id, amount in lines:
@@ -345,7 +350,7 @@ async def issue_credit_note(session: AsyncSession, invoice: Invoice, current_use
         if not wanted:
             raise BillingControlError("At least one line is required")
     total = sum(wanted.values(), ZERO)
-    if total > refundable:
+    if total > refundable and not closing:
         raise Conflict(f"Only {refundable} can still be refunded on this invoice")
 
     note = CreditNote(id=uuid.uuid4(), credit_note_number=await _next_number(session), invoice_id=invoice.id,
@@ -364,14 +369,18 @@ async def issue_credit_note(session: AsyncSession, invoice: Invoice, current_use
         for key, value in (("taxable_value", taxable), ("cgst", cgst), ("sgst", sgst), ("igst", igst)):
             sums[key] += value
     note.taxable_value, note.cgst, note.sgst, note.igst = sums["taxable_value"], sums["cgst"], sums["sgst"], sums["igst"]
-    session.add(Refund(id=uuid.uuid4(), invoice_id=invoice.id, amount=total, reason=note.reason,
+    refunded = min(total, refundable)
+    session.add(Refund(id=uuid.uuid4(), invoice_id=invoice.id, amount=refunded, reason=note.reason,
                        credit_note_id=note.id, refunded_at=datetime.now(timezone.utc),
                        payment_method=payment_method or invoice.payment_method,
                        shift_id=shift.id if shift is not None else None, refunded_by=_uid(current_user)))
-    invoice.refunded_amount = d(invoice.refunded_amount) + total
+    invoice.refunded_amount = d(invoice.refunded_amount) + refunded
+    invoice.refund_due = max(d(invoice.refund_due) - refunded, ZERO)
     if invoice.refunded_amount >= d(invoice.paid_amount):
         invoice.status = "refunded"
     await session.flush()
+    if closing:
+        await follow_bill(session, invoice, current_user)   # nothing is left to pay
     return note
 
 

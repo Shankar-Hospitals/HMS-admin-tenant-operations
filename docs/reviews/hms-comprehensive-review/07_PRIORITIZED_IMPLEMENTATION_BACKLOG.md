@@ -1120,7 +1120,7 @@ Priority: P0 must be fixed before the stage it blocks, P1 next, P2 useful, P3 la
 | Risks | Money errors; human review needed |
 | Rollback | Hide the buttons |
 | Business approval required | Yes, BD-07 |
-| Status | Proposed, not started |
+| Status | Done, waiting for review |
 
 ### HMS-R043
 

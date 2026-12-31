@@ -60,6 +60,9 @@ class Invoice(Base, TimestampMixin):
     cancel_approved_by: Mapped[Optional[uuid.UUID]] = mapped_column(nullable=True)
     refunded_amount: Mapped[Decimal] = mapped_column(Numeric(12, 2), nullable=False, default=Decimal("0"),
                                                      server_default=text("0"))
+    # HMS-R042: paid too much after a move to a cheaper doctor; a credit note brings it down
+    refund_due: Mapped[Decimal] = mapped_column(Numeric(12, 2), nullable=False, default=Decimal("0"),
+                                                server_default=text("0"))
 
     @property
     def balance(self) -> Decimal:

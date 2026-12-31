@@ -11,7 +11,9 @@ vi.mock('@/features/procedures/ProcedurePanels', () => ({ ProceduresToBill: () =
 vi.mock('@/features/opinions/OpinionDesk', () => ({ default: () => null }))
 vi.mock('@/services/visitService', () => ({ visitService: { get: vi.fn() } }))
 vi.mock('@/services/clinicalService', () => ({
-  billingService: { worklist: vi.fn(), dues: vi.fn(), listByVisit: vi.fn(), getOpenBill: vi.fn(), pay: vi.fn(), createInvoice: vi.fn(), syncPayment: vi.fn() },
+  billingService: { worklist: vi.fn(), dues: vi.fn(), listByVisit: vi.fn(), getOpenBill: vi.fn(), pay: vi.fn(), createInvoice: vi.fn(), syncPayment: vi.fn(),
+    listApprovals: vi.fn(), payments: vi.fn(), creditNotes: vi.fn(), lines: vi.fn(), returnMoney: vi.fn(), cancel: vi.fn(),
+    requestDiscount: vi.fn(), discountLimits: vi.fn(), statement: vi.fn() },
 }))
 const billing = vi.mocked(billingService)
 
@@ -37,6 +39,9 @@ describe('Billing home (HMS-R009)', () => {
   beforeEach(() => {
     vi.clearAllMocks()
     billing.worklist.mockResolvedValue([])
+    billing.listApprovals.mockResolvedValue([])
+    billing.payments.mockResolvedValue([])
+    billing.creditNotes.mockResolvedValue([])
     billing.dues.mockResolvedValue({ today_total: '1400.00', today_count: 2, older_total: '150.00', older_count: 1 })
     billing.getOpenBill.mockResolvedValue(null)
     vi.mocked(visitService.get).mockResolvedValue({ id: 'visit-1', patient_name: 'Leela Kumar' } as never)
@@ -61,7 +66,7 @@ describe('Billing home (HMS-R009)', () => {
     fireEvent.click(await screen.findByRole('link', { name: 'Collect' }))
     fireEvent.click(await screen.findByRole('button', { name: 'Confirm Payment — ₹400.00' }))
     await screen.findByText('Payment Received')
-    expect(billing.pay).toHaveBeenCalledWith('inv-1', 'cash')
+    expect(billing.pay).toHaveBeenCalledWith('inv-1', { payment_method: 'cash', expected_paid: 0 })
 
     fireEvent.click(screen.getByRole('button', { name: 'New Billing' }))
     search('second')
@@ -97,6 +102,36 @@ describe('Billing home (HMS-R009)', () => {
     expect(await screen.findByRole('alert')).toHaveTextContent('Open a cash shift before collecting payments')
     expect(screen.getByRole('link', { name: 'Open cash shift' })).toHaveAttribute('href', '/cash-shift')
     expect(screen.queryByText('Payment Received')).toBeNull()
+  })
+
+  it('takes a split payment one part at a time (HMS-R042)', async () => {
+    const after = (paid: number, status: string) => ({ ...invoice('inv-1', 'visit-1', 400 - paid), total: 400, paid_amount: paid, status }) as never
+    billing.pay.mockResolvedValueOnce(after(150, 'partially_paid')).mockResolvedValueOnce(after(400, 'paid'))
+    open('/billing?visitId=visit-1&invoiceId=inv-1')
+    const amount = await screen.findByLabelText('Amount received now (₹)')
+    fireEvent.change(amount, { target: { value: '401' } })
+    expect(screen.getByRole('button', { name: /^Confirm Payment/ })).toBeDisabled()
+    fireEvent.change(amount, { target: { value: '150' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Confirm Payment — ₹150.00' }))
+    expect(await screen.findByText(/₹150.00 received by Cash/)).toBeInTheDocument()
+    expect(billing.pay).toHaveBeenLastCalledWith('inv-1', { payment_method: 'cash', amount: 150, expected_paid: 0 })
+    fireEvent.click(screen.getByRole('button', { name: /UPI/ }))
+    fireEvent.change(screen.getByLabelText('Reference number (optional)'), { target: { value: ' T-77 ' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Confirm Payment — ₹250.00' }))
+    await screen.findByText('Payment Received')
+    expect(billing.pay).toHaveBeenLastCalledWith('inv-1', { payment_method: 'upi', transaction_reference: 'T-77', expected_paid: 150 })
+  })
+
+  it('lists money to return, and opens a refunded bill without asking for payment (HMS-R042)', async () => {
+    billing.worklist.mockResolvedValue([row({ status: 'paid', balance: '0.00', refund_due: '200.00' })])
+    billing.listByVisit.mockResolvedValue([{ ...invoice('inv-1', 'visit-1', 0), total: 400, paid_amount: 120, status: 'refunded', refunded_amount: '120.00' }] as never)
+    open()
+    fireEvent.click(await screen.findByRole('tab', { name: 'To return' }))
+    await waitFor(() => expect(billing.worklist).toHaveBeenLastCalledWith(expect.objectContaining({ state: 'to_refund', older: false })))
+    expect(await screen.findByText('Return ₹200.00')).toBeInTheDocument()
+    fireEvent.click(screen.getByRole('link', { name: 'Open' }))
+    expect(await screen.findByText(/₹120.00 was returned to the patient/)).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: /^Confirm Payment/ })).toBeNull()
   })
 
   it('does not claim a payment failed when HMS never answered', async () => {

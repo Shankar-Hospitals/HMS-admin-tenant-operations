@@ -1071,6 +1071,16 @@ passes when any of the roles is allowed, and the audit log names that role. A ro
 in `backend/app/core/roles.py` and `frontend/src/lib/roles.ts`; the table of limits is in docs/API.md. A doctor's login
 keeps one role: the limit to their own patients would clash with a second role. Two-person rules compare people.
 
+### [x] HMS-R042 The money screens
+On the bill page: split payment, discount, cancel bill, return money (part or all), the list of payments and credit notes,
+and a statement of the visit to print. New page Discount limits (hospital admin). Billing approvals names the patient and
+the bill. The billing home has a "To return" list. Rules are in `docs/API.md`, "Money screens (HMS-R042)".
+Migration 0143: `invoices.refund_due`, so that what is owed after a move to a cheaper doctor (HMS-R011) is kept on the bill.
+**New rule:** a part-paid bill can be closed by returning what was paid; before, it could be neither cancelled nor refunded.
+**Kept:** hospital admins can still refund, next to the billing role (decision of 24 Dec); the desk cannot (BD-07).
+**Out of scope:** HMS records a refund of an online payment, but the money is sent back in Razorpay by hand. Refunds need no
+second person. Refunds owed since before migration 0143 after a doctor change are only in the audit log.
+
 ## Track A — Billing (weeks 3–6)
 
 ### [ ] A-13 Service/tariff master and rate plans — week 3
