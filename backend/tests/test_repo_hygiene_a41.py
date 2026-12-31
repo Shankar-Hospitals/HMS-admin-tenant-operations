@@ -13,9 +13,8 @@ REPO = BACKEND.parent
 RBAC_MATRIX = REPO / "docs" / "RBAC_MATRIX.md"
 
 # Every role a user account can hold. MANAGEABLE_ROLES are created through Staff Users; doctors through
-# /doctors/onboard; super_admin is platform-level. `auditor` holds no assignable account path today but is
-# granted Pharmacy dashboard/report/count permissions (migration 0088) and is used by the frontend guards.
-ALL_ROLES = set(MANAGEABLE_ROLES) | {"doctor", "super_admin", "auditor"}
+# /doctors/onboard; super_admin is platform-level.
+ALL_ROLES = set(MANAGEABLE_ROLES) | {"doctor", "super_admin"}
 
 
 def test_repo_root_has_no_test_or_debug_scripts():

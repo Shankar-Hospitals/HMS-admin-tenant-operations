@@ -63,7 +63,7 @@ test('reception reaches every queue and appointment action at four sizes', async
 
 test('every other list keeps its controls in reach on a phone and a tablet', async ({ page }) => {
   await login(page, 'e2e_admin_task7', 'E2eAdmin@123')
-  for (const path of ['/dashboard', '/patients', '/admin/users', '/admin/doctors', '/admin/doctors/schedules', '/admin/pharmacy', '/indent', '/reports/mis']) {
+  for (const path of ['/dashboard', '/patients', '/admin/users', '/admin/doctors', '/admin/doctors/schedules', '/admin/pharmacy', '/indent', '/reports/mis', '/admin/audit-log']) {
     await page.goto(path)
     await expect(page.locator('main h1, main h2').first()).toBeVisible()
     for (const size of sizes.slice(0, 2)) {

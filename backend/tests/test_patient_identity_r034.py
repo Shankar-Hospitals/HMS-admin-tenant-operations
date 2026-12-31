@@ -1,6 +1,7 @@
 """HMS-R034: two patients with the same name can be told apart on every staff worklist (PostgreSQL)."""
 import json
 import uuid
+from zoneinfo import ZoneInfo
 from datetime import date, datetime, timezone
 from types import SimpleNamespace
 
@@ -39,7 +40,7 @@ def test_age_on_the_hospital_day(dob, age, text):
 def twins():
     """Two people called Anu Testname, each with a visit, token, appointment, bill, lab order and medicines."""
     t = _tenant("r034")
-    now = datetime.now(timezone.utc)
+    now = datetime.now(ZoneInfo("Asia/Kolkata"))      # ages count from the hospital's day, a new year from 18:30 UTC on 31 December
     dept = uuid.uuid4()
     _run(_exec(t.schema, "INSERT INTO departments (id, name, is_active) VALUES (:d, 'GM', true)", d=dept))
     _run(_exec(t.schema, "INSERT INTO nurse_departments (id, user_id, department_id, assigned_by) VALUES (:i, :n, :d, :n)", i=uuid.uuid4(), n=NURSE, d=dept))

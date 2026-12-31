@@ -70,15 +70,16 @@ async def test_queue_summary_uses_persisted_wait_timestamps(session, monkeypatch
         id=uuid.uuid4(), uhid="UHID-A7-001", first_name="Asha", last_name="Rao",
         gender="female", phone="9876543210", created_at=now, updated_at=now,
     )
+    # Registered now: only today's patients count, and a few minutes ago is yesterday just after midnight.
     nurse_visit = Visit(
         id=uuid.uuid4(), patient_id=patient.id, uhid=patient.uhid,
         status=VisitStatus.WAITING_FOR_NURSE.value,
-        nurse_queue_at=now - timedelta(minutes=20), registered_at=now - timedelta(minutes=25),
+        nurse_queue_at=now - timedelta(minutes=20), registered_at=now,
     )
     doctor_visit = Visit(
         id=uuid.uuid4(), patient_id=patient.id, uhid=patient.uhid,
         status=VisitStatus.WAITING_FOR_DOCTOR.value,
-        doctor_queue_at=now - timedelta(minutes=5), registered_at=now - timedelta(minutes=10),
+        doctor_queue_at=now - timedelta(minutes=5), registered_at=now,
     )
     session.add_all([patient, nurse_visit, doctor_visit])
     await session.commit()

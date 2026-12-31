@@ -22,7 +22,7 @@ afterEach(cleanup)
 it.each([
   ['receptionist', '/queue'], ['nurse', '/nurse/vitals'], ['doctor', '/doctor/consultation'], ['pharmacist', '/pharmacy'],
   ['lab_technician', '/lab'], ['billing_officer', '/billing'], ['store_manager', '/pharmacy/dashboard?view=alerts'],
-  ['auditor', '/pharmacy/inventory-counts'], ['super_admin', '/super/hospitals'],
+  ['auditor', '/admin/audit-log'], ['super_admin', '/super/hospitals'],
 ])('%s starts on %s (HMS-R038)', (role, path) => {
   open(role)
   expect(screen.getByTestId('at')).toHaveTextContent(path)

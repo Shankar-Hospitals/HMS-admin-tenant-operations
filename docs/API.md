@@ -701,7 +701,7 @@ empty unless a hospital admin sets it).
 - `POST /api/v1/users` and `PATCH /api/v1/users/{user_id}` (hospital_admin) take `extra_roles`, the whole list; `[]` takes
   them all away. `GET /api/v1/users` returns it, and `?role=nurse` finds people by any of their roles.
 - May be combined: receptionist, nurse, billing_officer, hospital_admin, lab_technician, pharmacist, store_manager,
-  operations_manager. Not doctor, super_admin, field_staff or patient, neither as main nor as further role → `422`.
+  operations_manager. Not doctor, super_admin, field_staff, auditor or patient, neither as main nor as further role → `422`.
 - The access token carries `extra_roles` (left out when there are none). A role counts only while the token **and** the database both have it: one taken
   away stops working with the next request, one given works from the next sign-in or token refresh (within 60 minutes).
   An open live-update connection (WebSocket) keeps its channel until it reconnects. A new main role signs the person out.
@@ -1410,6 +1410,22 @@ from the nurse to the doctor without pre-vitals. A reason is required.
   visit's status does not change then. `GET /visits?status=...&vitals_owed=true` adds these patients to the nurse's list.
 - The payment rule of the department (HMS-R043) still applies when the doctor calls the patient in.
 - `GET /reports/mis/vitals-skipped` counts them, see "MIS reports (A-20)".
+
+## Audit log (HMS-R046)
+
+Read only; there is no way to change or delete an entry. Roles: hospital_admin and auditor, everyone else gets `403`.
+
+- `GET /api/v1/audit-logs` answers newest first, with `page`, `page_size` (up to 200) and the number of matches in `X-Total-Count`.
+  Filters: `date_from` and `date_to` (days of the hospital, by default the last 7, at most 366, else `422`), `user_id`, `uhid`
+  (the whole UHID; `404` when unknown; duplicates merged into the patient are included), `action`, `resource_type`.
+- An entry has `at`, `user_name` (null: HMS itself; "Platform support" for someone outside the hospital), `role`, `action`,
+  `resource_type`, `resource_id`, `patient_uhid`, `visit_id`, `reason`, `source_ip`, `request_id`, and `changes`: the fields
+  that differ, as `{field, before, after}`. Passwords, tokens and the like are always `[REDACTED]`. No patient names are added.
+- For an auditor, entries on records outside money, stock, staff and settings have `contents_hidden: true`: the fields are named,
+  `before`, `after` and `reason` are left out. The open kinds are listed in `app/api/v1/audit_logs.py`; a new kind is closed.
+- Every call writes an entry of its own: action `READ`, resource `audit_log`, with the filters used.
+- `GET /api/v1/audit-logs/options` gives `people`, `actions` and `resource_types` for the search form.
+- `auditor` is created with `POST /api/v1/users`. It is never a further role and takes none (`422`).
 
 ## Abnormal vitals flags (A-49)
 

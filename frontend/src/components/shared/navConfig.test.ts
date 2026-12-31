@@ -114,13 +114,14 @@ describe('navConfig RBAC filtering', () => {
     expect(leafLabels(tree)).toContain('Pharmacy Dashboard')   // HMS-R038: their home; the API always allowed it
   })
 
-  it('auditor sees only explicitly permitted Pharmacy functionality', () => {
+  it('auditor sees the audit log and only explicitly permitted Pharmacy functionality', () => {
     const tree = filterNavTree(NAV_TREE, ctx({ role: 'auditor' }))
     const pharmacy = tree.find((entry): entry is NavDomain => entry.kind === 'domain' && entry.id === 'pharmacy')
     expect(pharmacy).toBeDefined()
     expect(leafLabels([pharmacy!])).toEqual(['Inventory Counts'])
     // Auditor is not in ALL_STAFF for /indent, so Inventory & Purchase must not appear either.
-    expect(domainLabels(tree)).toEqual(['Pharmacy'])
+    expect(domainLabels(tree)).toEqual(['Pharmacy', 'Reports'])
+    expect(leafLabels(tree)).toContain('Audit Log')
   })
 
   it('super admin sees Hospitals and no tenant operational groups', () => {

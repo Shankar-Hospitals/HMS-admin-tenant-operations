@@ -23,6 +23,7 @@ export default defineConfig({
   reporter: [['list'], ['html', { open: 'never' }]],
   use: {
     baseURL,
+    timezoneId: 'Asia/Kolkata',      // the hospital's: otherwise its day and the browser's differ from 18:30 UTC to midnight
     trace: 'retain-on-failure',
     screenshot: 'only-on-failure',
     video: 'retain-on-failure',
