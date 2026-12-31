@@ -120,14 +120,15 @@ function VisitBilling({ visitId }: { visitId: string }) {
   }
 
   const { mutate: processPayment, isPending: paying, error: payError, reset: resetPayment } = useMutation({
-    mutationFn: () => billingService.pay(invoice!.id, {
-      payment_method: paymentMethod,
-      ...(amount !== '' && { amount: payingNow }),
-      ...(paymentMethod !== 'cash' && reference.trim() && { transaction_reference: reference.trim() }),
-      expected_paid: Number(invoice!.paid_amount),
+    // What is paid comes with the click. Read from the page here, it can still be that of the render before.
+    mutationFn: ({ bill, ...payment }: { bill: Invoice; amount: number; whole: boolean; method: string; reference: string }) => billingService.pay(bill.id, {
+      payment_method: payment.method,
+      ...(!payment.whole && { amount: payment.amount }),
+      ...(payment.method !== 'cash' && payment.reference && { transaction_reference: payment.reference }),
+      expected_paid: Number(bill.paid_amount),
     }),
-    onSuccess: (paid) => {
-      setReceived(`${rupees(payingNow)} received by ${PAYMENT_METHODS.find(m => m.value === paymentMethod)?.label}.`)
+    onSuccess: (paid, payment) => {
+      setReceived(`${rupees(payment.amount)} received by ${PAYMENT_METHODS.find(m => m.value === payment.method)?.label}.`)
       setInvoice(paid)
       setStep(stepOf(paid))
       setAmount('')
@@ -140,7 +141,7 @@ function VisitBilling({ visitId }: { visitId: string }) {
   })
 
   const { mutate: syncPayment, isPending: syncing, error: syncError, reset: resetSync } = useMutation({
-    mutationFn: () => billingService.syncPayment(invoice!.id),
+    mutationFn: (bill: Invoice) => billingService.syncPayment(bill.id),
     onSuccess: (paid) => {
       setInvoice(paid)
       setStep('paid')
@@ -151,7 +152,7 @@ function VisitBilling({ visitId }: { visitId: string }) {
   // Auto-sync when confirm step opens and invoice was created via Razorpay (POS kiosk)
   useEffect(() => {
     if (step === 'confirm' && invoice?.razorpay_order_id && invoice?.status === 'draft') {
-      syncPayment()
+      syncPayment(invoice)
     }
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [step, invoice?.id])
@@ -293,7 +294,7 @@ function VisitBilling({ visitId }: { visitId: string }) {
                     {(syncError as any)?.response?.data?.detail ?? 'No captured payment found.'}
                   </p>
                   <button
-                    onClick={() => { resetSync(); syncPayment() }}
+                    onClick={() => { resetSync(); syncPayment(invoice) }}
                     className="text-xs bg-amber-600 text-white px-3 py-1.5 rounded-lg hover:bg-amber-700 font-medium"
                   >
                     Retry Sync
@@ -312,7 +313,7 @@ function VisitBilling({ visitId }: { visitId: string }) {
               className="border border-gray-300 text-gray-700 px-5 py-2.5 rounded-lg text-sm font-medium hover:bg-gray-50">
               Back
             </button>
-            <button onClick={() => processPayment()} disabled={paying || amountWrong}
+            <button onClick={() => processPayment({ bill: invoice, amount: payingNow, whole: amount === '', method: paymentMethod, reference: reference.trim() })} disabled={paying || amountWrong}
               className="flex-1 bg-green-600 text-white py-2.5 rounded-lg text-sm font-medium hover:bg-green-700 disabled:opacity-60">
               {paying ? 'Processing…' : `Confirm Payment — ₹${(amountWrong ? balance : payingNow).toFixed(2)}`}
             </button>
