@@ -385,8 +385,9 @@ test.describe.serial('Task 7 controlled clinical data', () => {
     expect(inactiveIcd.ok()).toBeTruthy()
     expect(await inactiveIcd.json()).toEqual([])
 
+    // HMS-R043: a charge that is not on the price list is typed by billing, not by the desk
     const invoice = await request.post('/api/v1/billing', {
-      headers: receptionistHeaders,
+      headers: await loginAs(request, 'e2e_billing_task7', 'E2eBilling@123'),
       data: { visit_id: hospitalA.visit_id, line_items: [{ description: 'E2E consultation', amount: 100 }] },
     })
     expect(invoice.status()).toBe(201)

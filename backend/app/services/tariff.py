@@ -26,9 +26,11 @@ from fastapi import HTTPException
 from sqlalchemy import or_, select, true
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.core import roles as user_roles
 from app.models.tenant.doctor import Doctor
 from app.models.tenant.lab_test_master import LabTestMaster
 from app.models.tenant.tariff import RatePlan, Service, ServicePrice
+from app.services import hospital_settings
 from app.services.hospital_day import hospital_today as tenant_today
 
 CENT = Decimal("0.01")
@@ -164,41 +166,110 @@ async def set_general_price(session: AsyncSession, service: Service, amount, *, 
                             created_by: uuid.UUID | None = None) -> None:
     """Make ``amount`` the default-plan, all-facility price from ``on`` (earlier periods are kept)."""
     general = await default_plan(session)
-    if general is None:
-        return
+    if general is not None:
+        await change_price(session, service, amount, rate_plan_id=general.id, facility_id=None, on=on, created_by=created_by)
+
+
+async def change_price(session: AsyncSession, service: Service, amount, *, rate_plan_id: uuid.UUID,
+                       facility_id: uuid.UUID | None, on: date, created_by: uuid.UUID | None = None) -> ServicePrice:
+    """Make ``amount`` the price from ``on``: the period in force ends the day before, and one planned for later stays.
+    A price that starts on ``on`` already is corrected in place."""
     await session.execute(select(Service.id).where(Service.id == service.id).with_for_update())
-    current = await _price_row(session, service.id, general.id, None, on)
+    # Two changes at the same moment would both close the same period and leave two prices for one day.
+    await session.execute(select(Service.id).where(Service.id == service.id).with_for_update())
+    current = await _price_row(session, service.id, rate_plan_id, facility_id, on)
     amount = money(amount)
     if current is not None and current.price == amount:
-        return
+        return current
     if current is not None and current.effective_from == on:
         current.price = amount
-        return
+        await session.flush()
+        return current
     end = None
     if current is not None:
         end = current.effective_to
         current.effective_to = on - timedelta(days=1)
     else:  # a later period may already be scheduled: stop the day before it
         later = await session.scalar(select(ServicePrice.effective_from).where(
-            ServicePrice.service_id == service.id, ServicePrice.rate_plan_id == general.id,
-            ServicePrice.facility_id.is_(None), ServicePrice.effective_from > on,
+            ServicePrice.service_id == service.id, ServicePrice.rate_plan_id == rate_plan_id,
+            ServicePrice.facility_id.is_(None) if facility_id is None else ServicePrice.facility_id == facility_id,
+            ServicePrice.effective_from > on,
         ).order_by(ServicePrice.effective_from).limit(1))
         end = later - timedelta(days=1) if later else None
-    session.add(ServicePrice(service_id=service.id, rate_plan_id=general.id, facility_id=None, price=amount,
-                             effective_from=on, effective_to=end, created_by=created_by))
+    row = ServicePrice(service_id=service.id, rate_plan_id=rate_plan_id, facility_id=facility_id, price=amount,
+                       effective_from=on, effective_to=end, created_by=created_by)
+    session.add(row)
     await session.flush()
+    return row
+
+
+async def general_prices(session: AsyncSession, service_ids, on: date) -> dict[uuid.UUID, Decimal]:
+    """Today's default-plan, all-facility price of each service that has one."""
+    ids = list(service_ids)
+    if not ids:
+        return {}
+    rows = await session.execute(select(ServicePrice.service_id, ServicePrice.price).join(
+        RatePlan, RatePlan.id == ServicePrice.rate_plan_id).where(
+        RatePlan.is_default.is_(True), ServicePrice.service_id.in_(ids), ServicePrice.facility_id.is_(None),
+        ServicePrice.effective_from <= on, or_(ServicePrice.effective_to.is_(None), ServicePrice.effective_to >= on)))
+    return {service_id: money(price) for service_id, price in rows.all()}
+
+
+async def doctor_fees(session: AsyncSession, doctor_ids) -> dict[uuid.UUID, Decimal]:
+    """HMS-R043: each doctor's fee today. A price planned on the price list reaches the doctor's record only here."""
+    linked = dict((await session.execute(select(Service.id, Service.doctor_id).where(
+        Service.doctor_id.in_(list(doctor_ids))))).all())
+    if not linked:
+        return {}
+    prices = await general_prices(session, linked, await tenant_today(session))
+    return {linked[service_id]: price for service_id, price in prices.items()}
+
+
+async def prices_for(session: AsyncSession, services: list[Service], *, rate_plan_id: uuid.UUID | None,
+                     facility_id: uuid.UUID | None, on: date) -> dict[uuid.UUID, Decimal]:
+    """``resolve_price`` for many services in one query; services without a price are left out."""
+    if not services:
+        return {}
+    general = await default_plan(session)
+    plan = await session.get(RatePlan, rate_plan_id) if rate_plan_id is not None else None
+    plans = [p.id for p in (plan if plan is not None and plan.is_active else None, general) if p is not None]
+    if not plans:
+        return {}
+    rows = (await session.scalars(select(ServicePrice).where(
+        ServicePrice.service_id.in_([s.id for s in services]), ServicePrice.rate_plan_id.in_(plans),
+        or_(ServicePrice.facility_id.is_(None), ServicePrice.facility_id == facility_id),
+        ServicePrice.effective_from <= on,
+        or_(ServicePrice.effective_to.is_(None), ServicePrice.effective_to >= on)))).all()
+    best: dict[uuid.UUID, tuple] = {}
+    for row in rows:
+        rank = (plans.index(row.rate_plan_id), row.facility_id is None)     # the order of ``resolve_price``
+        if row.service_id not in best or rank < best[row.service_id][0]:
+            best[row.service_id] = (rank, money(row.price))
+    return {service_id: price for service_id, (_, price) in best.items()}
+
+
+async def may_type_charges(session: AsyncSession, current_user: dict) -> bool:
+    """HMS-R043: a charge that is not on the price list, or at another price, needs this right."""
+    if user_roles.holds(current_user, "billing_officer", "hospital_admin"):
+        return True
+    return await hospital_settings.get_setting(session, hospital_settings.BILL_FREE_TEXT) == "counter"
 
 
 async def sync_doctor_fee(session: AsyncSession, doctor: Doctor, *, on: date | None = None,
-                          created_by: uuid.UUID | None = None) -> None:
+                          created_by: uuid.UUID | None = None, price_given: bool = True) -> None:
+    """``price_given=False``: only the name or status changed. The fee column may be older than the price list."""
     service = await _ensure_service(session, doctor=doctor)
+    if not price_given:
+        return
     await set_general_price(session, service, doctor.consultation_fee, on=on or await tenant_today(session),
                             created_by=created_by)
 
 
 async def sync_lab_test_price(session: AsyncSession, test: LabTestMaster, *, on: date | None = None,
-                              created_by: uuid.UUID | None = None) -> None:
+                              created_by: uuid.UUID | None = None, price_given: bool = True) -> None:
     service = await _ensure_service(session, lab_test=test)
+    if not price_given:
+        return
     await set_general_price(session, service, test.price, on=on or await tenant_today(session),
                             created_by=created_by)
 
@@ -235,7 +306,8 @@ async def add_price(session: AsyncSession, service: Service, *, rate_plan_id: uu
 
 
 __all__ = [
-    "PriceQuote", "add_price", "consultation_fee", "default_plan", "lab_test_price", "money",
+    "PriceQuote", "add_price", "change_price", "consultation_fee", "doctor_fees", "general_prices", "may_type_charges",
+    "prices_for", "default_plan", "lab_test_price", "money",
     "require_assignable_plan", "resolve_price", "set_general_price", "sync_doctor_fee", "sync_lab_test_price",
     "tenant_today", "visit_plan_id",
 ]

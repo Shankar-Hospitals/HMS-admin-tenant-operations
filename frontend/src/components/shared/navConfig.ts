@@ -244,6 +244,7 @@ export const NAV_TREE: NavEntry[] = [
       { kind: 'link', id: 'billing-payments', label: 'Billing & Payments', to: '/billing', icon: CreditCard, roles: BILLING_COUNTER, feature: 'billing' },
       { kind: 'link', id: 'cash-shift', label: 'Cash Shift', to: '/cash-shift', icon: CreditCard, roles: ['receptionist', 'billing_officer', 'nurse', 'pharmacist', 'hospital_admin'] },
       { kind: 'link', id: 'billing-approvals', label: 'Billing Approvals', to: '/billing/approvals', icon: CreditCard, roles: BILLING, feature: 'billing' },
+      { kind: 'link', id: 'tariff', label: 'Services and Prices', to: '/admin/tariff', icon: CreditCard, roles: ADMIN },
       { kind: 'link', id: 'discount-limits', label: 'Discount Limits', to: '/billing/discount-limits', icon: CreditCard, roles: ADMIN, feature: 'billing' },
     ],
   },

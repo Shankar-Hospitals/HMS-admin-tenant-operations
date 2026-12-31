@@ -20,7 +20,7 @@ from app.models.tenant.visit import Visit, VisitStatus
 from app.models.tenant.icd10_code import ICD10Code
 from app.models.public.user import User
 from app.schemas.consultation import ConsultationCreate, ConsultationRead, ConsultationUpdate, ConsultationVersionRead
-from app.services import consultation_versions
+from app.services import consultation_versions, payment_gate
 from app.services.visit_workflow import VisitTransitionSource, VisitWorkflowService
 from app.services.consultation_completion import complete_consultation
 from app.services.audit_service import get_audit_request_context, record_audit
@@ -122,6 +122,7 @@ async def create_consultation(
             status_code=409,
             detail="Consultation already exists for this visit. Use PATCH to update.",
         )
+    await payment_gate.require_paid(session, visit)   # HMS-R043: saving notes also calls the patient in
 
     patient = await session.get(Patient, visit.patient_id)
     data = payload.model_dump()

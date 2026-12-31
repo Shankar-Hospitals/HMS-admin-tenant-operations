@@ -30,9 +30,13 @@ from app.schemas.doctor import ConsultationLayout, DoctorCreate, DoctorOnboard, 
 router = APIRouter()
 
 
-async def _enrich(doctor: Doctor, session: AsyncSession) -> DoctorRead:
-    """Attach department_name and username to a DoctorRead."""
+async def _enrich(doctor: Doctor, session: AsyncSession, fees: dict | None = None) -> DoctorRead:
+    """Attach department_name, username and today's fee to a DoctorRead."""
     read = DoctorRead.model_validate(doctor)
+    if fees is None:
+        fees = await tariff.doctor_fees(session, [doctor.id])
+    if doctor.id in fees:
+        read.consultation_fee = float(fees[doctor.id])      # HMS-R043: the price list, not the older column
     if doctor.department_id:
         dept = await session.get(Department, doctor.department_id)
         read.department_name = dept.name if dept else None
@@ -60,7 +64,8 @@ async def list_doctors(
     if department_id:
         stmt = stmt.where(Doctor.department_id == department_id)
     doctors = (await session.execute(stmt)).scalars().all()
-    return [await _enrich(d, session) for d in doctors]
+    fees = await tariff.doctor_fees(session, [d.id for d in doctors]) if doctors else {}
+    return [await _enrich(d, session, fees) for d in doctors]
 
 
 @router.post("", response_model=DoctorRead, status_code=status.HTTP_201_CREATED)
@@ -305,7 +310,7 @@ async def update_doctor(
         setattr(doctor, field, value)
     if changes.keys() & {"consultation_fee", "full_name", "is_active"}:
         # A-13: a fee change starts a new general-plan price from today (tenant time).
-        await tariff.sync_doctor_fee(session, doctor, created_by=actor_id(current_user))
+        await tariff.sync_doctor_fee(session, doctor, created_by=actor_id(current_user), price_given="consultation_fee" in changes)
     await session.commit()
     await session.refresh(doctor)
     return await _enrich(doctor, session)

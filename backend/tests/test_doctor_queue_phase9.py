@@ -22,6 +22,7 @@ from app.db.base import Base
 from app.models.tenant.consultation import Consultation, ConsultationVersion
 from app.models.tenant.department import Department
 from app.models.tenant.doctor import Doctor
+from app.models.tenant.invoice import Invoice  # HMS-R043: the unpaid flag on the queue
 from app.models.tenant.lab_order import LabOrder
 from app.models.tenant.patient import Patient
 from app.models.tenant.patient_allergy import HospitalSetting
@@ -40,6 +41,7 @@ _TABLES = [
     Visit.__table__,
     QueueToken.__table__,
     LabOrder.__table__,
+    Invoice.__table__,
     Consultation.__table__, ConsultationVersion.__table__,
 ]
 

@@ -113,9 +113,13 @@ test('a discount above the limit and a cancellation wait for a hospital admin', 
   }
 })
 
-test('the desk takes money but cannot return it or cancel a bill', async ({ page }) => {
+test('the desk takes money but cannot return it or cancel a bill', async ({ page, browser }) => {
+  const context = await browser.newContext()
+  const billing = await context.newPage()
+  await signIn(billing, 'e2e_billing_task7', 'E2eBilling@123')
+  const bill = await makeBill(billing, [{ description: 'Dressing', amount: 100 }])
+  await context.close()
   await signIn(page, 'e2e_receptionist_task7', 'E2eReception@123')
-  const bill = await makeBill(page, [{ description: 'Dressing', amount: 100 }])
   await page.goto(`/billing?visitId=${VISIT}&invoiceId=${bill.id}`)
   await expect(page.getByRole('button', { name: 'Give a discount' })).toBeVisible()
   await expect(page.getByRole('button', { name: 'Cancel bill' })).toHaveCount(0)

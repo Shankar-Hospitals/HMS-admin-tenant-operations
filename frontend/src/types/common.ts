@@ -103,7 +103,10 @@ export interface Department {
   name: string
   description?: string
   is_active: boolean
+  /** HMS-R043: must the bill be paid before the doctor calls the patient in? */
+  payment_rule?: PaymentRule
 }
+export type PaymentRule = 'off' | 'warn' | 'block'
 
 /** A-49: an advisory abnormal-vitals flag computed by the server from the hospital's ranges. */
 export interface VitalFlag {
@@ -194,6 +197,8 @@ export interface Visit {
   has_lab_order?: boolean
   vital_flags?: VitalFlag[]
   test_wait?: VisitTestWait | null
+  /** HMS-R043: the bill is not paid; with `block` the patient cannot be called in. */
+  payment_notice?: 'warn' | 'block' | null
 }
 
 export interface Vitals {
@@ -278,6 +283,8 @@ export interface InvoiceLineItem {
   description: string
   amount: number
   source?: string
+  /** HMS-R043: from the price list. */
+  service_code?: string
   hsn_sac?: string | null
   qty?: number
   rate?: number

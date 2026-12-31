@@ -1081,6 +1081,16 @@ Migration 0143: `invoices.refund_due`, so that what is owed after a move to a ch
 **Out of scope:** HMS records a refund of an online payment, but the money is sent back in Razorpay by hand. Refunds need no
 second person. Refunds owed since before migration 0143 after a doctor change are only in the audit log.
 
+### [x] HMS-R043 Prices on screen, and bills made from them
+New page Services and Prices (hospital admin): services with GST and code, price history, a new price from a chosen day,
+rate plans, and billing rules. The bill page has a service picker; the server sets the price. Rules are in `docs/API.md`,
+"Prices on screen and billing from them (HMS-R043)". Migration 0144: `departments.payment_rule`.
+**Changed:** the desk can no longer type a charge; billing and hospital admins can. The hospital can allow the desk again.
+**BD-06 default used, not confirmed:** by department, with a warning to the doctor as default.
+**Fixed on the way:** renaming a doctor, or editing a lab test, put an older price back over a newer one on the price list.
+**Out of scope:** a price for one branch can be set by API only (the page shows it). There is no lab test page yet. Finance
+must sign off the opening tariff.
+
 ## Track A — Billing (weeks 3–6)
 
 ### [ ] A-13 Service/tariff master and rate plans — week 3

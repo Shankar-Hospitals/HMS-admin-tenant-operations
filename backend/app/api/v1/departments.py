@@ -12,6 +12,7 @@ from app.core.dependencies import require_role
 from app.db.engine import get_session
 from app.models.tenant.department import Department
 from app.schemas.department import DepartmentCreate, DepartmentRead, DepartmentUpdate
+from app.services.audit_service import record_audit
 
 router = APIRouter()
 
@@ -62,12 +63,18 @@ async def update_department(
     dept_id: uuid.UUID,
     payload: DepartmentUpdate,
     session: AsyncSession = Depends(get_session),
-    _: dict = Depends(require_role("hospital_admin", "super_admin")),
+    current_user: dict = Depends(require_role("hospital_admin", "super_admin")),
 ):
     dept = await session.get(Department, dept_id)
     if not dept:
         raise HTTPException(status_code=404, detail="Department not found")
-    for field, value in payload.model_dump(exclude_unset=True).items():
+    changes = payload.model_dump(exclude_unset=True)
+    if changes.get("payment_rule", "") is None:
+        changes.pop("payment_rule")
+    if changes.get("payment_rule", dept.payment_rule) != dept.payment_rule:      # HMS-R043: a money rule, so audited
+        record_audit(session, current_user=current_user, action="UPDATE", resource_type="department", resource_id=dept.id,
+                     old_value={"payment_rule": dept.payment_rule}, new_value={"payment_rule": changes["payment_rule"]})
+    for field, value in changes.items():
         setattr(dept, field, value)
     await session.commit()
     await session.refresh(dept)

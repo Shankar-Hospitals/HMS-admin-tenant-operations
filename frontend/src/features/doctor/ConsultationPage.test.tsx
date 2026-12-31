@@ -454,6 +454,17 @@ describe('ConsultationPage — Call In', () => {
     await callInAndFillChiefComplaint()
     expect(await screen.findByRole('alert')).toHaveTextContent(/asha patient.*was not registered.*invalid visit transition/i)
   })
+
+  it('shows who has not paid, and opens nothing when the department asks for payment first (HMS-R043)', async () => {
+    mockedVisitService.list.mockImplementation(({ status }: { status?: string } = {}) =>
+      Promise.resolve((status?.includes('WAITING_FOR_DOCTOR') ? [{ ...visit, payment_notice: 'block' }] : []) as Visit[]))
+    mockedVisitService.updateStatus.mockRejectedValue({ response: { status: 402, data: { detail: 'The bill of this visit is not paid yet.' } } })
+    renderPage()
+    expect(await screen.findByText('Not paid: send to billing')).toBeInTheDocument()
+    fireEvent.click(screen.getByRole('button', { name: /call in/i }))
+    expect(await screen.findByRole('alert')).toHaveTextContent('Asha Patient was not called in. The bill of this visit is not paid yet.')
+    expect(screen.queryByRole('button', { name: 'Complete Consultation' })).toBeNull()
+  })
 })
 
 describe('ConsultationPage — missing chief complaint', () => {

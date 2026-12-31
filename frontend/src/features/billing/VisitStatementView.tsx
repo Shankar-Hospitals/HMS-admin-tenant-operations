@@ -47,7 +47,7 @@ export default function VisitStatementView({ visitId }: { visitId: string }) {
               <tbody className="divide-y divide-gray-100">
                 {bill.lines.map(line => (
                   <tr key={line.id}>
-                    <td className={cell}>{line.description}</td><td className={cell}>{Number(line.qty)}</td><td className={cell}>{rupees(line.rate)}</td>
+                    <td className={cell}>{line.description}{line.details?.service_code && <span className="block text-xs text-gray-600">{line.details.service_code}</span>}</td><td className={cell}>{Number(line.qty)}</td><td className={cell}>{rupees(line.rate)}</td>
                     <td className={cell}>{rupees(line.discount)}</td><td className={cell}>{Number(line.gst_rate)}%</td><td className={`${cell} font-medium`}>{rupees(line.total)}</td>
                   </tr>
                 ))}

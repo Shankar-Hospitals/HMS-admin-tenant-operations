@@ -1,7 +1,7 @@
 import type { DeliveryStatus, SendVia } from '@/lib/signInMessage'
 import apiClient from './apiClient'
 import type { PatientPrescriptionView } from '@/features/patient-screen/channel'
-import type { Prescription, Invoice, Doctor, Department, Appointment, AppointmentSlot, CheckInResult } from '@/types/common'
+import type { Prescription, Invoice, Doctor, Department, PaymentRule, Appointment, AppointmentSlot, CheckInResult } from '@/types/common'
 
 export interface MedicineItemCreate {
   medicine?: string
@@ -118,7 +118,7 @@ export interface BillingApprovalRequest {
 
 // HMS-R042: the money screens. Money is text, as sent.
 export interface BillPayment { id: string; amount: number; payment_method: string; status: string; transaction_reference?: string | null; gateway?: string | null; paid_at: string }
-export interface BillLine { id: string; line_no: number; description: string; qty: string; rate: string; discount: string; gst_rate: string; total: string }
+export interface BillLine { id: string; line_no: number; description: string; qty: string; rate: string; discount: string; gst_rate: string; total: string; details?: { service_code?: string } | null }
 export interface CreditNote {
   id: string
   credit_note_number: string
@@ -366,7 +366,7 @@ export const departmentService = {
   create: (data: { name: string; description?: string }) =>
     apiClient.post<Department>('/departments', data).then(r => r.data),
 
-  update: (id: string, data: Partial<{ name: string; description: string; is_active: boolean }>) =>
+  update: (id: string, data: Partial<{ name: string; description: string; is_active: boolean; payment_rule: PaymentRule }>) =>
     apiClient.patch<Department>(`/departments/${id}`, data).then(r => r.data),
 }
 

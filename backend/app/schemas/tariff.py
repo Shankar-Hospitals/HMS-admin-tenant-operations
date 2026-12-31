@@ -61,6 +61,7 @@ class ServiceRead(BaseModel):
     is_active: bool
     doctor_id: Optional[uuid.UUID] = None
     lab_test_id: Optional[uuid.UUID] = None
+    price: Optional[Decimal] = None     # HMS-R043: today's general price, in the list only
 
     model_config = {"from_attributes": True}
 
@@ -71,6 +72,39 @@ class ServicePriceCreate(BaseModel):
     price: Decimal = Field(ge=0, max_digits=12, decimal_places=2)
     effective_from: date
     effective_to: Optional[date] = None
+
+
+class ServicePriceChange(BaseModel):
+    """HMS-R043: a new price from a day on. The price in force ends the day before."""
+    rate_plan_id: Optional[uuid.UUID] = None    # None = the default plan
+    facility_id: Optional[uuid.UUID] = None     # None = all facilities
+    price: Decimal = Field(ge=0, max_digits=12, decimal_places=2)
+    effective_from: date
+
+
+class CatalogueItem(BaseModel):
+    """A service as the bill page offers it for one visit."""
+    id: uuid.UUID
+    code: str
+    name: str
+    category: str
+    gst_rate: Decimal
+    doctor_id: Optional[uuid.UUID] = None
+    price: Optional[Decimal] = None     # None: no price today
+
+
+class Catalogue(BaseModel):
+    rate_plan_id: Optional[uuid.UUID] = None
+    may_type_charges: bool
+    items: list[CatalogueItem]
+
+
+class BillingRules(BaseModel):
+    typed_charges: Literal["billing", "counter"]
+
+
+class VisitRatePlan(BaseModel):
+    rate_plan_id: uuid.UUID
 
 
 class ServicePriceEnd(BaseModel):

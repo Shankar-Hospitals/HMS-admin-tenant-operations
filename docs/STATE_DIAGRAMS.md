@@ -18,6 +18,9 @@ stateDiagram-v2
     IN_CONSULTATION --> CANCELLED
 ```
 
+`WAITING_FOR_DOCTOR` to `IN_CONSULTATION` is refused (402) while the visit's bill is unpaid, only in a department whose
+`payment_rule` is `block` and never for an emergency token (HMS-R043).
+
 ### Waiting for test (A-61)
 
 Not a visit status: `visits.sent_for_test_at` is set while the visit stays `IN_CONSULTATION`.
