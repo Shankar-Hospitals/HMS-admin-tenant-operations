@@ -71,7 +71,7 @@ for (const [role, username, password, paths] of [
   ['pharmacist', 'e2e_pharmacist_task7', 'E2ePharmacist@123', ['/pharmacy', '/pharmacy/otc', '/pharmacy/dashboard']],
   ['lab', 'e2e_lab_task7', 'E2eLab@123', ['/lab']],
   ['billing', 'e2e_billing_task7', 'E2eBilling@123', ['/billing', '/billing/approvals', '/cash-shift']],
-  ['hospital admin', 'e2e_admin_task7', 'E2eAdmin@123', ['/dashboard', '/admin/users', '/admin/doctors', '/admin/setup', '/admin/branding', '/billing/discount-limits']],
+  ['hospital admin', 'e2e_admin_task7', 'E2eAdmin@123', ['/dashboard', '/admin/users', '/admin/doctors', '/admin/setup', '/admin/branding', '/billing/discount-limits', '/admin/tariff']],
   ['super admin', 'e2e_super_admin_task7', 'E2eSuperAdmin@123', ['/super/hospitals']],
 ] as const) {
   test(`${role} home pages`, async ({ page }) => {

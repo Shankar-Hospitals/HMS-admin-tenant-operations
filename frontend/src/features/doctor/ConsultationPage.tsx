@@ -447,6 +447,13 @@ export default function ConsultationPage() {
       }
       qc.invalidateQueries({ queryKey: ['visits'] })
     } catch (error) {
+      // HMS-R043: this department sees patients after payment. Notes could not be saved either, so nothing opens.
+      if ((error as { response?: { status?: number } }).response?.status === 402) {
+        setCallInError(`${v.patient_name ?? 'The patient'} was not called in. ${callInErrorMessage(error)}`)
+        setCallingIn(null)
+        qc.invalidateQueries({ queryKey: ['visits'] })
+        return
+      }
       // The form still opens, so care is not blocked, but the doctor must know the patient still shows as waiting.
       setCallInError(`Call In for ${v.patient_name ?? 'this patient'} was not registered: ${callInErrorMessage(error)}. The patient may still show as waiting.`)
     }
@@ -607,6 +614,7 @@ export default function ConsultationPage() {
                 <span className="font-medium text-gray-900">{v.patient_name}</span>
                 <PriorityBadge priority={v.priority} />
                 <VitalFlags flags={v.vital_flags} compact />
+                {v.payment_notice && <span className="rounded bg-amber-100 px-1.5 py-0.5 text-xs font-semibold text-amber-900">{v.payment_notice === 'block' ? 'Not paid: send to billing' : 'Not paid'}</span>}
               </div>
               <PatientIdentityLine patient={v} />
               <p className="text-xs text-gray-400 mt-0.5">{v.doctor_name ? `Dr. ${v.doctor_name}` : ''}

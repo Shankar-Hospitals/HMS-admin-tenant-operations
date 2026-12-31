@@ -180,10 +180,23 @@ def _apply_totals(invoice: Invoice, lines: Iterable[InvoiceLine]) -> None:
         invoice.status = "pending"  # a ₹0 bill (e.g. waived follow-up) that now has charges
 
 
+async def _name_services(session: AsyncSession, items: list[LineInput]) -> None:
+    """HMS-R043: a bill line keeps the code of its service as it was when it was charged."""
+    from app.models.tenant.tariff import Service
+
+    ids = {i.service_id for i in items if i.service_id and "service_code" not in i.details}
+    if ids:
+        codes = dict((await session.execute(select(Service.id, Service.code).where(Service.id.in_(ids)))).all())
+        for item in items:
+            if item.service_id in codes:
+                item.details = {**item.details, "service_code": codes[item.service_id]}
+
+
 async def add_lines(session: AsyncSession, invoice: Invoice, inputs: list[LineInput]) -> list[InvoiceLine]:
     """Append lines to ``invoice`` (its id must be set) and recompute its totals and status."""
     if invoice.status in CLOSED_INVOICE_STATUSES:
         raise ValueError(f"Invoice is {invoice.status}")
+    await _name_services(session, inputs)
     existing = await invoice_lines(session, invoice.id) if invoice.id is not None else []
     next_no = max((li.line_no for li in existing), default=0) + 1
     added: list[InvoiceLine] = []
@@ -208,6 +221,7 @@ async def replace_line(session: AsyncSession, invoice: Invoice, line: InvoiceLin
     """HMS-R011: charge ``item`` in place of ``line`` (same line number) and recompute the bill's totals and status."""
     if invoice.status in CLOSED_INVOICE_STATUSES:
         raise ValueError(f"Invoice is {invoice.status}")
+    await _name_services(session, [item])
     a = compute_line(item)
     line.source, line.source_ref, line.service_id = item.source, item.source_ref, item.service_id
     line.description, line.hsn_sac, line.details = item.description[:300], item.hsn_sac, item.details or None

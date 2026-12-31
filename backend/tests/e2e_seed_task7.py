@@ -25,6 +25,7 @@ from app.models.tenant.doctor_schedule import DoctorSchedule
 from app.models.tenant.facility import Facility
 from app.models.tenant.lab_test_master import LabTestMaster
 from app.models.tenant.nurse_department import NurseDepartment
+from app.models.tenant.tariff import RatePlan
 from app.models.tenant.pharmacy_retail_sale import PharmacyRetailInvoice, PharmacyRetailPayment
 
 SCHEMA_A = "e2e_task7"
@@ -323,6 +324,8 @@ async def seed():
         await session.commit()
 
         await session.execute(text(f'SET search_path TO "{SCHEMA_A}", public'))
+        # Made by migration 0108 in a real hospital, not by the models
+        session.add(RatePlan(id=uuid.uuid4(), code="GENERAL", name="General", plan_type="general", is_default=True, is_active=True))
         department = Department(id=DEPARTMENT_ID, name="E2E General Medicine", is_active=True)
         doctor = Doctor(id=DOCTOR_ID, user_id=DOCTOR_USER_ID, full_name="E2E Doctor", specialization="General Medicine", department_id=DEPARTMENT_ID, consultation_fee=0, is_active=True)
         patient = Patient(id=PATIENT_ID, uhid="E2E-T7-PATIENT", first_name="E2E", last_name="Patient", gender="female", phone="9000000007")

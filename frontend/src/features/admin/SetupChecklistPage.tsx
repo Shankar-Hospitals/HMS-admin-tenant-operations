@@ -12,7 +12,7 @@ const useSetup = () => useQuery({ queryKey: ['setup-checklist'], queryFn: setupC
 const ITEMS: Record<string, { label: string; to?: string; where?: string }> = {
   doctors: { label: 'Doctors', to: '/admin/doctors' },
   schedules: { label: 'Clinic hours', to: '/admin/doctors/schedules' },
-  tariffs: { label: 'Fees and prices', to: '/admin/doctors', where: 'Consultation fees are on the doctor. Other prices have no page yet; ask your HMS support.' },
+  tariffs: { label: 'Fees and prices', to: '/admin/tariff' },
   icd10: { label: 'Diagnosis list (ICD-10)' },
   formulary: { label: 'Medicines doctors may prescribe', to: '/admin/pharmacy', where: 'Products and Formulary tabs' },
   stock: { label: 'Pharmacy stock', to: '/admin/pharmacy/goods-receipts' },

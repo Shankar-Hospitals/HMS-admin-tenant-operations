@@ -28,7 +28,7 @@ from app.schemas.visit import (
     SendForTest, VisitCoverRead, VisitCreate, VisitDispatch, VisitHandOver, VisitRead, VisitStatusUpdate, VisitTestWaitRead,
 )
 from app.schemas.tat import VisitTATRead
-from app.services import patient_allergies, patient_labels, patient_merge, tariff, visit_handover, visit_test_wait, vital_flags, worklist
+from app.services import patient_allergies, patient_labels, patient_merge, payment_gate, tariff, visit_handover, visit_test_wait, vital_flags, worklist
 from app.services.audit_service import record_audit
 from app.services.clinical_visit_access import authorized_clinical_visit, linked_doctor, require_assigned_doctor
 from app.schemas.patient_allergy import AllergyRead
@@ -241,6 +241,7 @@ async def list_visits(
 
     flags_by_visit = await vital_flags.flags_for_visits(session, [v.id for v in rows])   # A-49
     waits = await visit_test_wait.waits_for_visits(session, rows)   # A-61
+    unpaid = await payment_gate.notices(session, rows)   # HMS-R043
 
     patients = await worklist.load(session, Patient, (v.patient_id for v in rows))
     doctors = await worklist.load(session, Doctor, (v.doctor_id for v in rows))
@@ -251,6 +252,7 @@ async def list_visits(
     items = []
     for v in rows:
         item = VisitRead.model_validate(v)
+        item.payment_notice = unpaid.get(v.id)
         item.vital_flags = flags_by_visit.get(v.id, [])
         item.test_wait = VisitTestWaitRead(**waits[v.id]) if v.id in waits else None
         patient, doctor, dept = patients.get(v.patient_id), doctors.get(v.doctor_id), departments.get(v.department_id)
@@ -388,6 +390,7 @@ async def transition_visit_status(
     if not visit:
         raise HTTPException(status_code=404, detail="Visit not found")
     await require_assigned_doctor(session, visit, current_user)   # HMS-R003
+    await payment_gate.require_paid(session, visit)   # HMS-R043
 
     try:
         visit = await VisitWorkflowService.transition(

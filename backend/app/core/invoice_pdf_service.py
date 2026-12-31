@@ -20,6 +20,7 @@ def _line_snapshot(line) -> dict:
     batch = {key: str(details[key]) for key in ("batch", "expiry", "mfr") if details.get(key)}
     return {
         **({"batch": batch} if batch else {}),
+        **({"service_code": str(details["service_code"])} if details.get("service_code") else {}),      # HMS-R043
         "line_no": get("line_no"),
         "description": get("description"),
         "hsn_sac": get("hsn_sac"),
@@ -37,7 +38,8 @@ def _line_snapshot(line) -> dict:
 
 def _description(line: dict) -> str:
     batch = line.get("batch") or {}
-    parts = [f"{label} {batch[key]}" for key, label in (("batch", "Batch"), ("expiry", "Exp"), ("mfr", "Mfr")) if batch.get(key)]
+    parts = [f"Code {line['service_code']}"] if line.get("service_code") else []
+    parts += [f"{label} {batch[key]}" for key, label in (("batch", "Batch"), ("expiry", "Exp"), ("mfr", "Mfr")) if batch.get(key)]
     return escape(str(line["description"] or "")) + (f"<br/>{escape(', '.join(parts))}" if parts else "")
 
 

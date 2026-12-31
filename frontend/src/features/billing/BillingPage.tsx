@@ -4,7 +4,7 @@
  * Route: /billing (dues and search, BillingHome), /billing?visitId=<uuid>[&invoiceId=<uuid>] and
  * /billing?visitId=<uuid>&view=statement (VisitStatementView)
  * - Shows consultation + prescription details
- * - Adds charges to the visit's one open bill (A-14); GST is computed per line on the server
+ * - Adds charges from the price list (ChargesForm, HMS-R043) to the visit's one open bill (A-14); GST is computed per line on the server
  * - Processes payment (cash / UPI / card), in parts when the patient splits it
  * - Discount, cancel and return of money on the bill (BillActions, HMS-R042)
  * - Closes the visit
@@ -25,6 +25,7 @@ import PageHeader from '@/components/shared/PageHeader'
 import FormField from '@/components/shared/FormField'
 import BillActions from './BillActions'
 import BillHistory from './BillHistory'
+import ChargesForm from './ChargesForm'
 import VisitStatementView from './VisitStatementView'
 import { noAnswer, rupees } from './money'
 
@@ -34,11 +35,6 @@ const PAYMENT_METHODS = [
   { value: 'card', label: 'Card', icon: '💳' },
   // Insurance comes back with claims (HMS-R052).
 ]
-
-interface LineItemRow {
-  description: string
-  amount: string
-}
 
 export default function BillingPage() {
   const [params] = useSearchParams()
@@ -62,11 +58,6 @@ function VisitBilling({ visitId }: { visitId: string }) {
   const navigate = useNavigate()
   const qc = useQueryClient()
 
-  const [lineItems, setLineItems] = useState<LineItemRow[]>([
-    { description: 'Consultation Fee', amount: '' },
-  ])
-  const [consultationFeeFixed, setConsultationFeeFixed] = useState(false)
-  const [discount, setDiscount] = useState('0')
   const [paymentMethod, setPaymentMethod] = useState('cash')
   const [invoice, setInvoice] = useState<Invoice | null>(null)
   const [step, setStep] = useState<Step>('build')
@@ -85,15 +76,13 @@ function VisitBilling({ visitId }: { visitId: string }) {
     enabled: !!invoiceSource || !!invoiceId,
   })
 
-  // A-14: one open bill per visit. New charges are added to it, so do not pre-fill a consultation fee it already has.
+  // A-14: one open bill per visit. New charges are added to it, so a consultation fee it already has is not offered.
   const { data: openBill } = useQuery({
     queryKey: ['billing', 'open', visitId],
     queryFn: () => billingService.getOpenBill(visitId),
     enabled: !invoiceSource,
     retry: false,
   })
-  const billHasConsultation = !!openBill?.line_items?.some(li => li.source === 'consultation')
-
   useEffect(() => {
     if (!invoiceSource || invoice) return
     // A-14: lab/consultation charges are lines on the visit's consolidated bill (source 'visit')
@@ -114,38 +103,6 @@ function VisitBilling({ visitId }: { visitId: string }) {
   // Once: a later refresh must not take the cashier back to this step.
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [chosen?.id])
-
-  // Auto-fill consultation fee from doctor's settings on first load
-  useEffect(() => {
-    if (billHasConsultation && !consultationFeeFixed) {
-      setLineItems([{ description: '', amount: '' }])
-      setConsultationFeeFixed(true)
-      return
-    }
-    if (openBill === undefined && !invoiceSource) return
-    if (visit?.doctor_consultation_fee != null && !consultationFeeFixed) {
-      setLineItems([{ description: `Consultation Fee — ${visit.doctor_name ?? 'Doctor'}`, amount: String(visit.doctor_consultation_fee) }])
-      setConsultationFeeFixed(true)
-    }
-  }, [visit, consultationFeeFixed, openBill, billHasConsultation, invoiceSource])
-
-  const subtotal = lineItems.reduce((sum, item) => sum + (parseFloat(item.amount) || 0), 0)
-  const discountAmt = parseFloat(discount) || 0
-  const total = Math.max(subtotal - discountAmt, 0)
-
-  const { mutate: createInvoice, isPending: creating, error: createError } = useMutation({
-    mutationFn: () => billingService.createInvoice({
-      visit_id: visitId,
-      line_items: lineItems
-        .filter(li => li.description && li.amount)
-        .map(li => ({ description: li.description, amount: parseFloat(li.amount) })),
-      discount: discountAmt,
-    }),
-    onSuccess: (inv) => {
-      setInvoice(inv)
-      setStep('confirm')
-    },
-  })
 
   const balance = Number(invoice?.balance ?? invoice?.total ?? 0)
   const payingNow = amount === '' ? balance : Number(amount)
@@ -198,11 +155,6 @@ function VisitBilling({ visitId }: { visitId: string }) {
     }
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [step, invoice?.id])
-
-  const addRow = () => setLineItems(prev => [...prev, { description: '', amount: '' }])
-  const updateRow = (i: number, field: 'description' | 'amount', val: string) =>
-    setLineItems(prev => prev.map((r, idx) => idx === i ? { ...r, [field]: val } : r))
-  const removeRow = (i: number) => setLineItems(prev => prev.filter((_, idx) => idx !== i))
 
   return (
     <div className="p-6 max-w-3xl space-y-6">
@@ -272,7 +224,7 @@ function VisitBilling({ visitId }: { visitId: string }) {
                 <StatusBadge kind="bill" status={openBill.status} />
               </div>
               {openBill.line_items?.map((li, i) => (
-                <SumRow key={i} label={li.description} value={`₹${Number(li.amount).toFixed(2)}`} />
+                <SumRow key={i} label={li.service_code ? `${li.description} (${li.service_code})` : li.description} value={`₹${Number(li.amount).toFixed(2)}`} />
               ))}
               <SumRow label="Paid" value={`₹${Number(openBill.paid_amount).toFixed(2)}`} />
               {Number(openBill.balance) > 0 && (
@@ -283,78 +235,10 @@ function VisitBilling({ visitId }: { visitId: string }) {
               )}
             </div>
           )}
-          <div className="bg-white rounded-xl border border-gray-200 overflow-hidden">
-            <div className="px-5 py-3 bg-gray-50 border-b border-gray-200 flex items-center justify-between">
-              <h2 className="text-sm font-semibold text-gray-700">Invoice Line Items</h2>
-              <button onClick={addRow} className="text-xs text-primary hover:underline font-medium">+ Add Row</button>
-            </div>
-
-            <div className="divide-y divide-gray-100">
-              {lineItems.map((row, i) => {
-                const isFixedFee = i === 0 && consultationFeeFixed && !billHasConsultation
-                return (
-                  <div key={i} className={`flex items-center gap-3 px-5 py-3 ${isFixedFee ? 'bg-blue-50/50' : ''}`}>
-                    <input aria-label={`Service, line ${i + 1}`}
-                      value={row.description}
-                      onChange={e => updateRow(i, 'description', e.target.value)}
-                      readOnly={isFixedFee}
-                      placeholder="Service description"
-                      className={`flex-1 border rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-primary/30 ${isFixedFee ? 'border-blue-200 bg-blue-50 text-blue-800 cursor-default' : 'border-gray-300'}`}
-                    />
-                    <div className="relative w-32">
-                      <span className="absolute left-3 top-1/2 -translate-y-1/2 text-gray-400 text-sm">₹</span>
-                      <input aria-label={`Amount, line ${i + 1}`}
-                        value={row.amount}
-                        onChange={e => updateRow(i, 'amount', e.target.value)}
-                        readOnly={isFixedFee}
-                        placeholder="0.00"
-                        type="number"
-                        min="0"
-                        className={`w-full pl-6 pr-3 py-2 border rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-primary/30 ${isFixedFee ? 'border-blue-200 bg-blue-50 text-blue-800 font-semibold cursor-default' : 'border-gray-300'}`}
-                      />
-                    </div>
-                    {isFixedFee ? (
-                      <span title="Set by doctor's profile" className="text-blue-400 text-xs select-none w-4">🔒</span>
-                    ) : lineItems.length > 1 ? (
-                      <button aria-label={`Remove line ${i + 1}`} onClick={() => removeRow(i)} className="text-gray-400 hover:text-red-500">
-                        <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                          <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M6 18L18 6M6 6l12 12" />
-                        </svg>
-                      </button>
-                    ) : <span className="w-4" />}
-                  </div>
-                )
-              })}
-            </div>
-
-            {/* Summary */}
-            <div className="px-5 py-4 bg-gray-50 border-t border-gray-200 space-y-2">
-              <SumRow label="Subtotal" value={`₹${subtotal.toFixed(2)}`} />
-              <div className="flex items-center justify-between">
-                <label htmlFor="billing-discount" className="text-sm text-gray-500">Discount (₹)</label>
-                <input id="billing-discount" value={discount} onChange={e => setDiscount(e.target.value)} type="number" min="0"
-                  className="w-28 text-right border border-gray-300 rounded-lg px-3 py-1.5 text-sm focus:outline-none focus:ring-2 focus:ring-primary/30" />
-              </div>
-              <p className="text-xs text-gray-400">GST is worked out per line from the service tariff when the charges are added.</p>
-              <div className="flex items-center justify-between pt-2 border-t border-gray-200">
-                <span className="font-semibold text-gray-900">Total</span>
-                <span className="text-xl font-bold text-primary">₹{total.toFixed(2)}</span>
-              </div>
-            </div>
-          </div>
-
-          {createError && (
-            <div role="alert" className="rounded-lg border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700">
-              {(createError as { response?: { data?: { detail?: string } } })?.response?.data?.detail ?? 'Could not add the charges.'}
-            </div>
+          {visit && openBill !== undefined && (
+            <ChargesForm visit={visit} openBill={invoice?.source === 'visit' ? invoice : openBill}
+              onAdded={bill => { setInvoice(bill); setStep('confirm'); qc.invalidateQueries({ queryKey: ['billing', 'open', visitId] }) }} />
           )}
-          <button
-            onClick={() => createInvoice()}
-            disabled={creating || lineItems.every(li => !li.amount)}
-            className="w-full bg-primary text-white py-3 rounded-lg text-sm font-medium hover:bg-primary/90 disabled:opacity-50"
-          >
-            {creating ? 'Creating Invoice…' : 'Generate Invoice & Proceed to Payment'}
-          </button>
         </>
       )}
 
@@ -450,7 +334,7 @@ function BillSummary({ invoice }: { invoice: Invoice }) {
       <h2 className="font-semibold text-gray-900">Invoice Summary</h2>
       <div className="space-y-1">
         {invoice.line_items?.map((li: any, i: number) => (
-          <SumRow key={i} label={li.batch ? `${li.description} (batch ${li.batch}, exp ${li.expiry || '-'})` : li.description} value={`₹${parseFloat(li.amount).toFixed(2)}`} />
+          <SumRow key={i} label={li.batch ? `${li.description} (batch ${li.batch}, exp ${li.expiry || '-'})` : li.service_code ? `${li.description} (${li.service_code})` : li.description} value={`₹${parseFloat(li.amount).toFixed(2)}`} />
         ))}
       </div>
       <div className="pt-2 border-t border-gray-100 space-y-1">

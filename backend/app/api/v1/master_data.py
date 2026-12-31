@@ -1087,7 +1087,7 @@ async def update_lab_test(
             value = value.strip() or None
         setattr(item, field, value)
     # A-13: a price change starts a new general-plan price from today (tenant time).
-    await tariff.sync_lab_test_price(session, item, created_by=actor_id(current_user))
+    await tariff.sync_lab_test_price(session, item, created_by=actor_id(current_user), price_given="price" in changes)
     record_audit(
         session,
         current_user=current_user,
@@ -1113,7 +1113,7 @@ async def deactivate_lab_test(
         raise HTTPException(status_code=404, detail="Lab test not found")
     if item.is_active:
         item.is_active = False
-        await tariff.sync_lab_test_price(session, item, created_by=actor_id(current_user))  # A-13
+        await tariff.sync_lab_test_price(session, item, created_by=actor_id(current_user), price_given=False)  # A-13
         record_audit(
             session,
             current_user=current_user,

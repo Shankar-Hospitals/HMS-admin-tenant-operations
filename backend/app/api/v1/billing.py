@@ -66,7 +66,7 @@ from app.schemas.invoice import (
     RefundCreate,
     VisitStatement,
 )
-from app.services import billing_controls, billing_worklist, worklist
+from app.services import billing_controls, billing_worklist, tariff, worklist
 from app.services.invoice_lines import (
     LineInput,
     add_lines,
@@ -360,8 +360,9 @@ async def create_invoice(
     """Add charges to the visit's consolidated bill (A-14), opening the bill if the visit has none.
 
     Each line may name a tariff ``service_id`` (its SAC and GST rate are used) or give a free-text description
-    and amount (GST from ``gst_rate``, default 0). A bill-level ``discount`` is spread over the new lines before
-    GST. GST is always computed from the lines: a non-zero ``tax`` is refused.
+    and amount (GST from ``gst_rate``, default 0), which needs the right to type charges (HMS-R043). A service without
+    an amount is charged at today's price for the visit's rate plan and facility. A bill-level ``discount`` is spread
+    over the new lines before GST. GST is always computed from the lines: a non-zero ``tax`` is refused.
     """
     visit = await session.get(Visit, payload.visit_id)
     if not visit:
@@ -372,16 +373,32 @@ async def create_invoice(
         raise HTTPException(status_code=422, detail="At least one line is required")
 
     patient = await session.get(Patient, visit.patient_id)
+    today, may_type = await tariff.tenant_today(session), await tariff.may_type_charges(session, current_user)
     inputs: list[LineInput] = []
+    overridden: list[dict] = []
     for item in payload.line_items:
         service = await session.get(Service, item.service_id) if item.service_id else None
         if item.service_id and (service is None or not service.is_active):
             raise HTTPException(status_code=422, detail="Service not found or inactive")
+        given = item.rate if item.rate is not None else item.amount or None
+        if service is None and not may_type:
+            raise HTTPException(status_code=403, detail="Choose the charge from the price list. Your role cannot type one")
+        rate = given
+        if service is not None:         # HMS-R043: the price list decides, not the cashier
+            quote = await tariff.resolve_price(session, service.id, rate_plan_id=visit.rate_plan_id,
+                                               facility_id=visit.facility_id, on=today)
+            if quote is None and (given is None or not may_type):
+                raise HTTPException(status_code=422, detail=f"{service.name} has no price today. Add it to the price list")
+            if quote is not None and given is not None and tariff.money(given) != quote.amount and not may_type:
+                raise HTTPException(status_code=403, detail=f"The price of {service.name} is {quote.amount}. Your role cannot charge another")
+            rate = quote.amount if given is None else given
+            if quote is not None and tariff.money(rate) != quote.amount:
+                overridden.append({"service": service.code, "list_price": str(quote.amount), "charged": str(tariff.money(rate))})
         source = service.category if service and service.category in ("consultation", "lab", "procedure", "package") else "other"
         inputs.append(LineInput(
-            description=item.description or (service.name if service else "Charge"),
+            description=(item.description if may_type else None) or (service.name if service else "Charge"),
             qty=Decimal(str(item.qty)),
-            rate=Decimal(str(item.rate if item.rate is not None else item.amount)),
+            rate=Decimal(str(rate or 0)),
             gst_rate=Decimal(str(service.gst_rate)) if service else Decimal(str(item.gst_rate or 0)),
             hsn_sac=(service.sac_hsn if service else item.hsn_sac),
             service_id=service.id if service else None,
@@ -409,6 +426,7 @@ async def create_invoice(
         new_value={
             "lines_added": [{"description": li.description, "total": str(li.total), "gst_rate": str(li.gst_rate)}
                             for li in added],
+            **({"other_than_list_price": overridden} if overridden else {}),
             "discount": str(payload.discount),
             "total": str(bill.total),
             "status": bill.status,

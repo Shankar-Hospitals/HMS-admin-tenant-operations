@@ -52,6 +52,8 @@ class VisitRead(PatientIdentity):
     department_name: Optional[str] = None
     rate_plan_id: Optional[uuid.UUID] = None  # A-13: plan this visit is priced under
     doctor_consultation_fee: Optional[float] = None  # pre-filled on billing page (tariff price, A-13)
+    # HMS-R043: the bill is not paid and the doctor has not called the patient yet: ``warn`` or ``block`` (GET /visits)
+    payment_notice: Optional[str] = None
     # Queue token fields (today's token, if any)
     priority: Optional[str] = None      # a key of queue_sla.PRIORITY_ORDER
     token_no: Optional[int] = None      # today's queue token number

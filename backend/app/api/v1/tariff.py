@@ -15,28 +15,37 @@ import uuid
 from datetime import date
 from typing import Optional
 
-from fastapi import APIRouter, Depends, HTTPException, Query, status
-from sqlalchemy import or_, select
+from fastapi import APIRouter, Depends, HTTPException, Query, Response, status
+from sqlalchemy import case, literal, or_, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.dependencies import require_role
 from app.db.engine import get_session
+from app.models.tenant.doctor import Doctor
 from app.models.tenant.facility import Facility
+from app.models.tenant.lab_test_master import LabTestMaster
+from app.models.tenant.patient import Patient
 from app.models.tenant.tariff import RatePlan, Service, ServicePrice
+from app.models.tenant.visit import Visit
 from app.schemas.tariff import (
+    BillingRules,
+    Catalogue,
+    CatalogueItem,
     PriceQuoteRead,
     RatePlanCreate,
     RatePlanRead,
     RatePlanUpdate,
     ServiceCreate,
+    ServicePriceChange,
     ServicePriceCreate,
     ServicePriceEnd,
     ServicePriceRead,
     ServiceRead,
     ServiceUpdate,
+    VisitRatePlan,
 )
-from app.services import tariff
+from app.services import hospital_settings, tariff, worklist
 from app.services.appointment_status import actor_id
 from app.services.audit_service import record_audit
 
@@ -129,6 +138,8 @@ async def list_services(
     category: Optional[str] = Query(None, max_length=20),
     include_inactive: bool = False,
     limit: int = Query(100, ge=1, le=500),
+    page: worklist.Page = 1,
+    response: Response = None,
     session: AsyncSession = Depends(get_session),
     _: dict = Depends(require_reader),
 ):
@@ -140,7 +151,10 @@ async def list_services(
     if q.strip():
         like = f"%{q.strip()}%"
         stmt = stmt.where(or_(Service.code.ilike(like), Service.name.ilike(like)))
-    return (await session.execute(stmt.order_by(Service.category, Service.name).limit(limit))).scalars().all()
+    rows = await worklist.fetch(session, stmt, order_by=(Service.category, Service.name), key=Service.id, page=page,
+                                page_size=limit, response=response)
+    prices = await tariff.general_prices(session, [s.id for s in rows], await tariff.tenant_today(session))
+    return [ServiceRead.model_validate(s).model_copy(update={"price": prices.get(s.id)}) for s in rows]
 
 
 @router.post("/services", response_model=ServiceRead, status_code=status.HTTP_201_CREATED)
@@ -223,6 +237,43 @@ async def add_service_price(
     return row
 
 
+@router.post("/services/{service_id}/price-changes", response_model=ServicePriceRead, status_code=status.HTTP_201_CREATED)
+async def change_service_price(
+    service_id: uuid.UUID,
+    payload: ServicePriceChange,
+    session: AsyncSession = Depends(get_session),
+    current_user: dict = Depends(require_writer),
+):
+    """HMS-R043: a new price from today or a later day. Bills already made keep the price they were made with."""
+    service = await session.get(Service, service_id)
+    if service is None:
+        raise HTTPException(status_code=404, detail="Service not found")
+    today = await tariff.tenant_today(session)
+    if payload.effective_from < today:
+        raise HTTPException(status_code=422, detail="A new price starts today or later")
+    plan = (await tariff.require_assignable_plan(session, payload.rate_plan_id) if payload.rate_plan_id
+            else await tariff.default_plan(session))
+    if plan is None:
+        raise HTTPException(status_code=409, detail="This hospital has no general rate plan")
+    if payload.facility_id is not None and await session.get(Facility, payload.facility_id) is None:
+        raise HTTPException(status_code=422, detail="Facility not found")
+    before = await tariff.resolve_price(session, service.id, rate_plan_id=plan.id, facility_id=payload.facility_id,
+                                        on=payload.effective_from)
+    row = await tariff.change_price(session, service, payload.price, rate_plan_id=plan.id, facility_id=payload.facility_id,
+                                    on=payload.effective_from, created_by=actor_id(current_user))
+    if plan.is_default and payload.facility_id is None and payload.effective_from == today:
+        # The older columns, for whatever still reads them. A later start is read from the price list on its day.
+        if service.doctor_id and (doctor := await session.get(Doctor, service.doctor_id)):
+            doctor.consultation_fee = payload.price
+        if service.lab_test_id and (test := await session.get(LabTestMaster, service.lab_test_id)):
+            test.price = payload.price
+    record_audit(session, current_user=current_user, action="PRICE_CHANGE", resource_type="service_price",
+                 resource_id=row.id, old_value={"price": str(before.amount)} if before else None,
+                 new_value=_snapshot(row, _PRICE_FIELDS))
+    await session.commit()
+    return row
+
+
 @router.post("/prices/{price_id}/end", response_model=ServicePriceRead)
 async def end_service_price(
     price_id: uuid.UUID,
@@ -264,3 +315,73 @@ async def price_quote(
                           facility_id=quote.facility_id, service_price_id=quote.service_price_id,
                           price=quote.amount, effective_from=quote.effective_from,
                           effective_to=quote.effective_to, fell_back_to_general=quote.fell_back_to_general)
+
+
+# ── billing from the price list (HMS-R043) ────────────────────────────────────
+
+@router.get("/catalogue", response_model=Catalogue)
+async def billing_catalogue(
+    visit_id: uuid.UUID,
+    q: str = Query("", max_length=100),
+    limit: int = Query(20, ge=1, le=50),
+    session: AsyncSession = Depends(get_session),
+    current_user: dict = Depends(require_reader),
+):
+    """Active services at today's price for the visit's rate plan and facility. The visit's doctor comes first."""
+    visit = await session.get(Visit, visit_id)
+    if visit is None:
+        raise HTTPException(status_code=404, detail="Visit not found")
+    stmt = select(Service).where(Service.is_active.is_(True))
+    if q.strip():
+        stmt = stmt.where(or_(Service.code.icontains(q.strip(), autoescape=True), Service.name.icontains(q.strip(), autoescape=True)))
+    own = case((Service.doctor_id == visit.doctor_id, 0), else_=1) if visit.doctor_id else literal(1)
+    services = list(await session.scalars(stmt.order_by(own, Service.name, Service.id).limit(limit)))
+    prices = await tariff.prices_for(session, services, rate_plan_id=visit.rate_plan_id, facility_id=visit.facility_id,
+                                     on=await tariff.tenant_today(session))
+    return Catalogue(
+        rate_plan_id=visit.rate_plan_id, may_type_charges=await tariff.may_type_charges(session, current_user),
+        items=[CatalogueItem(id=s.id, code=s.code, name=s.name, category=s.category, gst_rate=s.gst_rate,
+                             doctor_id=s.doctor_id, price=prices.get(s.id)) for s in services])
+
+
+@router.put("/visits/{visit_id}/rate-plan", response_model=VisitRatePlan)
+async def set_visit_rate_plan(
+    visit_id: uuid.UUID,
+    payload: VisitRatePlan,
+    session: AsyncSession = Depends(get_session),
+    current_user: dict = Depends(require_role("billing_officer", "hospital_admin")),
+):
+    """The rate plan of a patient, from this visit on. Charges already on a bill keep their price."""
+    visit = await session.get(Visit, visit_id)
+    if visit is None:
+        raise HTTPException(status_code=404, detail="Visit not found")
+    await tariff.require_assignable_plan(session, payload.rate_plan_id)
+    patient = await session.get(Patient, visit.patient_id)
+    old = {"visit": _json(visit.rate_plan_id), "patient": _json(patient.rate_plan_id)}
+    visit.rate_plan_id = patient.rate_plan_id = payload.rate_plan_id
+    record_audit(session, current_user=current_user, action="UPDATE", resource_type="rate_plan_assignment",
+                 resource_id=visit.id, patient_id=patient.id, visit_id=visit.id, old_value=old,
+                 new_value={"visit": str(payload.rate_plan_id), "patient": str(payload.rate_plan_id)})
+    await session.commit()
+    return payload
+
+
+@router.get("/billing-rules", response_model=BillingRules)
+async def read_billing_rules(session: AsyncSession = Depends(get_session), _: dict = Depends(require_reader)):
+    return BillingRules(typed_charges=await hospital_settings.get_setting(session, hospital_settings.BILL_FREE_TEXT))
+
+
+@router.put("/billing-rules", response_model=BillingRules)
+async def save_billing_rules(
+    payload: BillingRules,
+    session: AsyncSession = Depends(get_session),
+    current_user: dict = Depends(require_writer),
+):
+    """Who may type a charge that is not on the price list: billing only, or reception too."""
+    old = await hospital_settings.get_setting(session, hospital_settings.BILL_FREE_TEXT)
+    await hospital_settings.set_setting(session, hospital_settings.BILL_FREE_TEXT, payload.typed_charges,
+                                        updated_by=actor_id(current_user))
+    record_audit(session, current_user=current_user, action="UPDATE", resource_type="billing_rules", resource_id=None,
+                 old_value={"typed_charges": old}, new_value=payload.model_dump())
+    await session.commit()
+    return payload

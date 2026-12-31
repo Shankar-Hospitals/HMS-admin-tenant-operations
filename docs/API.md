@@ -208,6 +208,32 @@ Endpoints:
 - Every step is audited (`DISCOUNT`, `REQUEST_DISCOUNT`, `APPROVE_*`, `REJECT_*`, `REQUEST_CANCEL`, `CANCEL`,
   `CREDIT_NOTE`, `REFUND`).
 
+## Prices on screen and billing from them (HMS-R043)
+
+Page `/admin/tariff` (hospital admin). Tariff readers are the hospital admin, billing officer and receptionist.
+
+- `POST /api/v1/tariff/services/{id}/price-changes` (hospital admin): `price`, `effective_from` (today or later, else 422),
+  optional `rate_plan_id` (default: the general plan) and `facility_id`. The price in force ends the day before; one
+  planned for later stays; a price that starts the same day is corrected. A general price from today is also written to
+  the doctor's fee or the lab test.
+- `GET /api/v1/tariff/services` now takes `page` with `limit`, answers `X-Total-Count`, and gives today's general `price`.
+- `GET /api/v1/tariff/catalogue?visit_id=&q=&limit=20`: what can be charged on this visit at today's price for its rate
+  plan and facility, the visit's doctor first. `price` is null where there is none. `may_type_charges` is for this user.
+- `PUT /api/v1/tariff/visits/{visit_id}/rate-plan` (billing officer, hospital admin): `rate_plan_id`, kept on the visit and
+  the patient. Charges already on a bill keep their price.
+- `GET`, `PUT /api/v1/tariff/billing-rules`: `typed_charges` is `billing` (default: billing officer and hospital admin) or
+  `counter` (reception too). PUT: hospital admin.
+- `POST /api/v1/billing`: a line with `service_id` and no amount is charged at the list price. **Changed:** a line without a
+  service, or at another price than the list, is 403 for a user without that right. A service with no price today is 422,
+  unless a user with the right gives the amount. A price other than the list is written to the audit log.
+- Bill lines carry `details.service_code`; it is also in `line_items`, on the statement and on the PDF.
+- Editing a doctor or lab test changes its price only when the fee or price itself was sent. `consultation_fee` of a doctor
+  is today's price from the list.
+- `PATCH /api/v1/departments/{id}`: `payment_rule` is `warn` (default), `block` or `off` (BD-06). `GET /api/v1/visits` gives
+  `payment_notice` (`warn`, `block` or null) for a patient still to see the doctor with an unpaid visit bill. With `block`,
+  calling the patient in and starting the consultation answer **402**. An emergency token is never held back, and a visit
+  without a bill counts as nothing to pay.
+
 ## Money screens (HMS-R042)
 
 - **No double payment or refund.** `POST /billing/{id}/pay` and `/payments` take an optional `expected_paid` (the bill's

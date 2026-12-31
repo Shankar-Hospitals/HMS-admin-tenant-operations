@@ -28,6 +28,7 @@ const LabResultsPage = lazyPage(() => import('@/features/doctor/LabResultsPage')
 const OpinionRequestsPage = lazyPage(() => import('@/features/opinions/OpinionRequestsPage'))
 const BillingPage = lazyPage(() => import('@/features/billing/BillingPage'))
 const BillingApprovalsPage = lazyPage(() => import('@/features/billing/BillingApprovalsPage'))
+const TariffPage = lazyPage(() => import('@/features/admin/TariffPage'))
 const DiscountLimitsPage = lazyPage(() => import('@/features/billing/DiscountLimitsPage'))
 const CashShiftPage = lazyPage(() => import('@/features/billing/CashShiftPage'))
 const MisReportsPage = lazyPage(() => import('@/features/reports/MisReportsPage'))
@@ -162,6 +163,7 @@ function AppRoutes() {
             <Route path="/reports/mis" element={<RoleGuard allowed={['billing_officer', 'operations_manager', ...ADMIN]}><MisReportsPage /></RoleGuard>} />
             <Route path="/cash-shift" element={<RoleGuard allowed={['receptionist', 'billing_officer', 'nurse', 'pharmacist', 'operations_manager', ...ADMIN]}><CashShiftPage /></RoleGuard>} />
             <Route path="/billing/approvals" element={<FeatureGuard feature="billing"><RoleGuard allowed={BILLING}><BillingApprovalsPage /></RoleGuard></FeatureGuard>} />
+            <Route path="/admin/tariff" element={<RoleGuard allowed={ADMIN}><TariffPage /></RoleGuard>} />
             <Route path="/billing/discount-limits" element={<FeatureGuard feature="billing"><RoleGuard allowed={ADMIN}><DiscountLimitsPage /></RoleGuard></FeatureGuard>} />
             <Route path="/indent" element={<RoleGuard allowed={INDENT}><RequisitionsPage /></RoleGuard>} />
             <Route path="/admin/doctors" element={<RoleGuard allowed={ADMIN}><DoctorsAdminPage /></RoleGuard>} />
