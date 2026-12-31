@@ -93,7 +93,7 @@ export default function MisReportsPage() {
         <label className="text-sm text-gray-700">To
           <input aria-label="To date" type="date" value={end} min={start} onChange={e => setEnd(e.target.value)} className="mt-1 block rounded-md border px-3 py-2" />
         </label>
-        <div role="tablist" className="ml-auto flex gap-1">
+        <div role="tablist" className="flex flex-wrap gap-1 sm:ml-auto">
           {tabs.map(t => (
             <button key={t.id} role="tab" aria-selected={tab === t.id} onClick={() => setTab(t.id)}
               className={`rounded-md px-3 py-2 text-sm font-medium ${tab === t.id ? 'bg-blue-600 text-white' : 'bg-gray-100 text-gray-700 hover:bg-gray-200'}`}>
