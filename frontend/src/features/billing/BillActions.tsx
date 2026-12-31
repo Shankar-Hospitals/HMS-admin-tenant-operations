@@ -3,6 +3,7 @@ import { useState } from 'react'
 import { Link } from 'react-router-dom'
 import { useMutation, useQuery } from '@tanstack/react-query'
 import { billingService, type BillPayment, type CreditNote } from '@/services/clinicalService'
+import { tariffService } from '@/services/tariffService'
 import type { Invoice } from '@/types/common'
 import ConfirmDialog from '@/components/shared/ConfirmDialog'
 import FormField from '@/components/shared/FormField'
@@ -132,6 +133,7 @@ function ReturnDialog({ invoice, onClose, onDone }: ActionProps) {
     },
     gcTime: 0,
   })
+  const rules = useQuery({ queryKey: ['tariff', 'rules'], queryFn: tariffService.rules })
   const save = useMutation({
     mutationFn: (reason: string) => billingService.returnMoney(invoice.id, {
       reason,
@@ -139,7 +141,9 @@ function ReturnDialog({ invoice, onClose, onDone }: ActionProps) {
       ...(method && { refund_method: method }),
       expected_refunded: invoice.refunded_amount ?? '0',
     }),
-    onSuccess: note => onDone(`Return ${rupees(note.refund_amount ?? note.total)} to the patient (${methodLabel(note.refund_method)}). Credit note ${note.credit_note_number}.`),
+    onSuccess: note => onDone(note.refunds?.length && note.refunds.every(r => r.status === 'pending')
+      ? `HMS is sending ${rupees(note.refund_amount ?? note.total)} back online. Payments and refunds below shows when it is done. Credit note ${note.credit_note_number}.`
+      : `Return ${rupees(note.refund_amount ?? note.total)} to the patient (${methodLabel(note.refund_method)}). Credit note ${note.credit_note_number}.`),
   })
   const lines = (facts.data?.lines ?? []).map(line => ({ ...line, open: paise(line.total) - credited(facts.data!.notes, line.id) })).filter(line => line.open > 0)
   const wrongLine = (line: typeof lines[number]) => Number(amounts[line.id] || 0) < 0 || paise(amounts[line.id] || 0) > line.open
@@ -175,7 +179,7 @@ function ReturnDialog({ invoice, onClose, onDone }: ActionProps) {
               <option value="">The way it was paid</option><option value="cash">Cash</option><option value="upi">UPI</option><option value="card">Card</option>
             </select>
           </FormField>
-          <p>{online ? 'This was paid online. HMS records the refund and the credit note; the money itself has to be sent back in Razorpay.' : 'Money given back at the counter is taken from your open cash shift.'}</p>
+          <p>{online ? rules.data?.online_refunds === 'automatic' ? 'This was paid online. HMS sends the money back through the account that took it.' : 'This was paid online. HMS records the refund and the credit note; the money itself has to be sent back in Razorpay.' : 'Money given back at the counter is taken from your open cash shift.'}</p>
         </div>
       </ListState>
     </ConfirmDialog>

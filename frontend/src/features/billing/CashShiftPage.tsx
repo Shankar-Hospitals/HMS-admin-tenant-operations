@@ -9,6 +9,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { cashShiftService } from '@/services/cashShiftService'
 import ListTable from '@/components/shared/ListTable'
 import PageHeader from '@/components/shared/PageHeader'
+import { ACCOUNT_LABELS, rupees } from './money'
 
 const MODES = ['cash', 'upi', 'card', 'insurance']
 const REPORT_ROLES = ['billing_officer', 'hospital_admin']
@@ -86,6 +87,22 @@ export default function CashShiftPage() {
           <ul className="text-sm text-gray-700">
             {Object.entries(report.data.collections_by_mode).map(([m, v]) => <li key={m} className="capitalize">{m}: ₹{v}</li>)}
           </ul>
+          {/* Only where a department has an account of its own. */}
+          {report.data.accounts?.some(a => a.account !== 'hospital') && (
+            <div className="space-y-1 pt-2">
+              <h3 className="text-sm font-semibold text-gray-900">By payment account</h3>
+              <ListTable className="w-full text-sm">
+                <thead className="text-left text-xs text-gray-600"><tr>{['Account', 'Collected', 'Of which online', 'Refunded', 'Net'].map(h => <th key={h} className="py-1 pr-3 font-medium">{h}</th>)}</tr></thead>
+                <tbody>
+                  {report.data.accounts.map(a => (
+                    <tr key={a.account}>
+                      {[ACCOUNT_LABELS[a.account] ?? a.account, ...[a.collected, a.collected_online, a.refunded, a.net].map(rupees)].map((v, i) => <td key={i} className="py-1 pr-3">{v}</td>)}
+                    </tr>
+                  ))}
+                </tbody>
+              </ListTable>
+            </div>
+          )}
         </div>
       )}
     </div>

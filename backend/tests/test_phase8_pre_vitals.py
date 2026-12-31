@@ -20,6 +20,7 @@ from app.api.v1.vitals import record_vitals
 from app.api.v1.visits import list_visits
 from app.db.base import Base
 from app.models.tenant.audit_log import AuditLog
+from app.models.tenant.invoice import Invoice  # HMS-R043: the unpaid flag on the visit list
 from app.models.tenant.lab_order import LabOrder
 from app.models.tenant.patient import Patient
 from app.models.tenant.patient_allergy import HospitalSetting
@@ -40,6 +41,7 @@ _TABLES = [
     AuditLog.__table__,
     QueueToken.__table__,
     LabOrder.__table__,
+    Invoice.__table__,
 ]
 
 

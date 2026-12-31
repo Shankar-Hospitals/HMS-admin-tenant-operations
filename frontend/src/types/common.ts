@@ -348,6 +348,8 @@ export interface Invoice {
   refunded_amount?: string
   /** HMS-R042: overpaid after a move to a cheaper doctor. */
   refund_due?: string
+  /** HMS-R044: when charges are added, the bill that got the lab tests, if it is another one. */
+  lab_bill_id?: string | null
   cancel_reason?: string | null
 }
 

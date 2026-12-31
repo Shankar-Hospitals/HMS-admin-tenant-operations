@@ -44,7 +44,7 @@ def two_hospitals():
 
 
 def test_each_hospital_gets_its_own_key_id(two_hospitals, monkeypatch):
-    async def _credentials(*, session, tenant_id, environment):
+    async def _credentials(*, session, tenant_id, environment, provider="razorpay"):
         return f"rzp_live_{str(tenant_id)[:8]}", {"key_secret": f"secret-{tenant_id}"}, None
     monkeypatch.setattr(razorpay_keys, "get_razorpay_credentials", _credentials)
 

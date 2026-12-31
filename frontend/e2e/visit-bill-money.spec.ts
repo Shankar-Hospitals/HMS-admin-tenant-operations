@@ -68,7 +68,7 @@ test('a split payment is taken in two ways, and part and then all of it is retur
   await page.getByRole('button', { name: 'Return money' }).click()
   await dialog.getByLabel('Why is the money returned?').fill('Visit not needed')
   await dialog.getByRole('button', { name: 'Return ₹449.50' }).click()
-  await expect(page.getByText('₹500.00 was returned to the patient.')).toBeVisible()
+  await expect(page.getByText('Closed with a refund of ₹500.00.')).toBeVisible()
   await expect(page.getByRole('button', { name: 'Return money' })).toHaveCount(0)
 })
 

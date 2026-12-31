@@ -132,7 +132,9 @@ async def ensure_route(session: AsyncSession, visit, consultation, current_user:
     prescription = (await session.execute(select(Prescription).options(selectinload(Prescription.items)).where(Prescription.visit_id == visit.id).with_for_update())).scalar_one_or_none()
     lab_orders = (await session.execute(select(LabOrder).where(LabOrder.visit_id == visit.id, LabOrder.facility_id == visit.facility_id).with_for_update())).scalars().all()
     eligible_labs = [order for order in lab_orders if order.status not in {"completed", "rejected"} and order.tests]
-    invoice = await session.scalar(select(Invoice).where(Invoice.visit_id == visit.id).order_by(Invoice.created_at.desc()).limit(1).with_for_update())
+    invoice = await session.scalar(select(Invoice).where(Invoice.visit_id == visit.id).order_by(
+        (Invoice.status.in_(("draft", "pending", "partially_paid")) & (Invoice.total > Invoice.paid_amount)).desc(),    # HMS-R044: a visit can have two bills
+        Invoice.created_at.desc()).limit(1).with_for_update())
     sources: list[tuple[str, str | None, uuid.UUID | None, list[uuid.UUID] | None]] = []
     if prescription and (prescription.items or prescription.medicines):
         sources.append(("PHARMACY", "prescription", prescription.id, None))

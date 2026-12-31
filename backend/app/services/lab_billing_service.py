@@ -4,12 +4,14 @@ import uuid
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy import select
 
-from app.models.tenant.invoice import Invoice
+from app.db.engine import tenant_schema_var
+from app.models.tenant.invoice import LAB_BILL_SOURCE, Invoice, InvoiceLine
 from app.models.tenant.patient import Patient
 from app.models.tenant.visit import Visit
 from app.models.tenant.tariff import Service
 from app.services.audit_service import record_audit
 from app.services.invoice_lines import LineInput, add_lines, d, open_visit_bill, visit_has_line
+from app.services.razorpay_keys import LAB, has_own_account
 from app.services.tariff import DEFAULT_SAC
 
 
@@ -54,9 +56,20 @@ async def create_lab_invoice_if_needed(
                 "has no server-snapshotted price and cannot be billed."
             )
 
-    bill = await open_visit_bill(session, visit, uhid=uhid)  # locks the visit row
-    if await visit_has_line(session, visit_id, "lab", f"{lab_order_id}:"):
-        return bill
+    # HMS-R044: where the lab has its own payment account its charges are on a bill of their own.
+    own_bill = await has_own_account(session, tenant_schema_var.get(), LAB)
+    if own_bill:
+        await open_visit_bill(session, visit, create=False)     # locks the visit row
+        billed = await session.scalar(select(Invoice).join(InvoiceLine, InvoiceLine.invoice_id == Invoice.id).where(
+            Invoice.visit_id == visit_id, Invoice.status.not_in(("cancelled", "refunded")), InvoiceLine.source == "lab",
+            InvoiceLine.source_ref.like(f"{lab_order_id}:%")).limit(1))
+        if billed is not None:      # perhaps on the visit's bill, from before the lab had its account
+            return billed
+        bill = await open_visit_bill(session, visit, uhid=uhid, source=LAB_BILL_SOURCE)
+    else:
+        bill = await open_visit_bill(session, visit, uhid=uhid)  # locks the visit row
+        if await visit_has_line(session, visit_id, "lab", f"{lab_order_id}:"):
+            return bill
 
     lines: list[LineInput] = []
     for n, test in enumerate(tests, start=1):

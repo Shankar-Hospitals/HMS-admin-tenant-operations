@@ -2,6 +2,7 @@
 import { useEffect, useState, type FormEvent, type ReactNode } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import Dialog from '@/components/shared/Dialog'
+import { useAuthStore } from '@/features/auth/authStore'
 import FormField from '@/components/shared/FormField'
 import ListState from '@/components/shared/ListState'
 import ListTable from '@/components/shared/ListTable'
@@ -274,7 +275,9 @@ function Rules() {
   const qc = useQueryClient()
   const rules = useQuery({ queryKey: ['tariff', 'rules'], queryFn: tariffService.rules })
   const departments = useQuery({ queryKey: ['departments', false], queryFn: () => departmentService.list() })
-  const saveTyped = useMutation({ mutationFn: (who: TypedCharges) => tariffService.saveRules(who), onSuccess: () => qc.invalidateQueries({ queryKey: ['tariff'] }) })
+  const saveTyped = useMutation({ mutationFn: (rule: Parameters<typeof tariffService.saveRules>[0]) => tariffService.saveRules(rule), onSuccess: () => qc.invalidateQueries({ queryKey: ['tariff'] }) })
+  const saveOnline = useMutation({ mutationFn: tariffService.saveRules, onSuccess: () => qc.invalidateQueries({ queryKey: ['tariff'] }) })
+  const onlinePayments = useAuthStore(state => state.hasFeature('razorpay'))
   const savePayment = useMutation({
     mutationFn: ({ id, rule }: { id: string; rule: PaymentRule }) => departmentService.update(id, { payment_rule: rule }),
     onSuccess: () => qc.invalidateQueries({ queryKey: ['departments'] }),
@@ -285,7 +288,7 @@ function Rules() {
         <h2 className="font-semibold text-gray-900">Charges that are not on the price list</h2>
         <ListState list={rules} isEmpty={!rules.data} what="This setting" empty={null}>
           <FormField label="Who may type a charge, or another price">
-            <select value={rules.data?.typed_charges} disabled={saveTyped.isPending} onChange={e => saveTyped.mutate(e.target.value as TypedCharges)} className={field}>
+            <select value={rules.data?.typed_charges} disabled={saveTyped.isPending} onChange={e => saveTyped.mutate({ typed_charges: e.target.value as TypedCharges })} className={field}>
               <option value="billing">Billing and hospital admins only</option>
               <option value="counter">Reception too</option>
             </select>
@@ -293,6 +296,21 @@ function Rules() {
         </ListState>
         <Refused error={saveTyped.error} fallback="The setting was not saved." />
       </section>
+      {onlinePayments && (
+        <section className="space-y-3 rounded-xl border border-gray-200 bg-white p-5">
+          <h2 className="font-semibold text-gray-900">Refunds of money that was paid online</h2>
+          <ListState list={rules} isEmpty={!rules.data} what="This setting" empty={null}>
+            <FormField label="Who sends the money back">
+              <select value={rules.data?.online_refunds} disabled={saveOnline.isPending} onChange={e => saveOnline.mutate({ online_refunds: e.target.value as 'manual' | 'automatic' })} className={field}>
+                <option value="manual">Billing, by hand in Razorpay</option>
+                <option value="automatic">HMS, as soon as the credit note is saved</option>
+              </select>
+            </FormField>
+          </ListState>
+          <p className="text-sm text-gray-700">HMS uses the account that took the payment. A refund that Razorpay refuses waits on the Billing page under To return.</p>
+          <Refused error={saveOnline.error} fallback="The setting was not saved." />
+        </section>
+      )}
       <section className="space-y-3 rounded-xl border border-gray-200 bg-white p-5">
         <h2 className="font-semibold text-gray-900">When the bill is not paid before the doctor</h2>
         <p className="text-sm text-gray-700">This looks at the hospital bill of the visit, not at pharmacy bills. Emergency patients are never held back.</p>

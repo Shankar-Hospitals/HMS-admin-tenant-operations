@@ -517,7 +517,7 @@ exported).
 facility → tenant → 30 min. Expiry keeps the current "did not present" status (never "refused").
 **Acceptance criteria:** lab and pharmacy steps on the same visit get different deadlines when configured.
 
-### [ ] A-43 Payment provider per facility and department — after A-16, A-39 — high-risk: payments
+### [x] A-43 Payment provider per department (done in HMS-R044; per facility is open) — after A-16, A-39 — high-risk: payments
 Needs acceptance criteria written first (planning step). Direction: payment connections gain optional
 `facility_id` and `department` (OPD, PHARMACY, LAB); resolver from A-39 picks the most specific active
 connection; settlement and shift reports (A-16) split by connection.
@@ -1090,6 +1090,16 @@ rate plans, and billing rules. The bill page has a service picker; the server se
 **Fixed on the way:** renaming a doctor, or editing a lab test, put an older price back over a newer one on the price list.
 **Out of scope:** a price for one branch can be set by API only (the page shows it). There is no lab test page yet. Finance
 must sign off the opening tariff.
+
+### [x] HMS-R044 A payment account for the pharmacy and the lab
+Covers A-43 by department. Razorpay accounts for pharmacy and lab next to the hospital's, a lab bill of its own where the
+lab has one, refunds through the account that took the money, and the day-end report by account. Rules are in `docs/API.md`,
+"Payment accounts by department (HMS-R044)". Migration 0145. Nothing changes until an account is added or
+`online_refunds` is set to `automatic`. To go back, disable the department's account: new bills use the hospital's.
+**BD-16 default used, not confirmed:** B, by department with separate bills.
+**Fixed on the way:** the connection test was a stub, so a LIVE account could not be enabled from its page.
+**Out of scope:** an account per branch; other providers than Razorpay; a package that contains lab tests stays on the
+hospital bill. A real Razorpay test account must be tried before go-live. The worker needs a restart.
 
 ## Track A — Billing (weeks 3–6)
 

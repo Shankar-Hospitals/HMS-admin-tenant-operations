@@ -77,6 +77,7 @@ class PaymentRead(BaseModel):
     status: str
     transaction_reference: Optional[str] = None
     gateway: Optional[str] = None
+    account: Optional[str] = None       # HMS-R044: hospital (also null) | pharmacy | lab
     paid_at: datetime
 
     model_config = {"from_attributes": True}
@@ -120,6 +121,7 @@ class BillingWorkItem(PatientIdentity):
     # HMS-R011: collected for a visit cancelled at the desk; HMS-R042: or overpaid after a move to a cheaper doctor
     refund_due: Decimal = Decimal("0")
     visit_cancelled: bool = False
+    refund_failed: bool = False     # HMS-R044: Razorpay refused to return money of this bill
     receipt_number: Optional[str] = None
     created_at: datetime
 
@@ -157,6 +159,8 @@ class InvoiceRead(BaseModel):
     cancel_reason: Optional[str] = None
     cancelled_by: Optional[uuid.UUID] = None
     cancel_approved_by: Optional[uuid.UUID] = None
+    # HMS-R044, ``POST /billing`` only: lab charges sent with others went to this bill, of the lab's own account
+    lab_bill_id: Optional[uuid.UUID] = None
     created_at: datetime
 
     model_config = {"from_attributes": True}
@@ -302,6 +306,21 @@ class CreditNoteLineRead(BaseModel):
     model_config = {"from_attributes": True}
 
 
+class RefundPartRead(BaseModel):
+    id: uuid.UUID
+    amount: Decimal
+    payment_method: Optional[str] = None
+    account: Optional[str] = None
+    status: str
+    failure: Optional[str] = None
+
+    model_config = {"from_attributes": True}
+
+
+class RefundByHand(BaseModel):
+    note: str = Field(min_length=3, max_length=500)
+
+
 class CreditNoteRead(BaseModel):
     id: uuid.UUID
     credit_note_number: str
@@ -318,6 +337,7 @@ class CreditNoteRead(BaseModel):
     # HMS-R042: the money given back. Less than ``total`` when a part-paid bill was closed.
     refund_amount: Optional[Decimal] = None
     refund_method: Optional[str] = None
+    refunds: List["RefundPartRead"] = []        # HMS-R044: more than one when several online payments are returned
     lines: List[CreditNoteLineRead] = []
 
     model_config = {"from_attributes": True}

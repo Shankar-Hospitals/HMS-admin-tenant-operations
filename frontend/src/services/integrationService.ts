@@ -16,6 +16,7 @@ export interface SupportedProvider {
 export interface IntegrationConnection {
   id: string; provider: string; capability: string; environment: string; status: string
   connection_name: string | null; public_configuration: Record<string, string>; credential_version?: number
+  endpoint_id?: string; last_error?: string | null
 }
 
 export interface CommunicationRoutes {
@@ -36,5 +37,5 @@ export const integrationService = {
   rotateSecret: (provider: string, payload: { environment: string; credential_type: string; secret: string }) => apiClient.post(`/integrations/connections/${provider}/rotate`, payload).then(response => response.data),
   enable: (provider: string, environment?: string) => apiClient.post(`/integrations/connections/${provider}/enable`, undefined, { params: { environment } }).then(response => response.data),
   disable: (provider: string, environment?: string) => apiClient.post(`/integrations/connections/${provider}/disable`, undefined, { params: { environment } }).then(response => response.data),
-  test: (provider: string, payload: { environment: string; credential_type: string }) => apiClient.post(`/integrations/connections/${provider}/test`, payload).then(response => response.data),
+  test: (provider: string, payload: { environment: string; credential_type: string }) => apiClient.post<{ success: boolean; error?: string | null }>(`/integrations/connections/${provider}/test`, payload).then(response => response.data),
 }

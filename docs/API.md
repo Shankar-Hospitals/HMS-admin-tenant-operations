@@ -234,6 +234,33 @@ Page `/admin/tariff` (hospital admin). Tariff readers are the hospital admin, bi
   calling the patient in and starting the consultation answer **402**. An emergency token is never held back, and a visit
   without a bill counts as nothing to pay.
 
+## Payment accounts by department (HMS-R044)
+
+- **Accounts.** Next to the hospital's Razorpay connection (`razorpay`) a hospital can add `razorpay_pharmacy` and
+  `razorpay_lab` (capability `payment`, the same fields). A department without an enabled account uses the hospital's. One
+  that is enabled but incomplete answers 409; its money never goes to another account. No account per branch yet.
+- **Which bill, which account.** Pharmacy bills belong to the pharmacy account, lab bills to the lab account, the rest to the
+  hospital's. The account is stored on the online order (`invoices.payment_account`), the payment and the refund (`account`;
+  empty means hospital). Sync, webhook and refund use the stored one, also when the set-up changed meanwhile.
+- **Lab bill.** With a lab account enabled, lab charges go on a bill of their own, `source` `visit_lab`, one open per visit.
+  `POST /billing` with lab services and other charges makes both bills, spreads the discount over them, and returns the
+  visit bill with `lab_bill_id`. Lab charges billed before stay where they are. A package stays on the hospital bill.
+- **Webhook.** Each connection has its own address, `POST /api/v1/integrations/webhooks/razorpay/{endpoint_id}`, and secret.
+  An order of another account is 400. `refund.failed` is handled too; both events must be chosen in Razorpay.
+- `POST /billing/{id}/resend-pos` (now also billing officer) makes the online order when the bill has none, or when its order
+  is paid and money is owed again. Two calls at once make one order. 502 when Razorpay does not accept it.
+- `PUT /tariff/billing-rules` `online_refunds`: `manual` (default, HMS only records the refund) or `automatic`. Each rule may be
+  sent alone. With `automatic` a credit note that returns online money sends it to Razorpay from the worker, through the
+  account that took it, over several payments when one is not enough. `GET .../credit-notes` lists them as `refunds`
+  (`status` `pending`, `completed`, `failed`; `failure`).
+- `POST /billing/refunds/{refund_id}/retry` sends a failed refund again; `.../returned-by-hand` `{note}` closes it. Billing
+  officer and hospital admin, audited, 409 unless it failed. `GET /billing/worklist?state=to_refund` lists these bills
+  (`refund_failed`).
+- The day-end report has `accounts`: `collected`, `refunded`, their `_online` part and `net` for each account, counter money
+  included. Refunds not made yet are not in it.
+- `POST /integrations/connections/{provider}/test` now really tests a Razorpay connection (`success`, `error`). A LIVE one can
+  be enabled only after its present keys passed.
+
 ## Money screens (HMS-R042)
 
 - **No double payment or refund.** `POST /billing/{id}/pay` and `/payments` take an optional `expected_paid` (the bill's

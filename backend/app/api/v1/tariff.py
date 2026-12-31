@@ -366,9 +366,12 @@ async def set_visit_rate_plan(
     return payload
 
 
+_RULES = {"typed_charges": hospital_settings.BILL_FREE_TEXT, "online_refunds": hospital_settings.ONLINE_REFUNDS}
+
+
 @router.get("/billing-rules", response_model=BillingRules)
 async def read_billing_rules(session: AsyncSession = Depends(get_session), _: dict = Depends(require_reader)):
-    return BillingRules(typed_charges=await hospital_settings.get_setting(session, hospital_settings.BILL_FREE_TEXT))
+    return BillingRules(**{field: await hospital_settings.get_setting(session, key) for field, key in _RULES.items()})
 
 
 @router.put("/billing-rules", response_model=BillingRules)
@@ -377,11 +380,13 @@ async def save_billing_rules(
     session: AsyncSession = Depends(get_session),
     current_user: dict = Depends(require_writer),
 ):
-    """Who may type a charge that is not on the price list: billing only, or reception too."""
-    old = await hospital_settings.get_setting(session, hospital_settings.BILL_FREE_TEXT)
-    await hospital_settings.set_setting(session, hospital_settings.BILL_FREE_TEXT, payload.typed_charges,
-                                        updated_by=actor_id(current_user))
+    """``typed_charges``: who may type a charge that is not on the price list, billing only or reception too.
+    ``online_refunds``: whether HMS sends refunds of online payments to Razorpay itself (HMS-R044)."""
+    changes, old = payload.model_dump(exclude_none=True), {}
+    for field, value in changes.items():
+        old[field] = await hospital_settings.get_setting(session, _RULES[field])
+        await hospital_settings.set_setting(session, _RULES[field], value, updated_by=actor_id(current_user))
     record_audit(session, current_user=current_user, action="UPDATE", resource_type="billing_rules", resource_id=None,
-                 old_value={"typed_charges": old}, new_value=payload.model_dump())
+                 old_value=old, new_value=changes)
     await session.commit()
-    return payload
+    return await read_billing_rules(session=session, _=current_user)

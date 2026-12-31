@@ -31,6 +31,8 @@ export interface DayEndReport {
   total_variance: string
   not_in_shift_by_mode: Record<string, string>
   not_in_shift_total: string
+  /** HMS-R044: money by payment account. */
+  accounts?: { account: string; collected: string; collected_online: string; refunded: string; refunded_online: string; net: string }[]
   dues_total?: string
   dues_count?: number
 }

@@ -12,6 +12,7 @@ from app.core.health import write_worker_heartbeat
 from app.worker.jobs import default_jobs
 from app.services.notification_delivery import NotificationDelivery
 from app.services.disruptions import DisruptionReplyHandler
+from app.services.payment_refunds import OnlineRefunds
 from app.services.patient_otp_delivery import PatientOtpDelivery
 from app.services.picture_suggestions import PictureSuggester
 from app.worker.outbox_consumer import HandlerRegistry, OutboxConsumer
@@ -31,6 +32,7 @@ class Worker:
         delivery.register(registry)          # notification.requested / notification.sms_fallback (A-05)
         PatientOtpDelivery(session_factory=session_factory).register(registry)   # patient.otp_requested (A-08)
         DisruptionReplyHandler(session_factory=session_factory).register(registry)  # notification.reply_received (A-12)
+        OnlineRefunds(session_factory=session_factory).register(registry)   # refund.requested (HMS-R044)
         self.suggester = PictureSuggester(session_factory=session_factory)
         self.suggester.register(registry)    # picture.suggestion_requested (A-60)
         self.consumer = OutboxConsumer(session_factory=session_factory, registry=registry)

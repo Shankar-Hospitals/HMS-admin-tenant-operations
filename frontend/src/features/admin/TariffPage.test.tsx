@@ -33,7 +33,7 @@ describe('Services and prices (HMS-R043)', () => {
     tariff.plans.mockResolvedValue([general])
     tariff.prices.mockResolvedValue([price('a', '100.00', shift(-30), shift(-1)), price('b', '120.00', shift(0), shift(4)), price('c', '150.00', shift(5), null)])
     tariff.changePrice.mockResolvedValue({} as never)
-    tariff.rules.mockResolvedValue({ typed_charges: 'billing' })
+    tariff.rules.mockResolvedValue({ typed_charges: 'billing', online_refunds: 'manual' })
     departments.list.mockResolvedValue([{ id: 'd1', name: 'Medicine', is_active: true, payment_rule: 'warn' }])
     departments.update.mockResolvedValue({} as never)
   })
@@ -83,7 +83,7 @@ describe('Services and prices (HMS-R043)', () => {
     fireEvent.change(await screen.findByLabelText('Medicine'), { target: { value: 'block' } })
     await waitFor(() => expect(departments.update).toHaveBeenCalledWith('d1', { payment_rule: 'block' }))
     fireEvent.change(screen.getByLabelText('Who may type a charge, or another price'), { target: { value: 'counter' } })
-    await waitFor(() => expect(tariff.saveRules).toHaveBeenCalledWith('counter'))
+    await waitFor(() => expect(tariff.saveRules).toHaveBeenCalledWith({ typed_charges: 'counter' }))
   })
 
   it('keeps the general plan in use', async () => {
