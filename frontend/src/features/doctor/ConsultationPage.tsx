@@ -34,6 +34,8 @@ import ConsultationVersionHistory from './ConsultationVersionHistory'
 import PatientHistoryPanel from './PatientHistoryPanel'
 import PatientSidebar from './PatientSidebar'
 import VitalsSummary from './VitalsSummary'
+import WithNurseList from './WithNurseList'
+import { NoVitalsBadge, VitalsSkippedNotice } from '@/components/shared/SkipVitals'
 import { useConsultationLayout } from './useConsultationLayout'
 import PatientScreenControl from '@/features/patient-screen/PatientScreenControl'
 import PicturePanel from '@/features/patient-screen/PicturePanel'
@@ -195,13 +197,6 @@ export default function ConsultationPage() {
   const inConsultationVisits = useMemo(() => openVisits.filter(v => v.status === 'IN_CONSULTATION'), [openVisits])
   const visits = openVisits.filter(v => v.status !== 'IN_CONSULTATION')
 
-  // Count of patients still being prepared by nurse
-  const { data: preparingVisits = [] } = useQuery({
-    queryKey: ['visits', 'IN_PRE_VITAL'],
-    queryFn: () => visitService.list({ status: 'IN_PRE_VITAL' }),
-    refetchInterval: 30_000,
-  })
-
   // All statuses that come after consultation (completed for the day)
   // Only history: the doctor's own actions and its interval refresh it, live updates do not.
   const finishedList = useQuery({
@@ -221,7 +216,13 @@ export default function ConsultationPage() {
   })
 
   const onUpdate = useRefreshSoon(refetch)
-  useWebSocket('visit:update', onUpdate)
+  useWebSocket('visit:update', message => {
+    onUpdate()
+    // HMS-R045: vitals taken while the patient is already here come onto the open chart.
+    const { event, visit_id: id } = (message ?? {}) as { event?: string; visit_id?: string }
+    if (event !== 'vitals_recorded' || !id || openVisitId.current !== id) return
+    void vitalsService.get(id).then(taken => { if (openVisitId.current === id) setVitals(taken) }, () => undefined)
+  })
 
   const {
     register,
@@ -590,11 +591,6 @@ export default function ConsultationPage() {
             </span>
           )}
         </h2>
-        {preparingVisits.length > 0 && (
-          <p className="text-xs text-amber-600 mt-0.5">
-            ⏳ {preparingVisits.length} patient{preparingVisits.length > 1 ? 's' : ''} being prepared by nurse
-          </p>
-        )}
       </div>
       <div className="bg-white rounded-xl border border-gray-200 overflow-hidden">
         <div className="divide-y divide-gray-100">
@@ -614,6 +610,7 @@ export default function ConsultationPage() {
                 <span className="font-medium text-gray-900">{v.patient_name}</span>
                 <PriorityBadge priority={v.priority} />
                 <VitalFlags flags={v.vital_flags} compact />
+                <NoVitalsBadge skip={v.vitals_skip} />
                 {v.payment_notice && <span className="rounded bg-amber-100 px-1.5 py-0.5 text-xs font-semibold text-amber-900">{v.payment_notice === 'block' ? 'Not paid: send to billing' : 'Not paid'}</span>}
               </div>
               <PatientIdentityLine patient={v} />
@@ -640,6 +637,8 @@ export default function ConsultationPage() {
           ))}
         </div>
       </div>
+
+      <WithNurseList alreadyHere={openVisits} />
 
       <WaitingForTestList visits={inConsultationVisits} selectedId={selectedVisit?.id} onOpen={v => keepNotesThen(v, resumeVisit)} onCallBackIn={v => keepNotesThen(v, callBackIn)} />
 
@@ -772,6 +771,7 @@ export default function ConsultationPage() {
         </div>
         {layout.failed && !selectedVisit && <p role="alert" className="text-sm text-red-700">The layout could not be changed. Try again.</p>}
         {selectedVisit && <VitalFlags flags={vitals?.flags ?? selectedVisit.vital_flags} />}
+        {selectedVisit && <VitalsSkippedNotice skip={selectedVisit.vitals_skip} taken={vitals?.status === 'completed'} />}
 
         {!selectedVisit && completionSummary ? (
           <div role="status" className="bg-emerald-50 border border-emerald-200 rounded-xl p-8 space-y-3">

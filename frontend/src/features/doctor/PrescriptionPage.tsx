@@ -15,6 +15,7 @@ import { visitService, consultationService, vitalsService } from '@/services/vis
 import { prescriptionService, SAFETY_OVERRIDE_REQUIRED, type MedicineItemCreate, type SafetyWarning } from '@/services/clinicalService'
 import SafetyWarningsDialog from './SafetyWarningsDialog'
 import PatientSidebar from './PatientSidebar'
+import { VitalsSkippedNotice } from '@/components/shared/SkipVitals'
 import { useConsultationLayout } from './useConsultationLayout'
 import TemplateBar from './TemplateBar'
 import { usePrescriptionDraft } from './usePrescriptionDraft'
@@ -647,6 +648,7 @@ export default function PrescriptionPage() {
       </div>
 
       {visit && <PatientHeader patient={visit} as="h2" />}
+      <VitalsSkippedNotice skip={visit?.vitals_skip} taken={vitals?.status === 'completed'} />
 
       {locked && (
         <div role="status" className="bg-emerald-50 border border-emerald-200 rounded-xl p-4 text-sm text-emerald-800 flex items-start justify-between gap-3">

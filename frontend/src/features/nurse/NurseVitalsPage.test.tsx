@@ -12,7 +12,7 @@ vi.mock('@/features/procedures/ProcedurePanels', () => ({ ProcedureNurseQueue: (
 vi.mock('@/services/nurseDeptService', () => ({ nurseDeptService: { myDepartments: vi.fn().mockResolvedValue([]) } }))
 vi.mock('@/services/visitService', () => ({
   visitService: { list: vi.fn() },
-  vitalsService: { get: vi.fn(), record: vi.fn(), requirementsFor: vi.fn() },
+  vitalsService: { get: vi.fn(), record: vi.fn(), requirementsFor: vi.fn(), skipAllowed: vi.fn().mockResolvedValue(false), skip: vi.fn() },
 }))
 
 const visit = {
@@ -192,5 +192,34 @@ describe('Nurse vitals form by department (HMS-R037)', () => {
     expect(vi.mocked(vitalsService.record).mock.calls[0][0].not_taken).toEqual({ weight: 'Patient refused', pulse: 'Plaster on arm' })
     fireEvent.click(await screen.findByText('Test Patient'))
     expect(await screen.findByLabelText('Weight not taken, reason')).toHaveValue('')
+  })
+})
+
+describe('Sending a patient on without vitals (HMS-R045)', () => {
+  it('is offered to a senior nurse, and the vitals can still be completed afterwards', async () => {
+    expect(screen.queryByRole('button', { name: /Care cannot wait/ })).not.toBeInTheDocument()
+    cleanup()
+    let current: object = visit
+    vi.mocked(vitalsService.skipAllowed).mockResolvedValue(true)
+    vi.mocked(vitalsService.skip).mockImplementation(async () => {
+      current = { ...visit, status: 'WAITING_FOR_DOCTOR', vitals_skip: { at: '2026-12-31T04:30:00Z', by_name: 'Nurse One', reason: 'URGENT', taken_later: false } }
+    })
+    vi.mocked(visitService.list).mockImplementation(async params => (params?.vitals_owed ? [current] : []) as never)
+    render(
+      <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
+        <MemoryRouter><NurseVitalsPage /></MemoryRouter>
+      </QueryClientProvider>,
+    )
+    fireEvent.click(await screen.findByText('Test Patient'))
+    fill('pulse', '104')
+    fireEvent.click(await screen.findByRole('button', { name: /Care cannot wait/ }))
+    fireEvent.change(screen.getByLabelText('Reason'), { target: { value: 'URGENT' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Send without vitals' }))
+    expect(await screen.findByText('Sent without vitals')).toBeInTheDocument()
+    expect(vi.mocked(vitalsService.skip).mock.calls[0][0]).toEqual({ visitId: 'visit-1', reason: 'URGENT', note: undefined })
+    expect(document.querySelector<HTMLInputElement>('[name="pulse"]')).toHaveValue(104)     // what was typed is still there
+    expect(screen.queryByRole('button', { name: /Care cannot wait/ })).not.toBeInTheDocument()
+    fireEvent.click(screen.getByRole('button', { name: 'Complete Vitals' }))
+    expect(await screen.findByText(/^Not complete yet\. Complete:/)).toBeInTheDocument()
   })
 })

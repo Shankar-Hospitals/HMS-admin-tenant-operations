@@ -1,6 +1,6 @@
 import type { Measurement, VitalLevels, VitalRule } from '@/lib/vitalRequirements'
 import apiClient from './apiClient'
-import type { Visit, VisitStatus, VisitTestWait, Vitals, Consultation } from '@/types/common'
+import type { SkipReason, Visit, VisitStatus, VisitTestWait, Vitals, Consultation } from '@/types/common'
 
 export interface VisitCreate {
   patient_id: string
@@ -89,7 +89,7 @@ export interface VisitToCover {
 
 export const visitService = {
   /** Today's visits plus older open ones, today's first; one page, the largest the server gives (HMS-R004). */
-  list: (params?: { patient_id?: string; status?: string; department_id?: string; open_only?: boolean; date_from?: string; date_to?: string; page?: number; page_size?: number }) =>
+  list: (params?: { patient_id?: string; status?: string; department_id?: string; open_only?: boolean; vitals_owed?: boolean; date_from?: string; date_to?: string; page?: number; page_size?: number }) =>
     apiClient.get<Visit[]>('/visits', { params: { page_size: 200, ...params } }).then(r => r.data),
 
   get: (id: string) =>
@@ -130,12 +130,24 @@ export const vitalsService = {
   setRules: (rules: VitalRule[]) =>
     apiClient.put<{ rules: VitalRule[] }>('/vitals/requirements', { rules }).then(r => r.data.rules),
 
+  // HMS-R045: to the doctor without vitals, and who may decide that
+  skip: ({ visitId, ...body }: { visitId: string; reason: SkipReason; note?: string }) =>
+    apiClient.post(`/vitals/${visitId}/skip`, body).then(() => undefined),
+  skipAllowed: () =>
+    apiClient.get<{ allowed: boolean }>('/vitals/skip-allowed').then(r => r.data.allowed),
+  skipRule: () =>
+    apiClient.get<VitalsSkipRule>('/vitals/skip-rule').then(r => r.data),
+  saveSkipRule: (rule: VitalsSkipRule) =>
+    apiClient.put<VitalsSkipRule>('/vitals/skip-rule', rule).then(r => r.data),
+
   // A-49: abnormal-vitals ranges (flag below `low`, above `high`; null turns a bound off)
   flagRanges: () =>
     apiClient.get<{ ranges: VitalFlagRanges }>('/vitals/flag-ranges').then(r => r.data.ranges),
   setFlagRanges: (ranges: VitalFlagRanges) =>
     apiClient.put<{ ranges: VitalFlagRanges }>('/vitals/flag-ranges', { ranges }).then(r => r.data.ranges),
 }
+
+export interface VitalsSkipRule { enabled: boolean; nurse_ids: string[] }
 
 export type VitalFlagRanges = Record<string, { low: number | null; high: number | null }>
 

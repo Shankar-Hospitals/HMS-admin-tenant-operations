@@ -172,6 +172,10 @@ export interface VisitTestWait {
   back_at?: string | null
 }
 
+/** HMS-R045: why a patient went to the doctor without vitals. */
+export const SKIP_REASONS = { URGENT: 'Care cannot wait', REFUSED: 'Patient refused', NOT_NEEDED: 'Not needed for this visit', OTHER: 'Other reason' } as const
+export type SkipReason = keyof typeof SKIP_REASONS
+
 export interface Visit {
   // HMS-R034: who the patient is (lib/patientLabel)
   uhid?: string | null
@@ -199,6 +203,8 @@ export interface Visit {
   test_wait?: VisitTestWait | null
   /** HMS-R043: the bill is not paid; with `block` the patient cannot be called in. */
   payment_notice?: 'warn' | 'block' | null
+  /** HMS-R045: sent to the doctor without vitals; they may have been taken afterwards. */
+  vitals_skip?: { at: string; by_name?: string | null; reason: SkipReason; note?: string | null; taken_later: boolean } | null
 }
 
 export interface Vitals {

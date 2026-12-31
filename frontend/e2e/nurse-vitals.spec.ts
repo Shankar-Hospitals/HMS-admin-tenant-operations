@@ -86,6 +86,33 @@ test.describe.serial('Nurse vitals draft and handoff', () => {
     if (fixture) runFixture('cleanup', JSON.stringify(fixture))
   })
 
+  test('the doctor sees a patient without vitals, with a reason, and the nurse takes them later (HMS-R045)', async ({ page, request }) => {
+    const own = JSON.parse(runFixture('seed')) as Fixture
+    try {
+      const nurseHeaders = await authHeaders(request, own.nurse_username, own.nurse_password)
+      expect((await request.post(`/api/v1/vitals/${own.visit_id}/skip`, { headers: nurseHeaders, data: { reason: 'URGENT' } })).status()).toBe(403)
+      await login(page, own.doctor_username, own.doctor_password, /doctor\/consultation/)
+      await page.getByRole('button', { name: /With the nurse/ }).click()
+      await page.getByRole('button', { name: 'See without vitals' }).click()
+      await page.getByLabel('Reason').selectOption({ label: 'Care cannot wait' })
+      await page.getByLabel('Note (optional)').fill('Chest pain')
+      await page.getByRole('button', { name: 'Send without vitals' }).click()
+      await expect(page.getByText('No vitals', { exact: true })).toBeVisible()
+      await page.getByRole('button', { name: /call in/i }).click()
+      await expect(page.getByText('Vitals not taken')).toBeVisible()
+      const vitals = {
+        visit_id: own.visit_id, status: 'completed', temperature: 37, pulse: 104, respiratory_rate: 18, bp_systolic: 120, bp_diastolic: 80,
+        spo2: 98, pain_score: 2, height: 170, weight: 70, blood_glucose: 96, chief_complaint: 'Chest pain', known_no_allergies: true,
+        general_condition: 'Stable', level_of_consciousness: 'Alert', nurse_notes: 'Taken in the doctor\'s room',
+      }
+      expect((await request.post('/api/v1/vitals', { headers: nurseHeaders, data: vitals })).status()).toBe(201)
+      await expect(page.getByText('Vitals were taken later')).toBeVisible()
+      await expect(page.getByText('120/80')).toBeVisible()
+    } finally {
+      runFixture('cleanup', JSON.stringify(own))
+    }
+  })
+
   test('saves a partial draft with status draft and restores it', async ({ page, request }) => {
     await login(page, fixture.nurse_username, fixture.nurse_password, /nurse\/vitals/)
     await expect(page.getByText('Nurse Vitals Patient')).toBeVisible()

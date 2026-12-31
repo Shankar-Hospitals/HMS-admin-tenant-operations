@@ -13,6 +13,7 @@ import CertificateTemplatesCard from './CertificateTemplatesCard'
 import VitalFlagRangesCard from './VitalFlagRangesCard'
 import VitalRequirementsCard from './VitalRequirementsCard'
 import CriticalLabLimitsCard from './CriticalLabLimitsCard'
+import VitalsSkipCard from './VitalsSkipCard'
 import LabVerificationCard from './LabVerificationCard'
 import UhidSettingsCard from './UhidSettingsCard'
 import { Check, Palette, UploadCloud } from 'lucide-react'
@@ -182,6 +183,7 @@ export default function BrandingPage() {
       <PrivacyNoticeCard />
       <CertificateTemplatesCard />
       <VitalRequirementsCard />
+      <VitalsSkipCard />
       <VitalFlagRangesCard />
       <CriticalLabLimitsCard />
       <LabVerificationCard />

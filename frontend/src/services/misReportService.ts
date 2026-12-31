@@ -26,11 +26,18 @@ export interface NoShowFigures { booked: number; attended: number; no_show: numb
 export interface NoShowGroup extends NoShowFigures { key: string; name: string }
 export interface NoShowReport extends MisMeta { totals: NoShowFigures; by_doctor: NoShowGroup[]; by_channel: NoShowGroup[] }
 
+export interface SkippedGroup { key: string | null; name: string; visits: number; skipped: number; taken_later: number; share?: string | null }
+export interface VitalsSkippedReport extends MisMeta {
+  visits: number; skipped: number; taken_later: number; share: string | null
+  by_department: SkippedGroup[]; by_person: SkippedGroup[]; by_reason: SkippedGroup[]
+}
+
 const get = <T,>(path: string, params: MisRange) => apiClient.get<T>(`/reports/mis/${path}`, { params }).then(r => r.data)
 
 export const misReportService = {
   census: (params: MisRange) => get<CensusReport>('opd-census', params),
   revenue: (params: MisRange) => get<RevenueReport>('revenue', params),
   collections: (params: MisRange) => get<CollectionsReport>('collections', params),
+  vitalsSkipped: (params: MisRange) => get<VitalsSkippedReport>('vitals-skipped', params),
   noShows: (params: MisRange) => get<NoShowReport>('no-shows', params),
 }

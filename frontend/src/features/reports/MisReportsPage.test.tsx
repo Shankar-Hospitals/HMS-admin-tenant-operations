@@ -5,7 +5,7 @@ import MisReportsPage from './MisReportsPage'
 import { misReportService } from '@/services/misReportService'
 
 vi.mock('@/services/misReportService', () => ({
-  misReportService: { census: vi.fn(), revenue: vi.fn(), collections: vi.fn(), noShows: vi.fn() },
+  misReportService: { census: vi.fn(), revenue: vi.fn(), collections: vi.fn(), noShows: vi.fn(), vitalsSkipped: vi.fn() },
 }))
 let role = 'hospital_admin'
 vi.mock('@/features/auth/authStore', () => ({
@@ -49,5 +49,21 @@ describe('MisReportsPage (A-20)', () => {
     expect(screen.queryByRole('tab', { name: 'Collections' })).not.toBeInTheDocument()
     expect(screen.getByRole('tab', { name: 'No-shows' })).toBeInTheDocument()
     await waitFor(() => expect(service.revenue).not.toHaveBeenCalled())
+  })
+
+  it('counts who was sent on without vitals, for the hospital admin only (HMS-R045)', async () => {
+    const row = { key: 'x', visits: 50, skipped: 3, taken_later: 1 }
+    service.vitalsSkipped.mockResolvedValue({ ...meta, visits: 50, skipped: 3, taken_later: 1, share: '6.0',
+      by_department: [{ ...row, name: 'Cardiology', share: '6.0' }], by_person: [{ ...row, name: 'Nurse One' }], by_reason: [{ ...row, name: 'Care cannot wait' }] })
+    renderPage()
+    fireEvent.click(screen.getByRole('tab', { name: 'Vitals skipped' }))
+    expect(await screen.findByText('Nurse One')).toBeInTheDocument()
+    expect(screen.getAllByText('6.0%')).toHaveLength(2)
+    cleanup()
+    for (role of ['billing_officer', 'operations_manager']) {
+      renderPage()
+      expect(screen.queryByRole('tab', { name: 'Vitals skipped' })).not.toBeInTheDocument()
+      cleanup()
+    }
   })
 })

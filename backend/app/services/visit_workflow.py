@@ -83,10 +83,14 @@ class VisitWorkflowService:
         new_status: Any,
         changed_by: str | uuid.UUID | None,
         source: VisitTransitionSource | str,
+        *,
+        without_vitals: bool = False,
     ) -> Any:
+        """``without_vitals`` (HMS-R045) opens the one way round the nurse; only ``services/vitals_skip.py`` uses it."""
         previous_status = VisitStatus.normalize(getattr(visit, "status", None))
         next_status = VisitStatus.normalize(new_status)
-        if not VisitWorkflowService.can_transition(previous_status, next_status):
+        skips_nurse = without_vitals and (previous_status, next_status) == (VisitStatus.WAITING_FOR_NURSE, VisitStatus.WAITING_FOR_DOCTOR)
+        if not skips_nurse and not VisitWorkflowService.can_transition(previous_status, next_status):
             raise ValueError(
                 f"Invalid visit transition from '{previous_status.value}' to '{next_status.value}'"
             )
@@ -99,7 +103,8 @@ class VisitWorkflowService:
             visit.nurse_called_at = getattr(visit, "nurse_called_at", None) or timestamp
             visit.pre_vital_started_at = getattr(visit, "pre_vital_started_at", None) or timestamp
         elif next_status == VisitStatus.WAITING_FOR_DOCTOR:
-            visit.pre_vital_completed_at = getattr(visit, "pre_vital_completed_at", None) or timestamp
+            if not without_vitals:
+                visit.pre_vital_completed_at = getattr(visit, "pre_vital_completed_at", None) or timestamp
             visit.doctor_queue_at = getattr(visit, "doctor_queue_at", None) or timestamp
         elif next_status == VisitStatus.IN_CONSULTATION:
             visit.doctor_called_at = getattr(visit, "doctor_called_at", None) or timestamp

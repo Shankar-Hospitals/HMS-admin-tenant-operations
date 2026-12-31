@@ -35,6 +35,15 @@ class VisitTestWaitRead(BaseModel):
     back_at: Optional[datetime] = None
 
 
+class VitalsSkipRead(BaseModel):
+    """HMS-R045: the patient went to the doctor without pre-vitals."""
+    at: datetime
+    by_name: Optional[str] = None
+    reason: str
+    note: Optional[str] = None
+    taken_later: bool = False
+
+
 class VisitRead(PatientIdentity):
     id: uuid.UUID
     facility_id: Optional[uuid.UUID] = None
@@ -61,6 +70,7 @@ class VisitRead(PatientIdentity):
     # A-49: advisory abnormal-vitals flags from this visit's recorded vitals (empty when none)
     vital_flags: List[Dict[str, Any]] = []
     test_wait: Optional[VisitTestWaitRead] = None   # A-61: set while the patient is away for a test (GET /visits)
+    vitals_skip: Optional[VitalsSkipRead] = None   # HMS-R045
     # A-17: banner data (GET /visits/{id}); a free follow-up names the paid visit it followed
     follow_up_of_visit_id: Optional[uuid.UUID] = None
     allergies: Optional[List[AllergyRead]] = None

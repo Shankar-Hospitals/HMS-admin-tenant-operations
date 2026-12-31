@@ -11,12 +11,15 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.dependencies import require_role, require_feature
+from app.core.roles import user_holds_sql
 from app.db.engine import get_session
+from app.models.public.user import User
 from app.models.tenant.patient import Patient
 from app.models.tenant.visit import Visit, VisitStatus
 from app.models.tenant.vitals import Vitals
-from app.schemas.vitals import VitalFlagRanges, VitalLevels, VitalRules, VitalsCreate, VitalsRead
-from app.services import hospital_settings, vital_flags, vital_requirements
+from app.schemas.vitals import (VitalFlagRanges, VitalLevels, VitalRules, VitalsCreate, VitalsRead, VitalsSkip, VitalsSkipAllowed,
+                                VitalsSkipRule)
+from app.services import hospital_settings, vital_flags, vital_requirements, vitals_skip
 from app.services.outbox import EventType, emit_event
 from app.services.audit_service import get_audit_request_context, record_audit
 from app.services.visit_workflow import VisitTransitionSource, VisitWorkflowService
@@ -100,6 +103,46 @@ async def get_visit_requirements(visit_id: uuid.UUID, session: AsyncSession = De
     return {"levels": await vital_requirements.levels_for_visit(session, visit, await session.get(Patient, visit.patient_id))}
 
 
+@router.get("/skip-rule", response_model=VitalsSkipRule)
+async def get_skip_rule(session: AsyncSession = Depends(get_session), _: dict = Depends(require_role("hospital_admin"))):
+    """HMS-R045: is skipping pre-vitals on, and which nurses are senior."""
+    return await vitals_skip.get_rule(session)
+
+
+@router.put("/skip-rule", response_model=VitalsSkipRule)
+async def set_skip_rule(payload: VitalsSkipRule, session: AsyncSession = Depends(get_session),
+                        current_user: dict = Depends(require_role("hospital_admin"))):
+    rule = payload.model_dump(mode="json")
+    rule["nurse_ids"] = list(dict.fromkeys(rule["nurse_ids"]))
+    nurses = set(await session.scalars(select(User.id).where(
+        User.id.in_(payload.nurse_ids), User.tenant_name == current_user.get("tenant_schema"), user_holds_sql(User, "nurse")))) if rule["nurse_ids"] else set()
+    if len(nurses) != len(rule["nurse_ids"]):
+        raise HTTPException(status_code=422, detail="Choose nurses of this hospital.")
+    old = await vitals_skip.get_rule(session)
+    await hospital_settings.set_setting(session, vitals_skip.SETTING_KEY, rule, updated_by=uuid.UUID(current_user["sub"]))
+    record_audit(session, current_user=current_user, action="UPDATE", resource_type="vitals_skip_rule",
+                 resource_id=vitals_skip.SETTING_KEY, old_value=old, new_value=rule)
+    await session.commit()
+    return rule
+
+
+@router.get("/skip-allowed", response_model=VitalsSkipAllowed)
+async def get_skip_allowed(session: AsyncSession = Depends(get_session),
+                           current_user: dict = Depends(require_role("nurse", "doctor", "hospital_admin"))):
+    """HMS-R045: whether this user's screen offers to send a patient on without pre-vitals."""
+    return {"allowed": await vitals_skip.why_not(session, current_user) is None}
+
+
+@router.post("/{visit_id}/skip", status_code=status.HTTP_204_NO_CONTENT)
+async def skip_vitals(visit_id: uuid.UUID, payload: VitalsSkip, session: AsyncSession = Depends(get_session),
+                      current_user: dict = Depends(require_role("nurse", "doctor"))):
+    """HMS-R045: the patient's doctor, or a senior nurse, sends the patient to the doctor without pre-vitals."""
+    visit = await vitals_skip.skip(session, visit_id=visit_id, reason=payload.reason, note=payload.note, current_user=current_user)
+    await session.commit()
+    await ws_manager.broadcast(current_user.get("tenant_schema", "public"), "visit:update", {
+        "event": "vitals_skipped", "visit_id": str(visit.id), "status": visit.status})
+
+
 @router.post("", response_model=VitalsRead, status_code=status.HTTP_201_CREATED)
 async def record_vitals(
     payload: VitalsCreate,
@@ -112,8 +155,8 @@ async def record_vitals(
     if not visit:
         raise HTTPException(status_code=404, detail="Visit not found")
 
-    allowed_states = {VisitStatus.WAITING_FOR_NURSE.value, VisitStatus.IN_PRE_VITAL.value}
-    if visit.status not in allowed_states:
+    late = vitals_skip.may_follow(visit)   # HMS-R045: the patient is already in the doctor's queue or with the doctor
+    if visit.status not in vitals_skip.WITH_NURSE and not late:
         raise HTTPException(
             status_code=status.HTTP_409_CONFLICT,
             detail="Pre-vitals can only be recorded while the patient is waiting for nurse assessment or already in pre-vitals.",
@@ -137,7 +180,7 @@ async def record_vitals(
     if payload.status == "completed":
         still = vital_requirements.missing(payload, await vital_requirements.levels_for_visit(session, visit, patient))
         if still:
-            raise HTTPException(status_code=422, detail="Still needed before the patient goes to the doctor: "
+            raise HTTPException(status_code=422, detail=f"Still needed{'' if late else ' before the patient goes to the doctor'}: "
                                 f"{', '.join(still)}. Enter each one, or say why a measurement was not taken.")
     not_taken = vital_requirements.reasons_to_keep(payload)
 
@@ -191,7 +234,7 @@ async def record_vitals(
         )
         session.add(vitals)
 
-    if payload.status == "completed":
+    if payload.status == "completed" and not late:
         try:
             await VisitWorkflowService.transition(
                 session,

@@ -26,9 +26,11 @@ from app.models.tenant.queue_token import QueueToken
 from app.models.tenant.visit import Visit, VisitStatus
 from app.schemas.visit import (
     SendForTest, VisitCoverRead, VisitCreate, VisitDispatch, VisitHandOver, VisitRead, VisitStatusUpdate, VisitTestWaitRead,
+    VitalsSkipRead,
 )
 from app.schemas.tat import VisitTATRead
-from app.services import patient_allergies, patient_labels, patient_merge, payment_gate, tariff, visit_handover, visit_test_wait, vital_flags, worklist
+from app.services import (patient_allergies, patient_labels, patient_merge, payment_gate, tariff, visit_handover, visit_test_wait,
+                          vital_flags, vitals_skip, worklist)
 from app.services.audit_service import record_audit
 from app.services.clinical_visit_access import authorized_clinical_visit, linked_doctor, require_assigned_doctor
 from app.schemas.patient_allergy import AllergyRead
@@ -137,6 +139,7 @@ async def list_visits(
     status_filter: Optional[str] = Query(None, alias="status", description="One status, or several separated by commas"),
     department_id: Optional[uuid.UUID] = Query(None),
     open_only: bool = Query(False),
+    vitals_owed: bool = False,
     date_from: worklist.DateFrom = None,
     date_to: worklist.DateTo = None,
     page: worklist.Page = 1,
@@ -145,7 +148,10 @@ async def list_visits(
     session: AsyncSession = Depends(get_session),
     current_user: dict = Depends(require_role("operations_manager", *ALLOWED_ROLES)),
 ):
-    """One page (HMS-R004): today's visits plus older ones still open; all of them for one patient or a date range."""
+    """One page (HMS-R004): today's visits plus older ones still open; all of them for one patient or a date range.
+
+    ``vitals_owed`` (HMS-R045), next to ``status``: also the patients who went to the doctor without vitals, which can
+    still be taken."""
     # Normalize so case/legacy-alias differences between frontend and backend
     # (e.g. "registered" vs "REGISTERED") never silently return an empty list.
     statuses: set[str] = set()
@@ -159,7 +165,8 @@ async def list_visits(
     if patient_id:
         stmt = stmt.where(Visit.patient_id == patient_id)
     if statuses:
-        stmt = stmt.where(Visit.status.in_(statuses))
+        wanted = Visit.status.in_(statuses)
+        stmt = stmt.where(or_(wanted, vitals_skip.owed()) if vitals_owed else wanted)   # HMS-R045
     if open_only:
         stmt = stmt.where(Visit.closed_at == None)  # noqa: E711
 
@@ -242,6 +249,7 @@ async def list_visits(
     flags_by_visit = await vital_flags.flags_for_visits(session, [v.id for v in rows])   # A-49
     waits = await visit_test_wait.waits_for_visits(session, rows)   # A-61
     unpaid = await payment_gate.notices(session, rows)   # HMS-R043
+    skipped = await vitals_skip.for_visits(session, rows)   # HMS-R045
 
     patients = await worklist.load(session, Patient, (v.patient_id for v in rows))
     doctors = await worklist.load(session, Doctor, (v.doctor_id for v in rows))
@@ -253,6 +261,7 @@ async def list_visits(
     for v in rows:
         item = VisitRead.model_validate(v)
         item.payment_notice = unpaid.get(v.id)
+        item.vitals_skip = VitalsSkipRead(**skipped[v.id]) if v.id in skipped else None
         item.vital_flags = flags_by_visit.get(v.id, [])
         item.test_wait = VisitTestWaitRead(**waits[v.id]) if v.id in waits else None
         patient, doctor, dept = patients.get(v.patient_id), doctors.get(v.doctor_id), departments.get(v.department_id)
@@ -335,6 +344,8 @@ async def get_visit(
     result.allergies = [AllergyRead.model_validate(a) for a in banner["allergies"]]
     result.known_no_allergies = banner["known_no_allergies"]
     result.vital_flags = (await vital_flags.flags_for_visits(session, [visit.id])).get(visit.id, [])   # A-49
+    skipped = await vitals_skip.for_visits(session, [visit])
+    result.vitals_skip = VitalsSkipRead(**skipped[visit.id]) if skipped else None   # HMS-R045
     return result
 
 
