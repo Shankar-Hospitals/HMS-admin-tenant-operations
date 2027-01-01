@@ -1,7 +1,6 @@
 """HMS-R045 (BD-17): a patient goes to the doctor without pre-vitals because care cannot wait.
 
-The patient's own doctor may decide this, and the nurses whom the hospital admin has named as senior. A reason is
-required; it stays on the visit, is audited and shows on the chart. The vitals can still be taken afterwards, while the
+The patient's own doctor or any nurse of the patient's department decides this (decision 1 Jan 2027). A reason is required; it stays on the visit, is audited and shows on the chart. The vitals can still be taken afterwards, while the
 patient waits for the doctor or is with the doctor. The hospital admin can turn the whole thing off.
 """
 from __future__ import annotations
@@ -14,6 +13,7 @@ from fastapi import HTTPException
 from sqlalchemy import and_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.core import roles as user_roles
 from app.models.public.user import User
 from app.models.tenant.nurse_department import NurseDepartment
 from app.models.tenant.visit import Visit, VisitStatus
@@ -24,7 +24,7 @@ from app.services.clinical_visit_access import require_assigned_doctor
 from app.services.visit_workflow import VisitTransitionSource, VisitWorkflowService
 
 SETTING_KEY = "vitals_skip"
-DEFAULT: dict[str, Any] = {"enabled": True, "nurse_ids": []}
+DEFAULT: dict[str, Any] = {"enabled": True}
 REASONS = {"URGENT": "Care cannot wait", "REFUSED": "Patient refused", "NOT_NEEDED": "Not needed for this visit",
            "OTHER": "Other reason"}
 WITH_NURSE = (VisitStatus.WAITING_FOR_NURSE.value, VisitStatus.IN_PRE_VITAL.value)
@@ -32,17 +32,17 @@ CAN_FOLLOW = (VisitStatus.WAITING_FOR_DOCTOR.value, VisitStatus.IN_CONSULTATION.
 
 
 async def get_rule(session: AsyncSession) -> dict[str, Any]:
-    return {**DEFAULT, **(await hospital_settings.get_setting(session, SETTING_KEY) or {})}
+    stored = await hospital_settings.get_setting(session, SETTING_KEY) or {}     # may still hold a list of senior nurses
+    return {key: stored.get(key, default) for key, default in DEFAULT.items()}
 
 
 async def why_not(session: AsyncSession, current_user: dict) -> str | None:
     """Why this user may not skip pre-vitals at all, or None."""
-    rule = await get_rule(session)
-    if not rule["enabled"]:
+    if not (await get_rule(session))["enabled"]:
         return "This hospital does not allow pre-vitals to be skipped."
-    if current_user.get("role") == "doctor" or str(current_user.get("sub")) in rule["nurse_ids"]:
+    if current_user.get("role") == "doctor" or user_roles.holds(current_user, "nurse"):
         return None
-    return "Only the patient's doctor or a senior nurse can send a patient on without pre-vitals."
+    return "Only the patient's doctor or a nurse can send a patient on without pre-vitals."
 
 
 async def skip(session: AsyncSession, *, visit_id: uuid.UUID, reason: str, note: str | None, current_user: dict) -> Visit:
@@ -53,7 +53,7 @@ async def skip(session: AsyncSession, *, visit_id: uuid.UUID, reason: str, note:
     if visit is None:
         raise HTTPException(status_code=404, detail="Visit not found")
     await require_assigned_doctor(session, visit, current_user)
-    if current_user.get("role") == "nurse" and not await session.scalar(select(NurseDepartment.id).where(
+    if current_user.get("role") != "doctor" and not await session.scalar(select(NurseDepartment.id).where(
             NurseDepartment.user_id == uuid.UUID(str(current_user["sub"])),
             NurseDepartment.department_id == visit.department_id).limit(1)):
         raise HTTPException(status_code=403, detail="The patient is not in one of your departments.")

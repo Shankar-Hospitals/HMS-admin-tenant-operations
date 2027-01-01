@@ -1,4 +1,4 @@
-/** HMS-R045: a doctor or a senior nurse sends a patient to the doctor without pre-vitals, with a reason on record. */
+/** HMS-R045: the doctor or a nurse sends a patient to the doctor without pre-vitals, with a reason on record. */
 import { useState } from 'react'
 import { useMutation, useQueryClient } from '@tanstack/react-query'
 import ConfirmDialog from './ConfirmDialog'

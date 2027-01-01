@@ -8,6 +8,8 @@ Answered 28 Dec: BD-01 is B, for a doctor who is on leave or unavailable for lon
 
 Answered 29 Dec: BD-07, only billing refunds. One person may hold more than one role; HMS-R069 builds that after the planned Release 1 tasks.
 
+Answered 1 Jan 2027: BD-17, any nurse of the department or the doctor may skip vitals, with a reason. BD-16 in part: lab tests are on a separate bill, paid at the billing desk in reception before the lab starts (HMS-R070); medicines are paid at the pharmacy.
+
 Already decided, so not asked again: allergy checks only; English prescription PDF; reception may take payments; procedures are billed only if the patient agrees; a patient sent for a test stays in consultation; no server-wide Razorpay fallback.
 
 | ID | Question | Options | Recommended | For | Against | Effect on work | Depends on | Approver |

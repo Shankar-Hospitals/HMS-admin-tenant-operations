@@ -1,5 +1,6 @@
 import uuid
 from datetime import datetime
+from decimal import Decimal
 from typing import Any, Dict, List, Optional
 
 from pydantic import BaseModel, StringConstraints, model_validator
@@ -37,6 +38,8 @@ class LabOrderRead(PatientIdentity):
     samples: List["LabSampleRead"] = []                      # HMS-R018: first to last
     # HMS-R018: null while the patient has not been sent to the lab yet
     patient_arrival: Optional["LabPatientArrival"] = None
+    # HMS-R070: waiting (the lab may not start), billed, paid, or null, not billed
+    payment: Optional[str] = None
 
     model_config = {"from_attributes": True}
 
@@ -63,6 +66,31 @@ class LabPatientArrival(BaseModel):
 
 class LabReject(BaseModel):
     reason: Annotated[str, StringConstraints(strip_whitespace=True, min_length=3, max_length=500)]
+
+
+class LabDecline(BaseModel):
+    reason: Annotated[str, StringConstraints(strip_whitespace=True, min_length=3, max_length=500)]
+
+
+class LabOrderToBill(BaseModel):
+    """HMS-R070: a lab order at the billing desk. Names of the tests only, never results."""
+    id: uuid.UUID
+    visit_id: uuid.UUID
+    patient_name: str
+    uhid: Optional[str] = None
+    doctor_name: Optional[str] = None
+    tests: List[str]
+    amount: Optional[Decimal] = None        # before GST; null when a test has no price
+    ordered_at: datetime
+    holds_lab: bool                         # the lab waits for the payment
+    declined: bool = False
+    decline_reason: Optional[str] = None
+
+
+class LabOrderBilled(BaseModel):
+    id: uuid.UUID
+    visit_id: uuid.UUID
+    invoice_id: uuid.UUID
 
 
 class LabVerificationSettings(BaseModel):

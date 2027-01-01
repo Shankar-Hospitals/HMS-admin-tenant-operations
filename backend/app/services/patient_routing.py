@@ -131,7 +131,7 @@ async def ensure_route(session: AsyncSession, visit, consultation, current_user:
 
     prescription = (await session.execute(select(Prescription).options(selectinload(Prescription.items)).where(Prescription.visit_id == visit.id).with_for_update())).scalar_one_or_none()
     lab_orders = (await session.execute(select(LabOrder).where(LabOrder.visit_id == visit.id, LabOrder.facility_id == visit.facility_id).with_for_update())).scalars().all()
-    eligible_labs = [order for order in lab_orders if order.status not in {"completed", "rejected"} and order.tests]
+    eligible_labs = [order for order in lab_orders if order.status not in {"completed", "rejected", "cancelled"} and order.tests]
     invoice = await session.scalar(select(Invoice).where(Invoice.visit_id == visit.id).order_by(
         (Invoice.status.in_(("draft", "pending", "partially_paid")) & (Invoice.total > Invoice.paid_amount)).desc(),    # HMS-R044: a visit can have two bills
         Invoice.created_at.desc()).limit(1).with_for_update())
@@ -191,7 +191,7 @@ async def _revalidate_sources(session: AsyncSession, step: PatientRouteStep, rou
         return prescription, [], None
     if step.destination == "LAB":
         orders = (await session.execute(select(LabOrder).where(LabOrder.id.in_(_lab_order_ids(step)), LabOrder.visit_id == route.visit_id, LabOrder.facility_id == route.facility_id).order_by(LabOrder.id).with_for_update())).scalars().all()
-        eligible = [order for order in orders if order.status not in {"completed", "rejected"} and order.tests]
+        eligible = [order for order in orders if order.status not in {"completed", "rejected", "cancelled"} and order.tests]
         if not eligible:
             raise HTTPException(status_code=409, detail="No eligible Lab order remains for routing")
         return None, eligible, None
@@ -267,6 +267,9 @@ INVOICE_DONE = {"paid", "refunded"}
 
 
 def _lab_progress(statuses: set[str]) -> str:
+    if statuses and not statuses - {"cancelled"}:
+        return "ENDED"      # HMS-R070: the patient declined every test
+    statuses = statuses - {"cancelled"}
     if statuses and statuses <= LAB_DONE:
         return "DONE"
     return "WORKING" if statuses & (LAB_WORKING | LAB_DONE) else "OPEN"   # a rejected sample is taken again

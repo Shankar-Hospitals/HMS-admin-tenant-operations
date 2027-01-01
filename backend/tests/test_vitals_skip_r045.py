@@ -1,4 +1,5 @@
-"""HMS-R045: a doctor or a senior nurse sends a patient on without pre-vitals: role, reason, record, later vitals."""
+"""HMS-R045: the doctor or a nurse of the department sends a patient on without pre-vitals: role, reason, record,
+later vitals."""
 import asyncio
 import uuid
 
@@ -31,9 +32,9 @@ def _person(schema, role, name):
 
 @pytest.fixture
 def ward(tenant, broadcasts):  # noqa: F811
-    """A department with a doctor, a senior nurse, another nurse, and a way to add patients."""
+    """A department with a doctor, two nurses, and a way to add patients."""
     dept, doctor_id = uuid.uuid4(), uuid.uuid4()
-    doctor, senior, nurse = _person(tenant, "doctor", "Doctor R045"), _person(tenant, "nurse", "Senior R045"), _person(tenant, "nurse", "Nurse R045")
+    doctor, senior, nurse = _person(tenant, "doctor", "Doctor R045"), _person(tenant, "nurse", "Other R045"), _person(tenant, "nurse", "Nurse R045")
     _run(_exec(tenant, "INSERT INTO departments (id, name, is_active) VALUES (:d, :n, true)", d=dept, n=f"R045 {dept.hex[:6]}"))
     _run(_exec(tenant, "INSERT INTO doctors (id, user_id, full_name, specialization, department_id, is_active)"
                        " VALUES (:i, :u, 'Doctor R045', 'General', :d, true)", i=doctor_id, u=uuid.UUID(doctor["sub"]), d=dept))
@@ -42,9 +43,8 @@ def ward(tenant, broadcasts):  # noqa: F811
                    i=uuid.uuid4(), u=uuid.UUID(who["sub"]), d=dept))
     admin = _person(tenant, "hospital_admin", "Admin R045")
 
-    def rule(enabled=True, nurses=(senior,)):
-        return _call(tenant, lambda s: set_skip_rule(VitalsSkipRule(enabled=enabled, nurse_ids=[n["sub"] for n in nurses]),
-                                                     session=s, current_user=admin))
+    def rule(enabled=True):
+        return _call(tenant, lambda s: set_skip_rule(VitalsSkipRule(enabled=enabled), session=s, current_user=admin))
 
     def visit(status="WAITING_FOR_NURSE"):
         visit_id, *_ = _visit(tenant, status)
@@ -54,7 +54,7 @@ def ward(tenant, broadcasts):  # noqa: F811
     rule()
     yield type("Ward", (), dict(schema=tenant, dept=dept, doctor=doctor, senior=senior, nurse=nurse, admin=admin,
                                 rule=staticmethod(rule), visit=staticmethod(visit), sent=broadcasts))
-    rule(nurses=())
+    rule()
 
 
 def _skip(ward, visit, user, body=URGENT):
@@ -91,9 +91,9 @@ def _list(ward, user, **filters):
     return {v.id: v for v in _call(ward.schema, lambda s: list_visits(**args, session=s, current_user=dict(user)))}
 
 
-@pytest.mark.parametrize("who", ["doctor", "senior"])
+@pytest.mark.parametrize("who", ["doctor", "senior", "nurse"])
 @pytest.mark.parametrize("status", ["WAITING_FOR_NURSE", "IN_PRE_VITAL"])
-def test_the_doctor_or_a_senior_nurse_sends_the_patient_on(ward, who, status):
+def test_the_doctor_or_any_nurse_of_the_department_sends_the_patient_on(ward, who, status):
     visit, user = ward.visit(status), getattr(ward, who)
     _skip(ward, visit, user)
     row = _row(ward, visit)
@@ -106,7 +106,7 @@ def test_the_doctor_or_a_senior_nurse_sends_the_patient_on(ward, who, status):
     assert ward.sent[-1][2]["event"] == "vitals_skipped"
     chart = _chart(ward, visit)
     assert (chart.by_name, chart.reason, chart.note, chart.taken_later) == (
-        {"doctor": "Doctor R045", "senior": "Senior R045"}[who], "URGENT", "Chest pain", False)
+        {"doctor": "Doctor R045", "senior": "Other R045", "nurse": "Nurse R045"}[who], "URGENT", "Chest pain", False)
     assert _list(ward, ward.doctor)[visit].vitals_skip.reason == "URGENT"
     called = _call(ward.schema, lambda s: transition_visit_status(
         visit, VisitStatusUpdate(status=VisitStatus.IN_CONSULTATION), session=s, current_user=dict(ward.doctor)))
@@ -115,7 +115,7 @@ def test_the_doctor_or_a_senior_nurse_sends_the_patient_on(ward, who, status):
 
 def test_nobody_else_may(ward):
     visit = ward.visit()
-    assert "senior nurse" in _refused(403, lambda: _skip(ward, visit, ward.nurse))
+    assert "or a nurse" in _refused(403, lambda: _skip(ward, visit, ward.admin))
     other = _person(ward.schema, "doctor", "Other doctor")
     _run(_exec(ward.schema, "INSERT INTO doctors (id, user_id, full_name, specialization, department_id, is_active)"
                             " VALUES (:i, :u, 'Other doctor', 'General', :d, true)", i=uuid.uuid4(), u=uuid.UUID(other["sub"]), d=ward.dept))
@@ -138,15 +138,16 @@ def test_only_a_patient_who_is_still_with_the_nurse(ward):
     assert not VisitWorkflowService.can_transition("WAITING_FOR_NURSE", "WAITING_FOR_DOCTOR")   # no other way round
 
 
-def test_the_hospital_can_turn_it_off_and_names_its_senior_nurses(ward):
+def test_the_hospital_can_turn_it_off(ward):
     allowed = lambda user: _call(ward.schema, lambda s: get_skip_allowed(session=s, current_user=dict(user)))["allowed"]  # noqa: E731
-    assert [allowed(u) for u in (ward.doctor, ward.senior, ward.nurse)] == [True, True, False]
+    assert [allowed(u) for u in (ward.doctor, ward.senior, ward.nurse, ward.admin)] == [True, True, True, False]
     ward.rule(enabled=False)
     assert [allowed(u) for u in (ward.doctor, ward.senior)] == [False, False]
     assert "does not allow" in _refused(403, lambda: _skip(ward, ward.visit(), ward.doctor))
-    assert "nurses of this hospital" in _refused(422, lambda: ward.rule(nurses=(ward.doctor,)))
-    assert "nurses of this hospital" in _refused(422, lambda: ward.rule(nurses=(_person("other_hospital", "nurse", "Elsewhere"),)))
-    assert _call(ward.schema, lambda s: get_skip_rule(session=s, _={})) == {"enabled": False, "nurse_ids": [ward.senior["sub"]]}
+    # Saved before 1 Jan 2027, with the list of senior nurses it had then.
+    _run(_exec(ward.schema, "UPDATE hospital_settings SET value = CAST(:v AS jsonb) WHERE key = 'vitals_skip'",
+               v='{"enabled": false, "nurse_ids": ["x"]}'))
+    assert _call(ward.schema, lambda s: get_skip_rule(session=s, _={})) == {"enabled": False}
     assert _run(_fetch(ward.schema, "SELECT id FROM audit_logs WHERE resource_type = 'vitals_skip_rule'"))
 
 
@@ -195,7 +196,7 @@ def test_the_report_counts_who_skips_and_why(ward):
     [dept] = [d for d in data["by_department"] if d["key"] == str(ward.dept)]
     assert (dept["visits"], dept["skipped"], dept["taken_later"], str(dept["share"])) == (3, 2, 1, "66.7")
     people = {p["key"]: (p["name"], p["skipped"]) for p in data["by_person"]}
-    assert people[ward.doctor["sub"]] == ("Doctor R045", 1) and people[ward.senior["sub"]] == ("Senior R045", 1)
+    assert people[ward.doctor["sub"]] == ("Doctor R045", 1) and people[ward.senior["sub"]] == ("Other R045", 1)
     assert {"Other reason", "Care cannot wait"} <= {r["name"] for r in data["by_reason"]}
     assert data["skipped"] == sum(p["skipped"] for p in data["by_person"]) == sum(d["skipped"] for d in data["by_department"])
     assert third

@@ -278,6 +278,8 @@ function Rules() {
   const saveTyped = useMutation({ mutationFn: (rule: Parameters<typeof tariffService.saveRules>[0]) => tariffService.saveRules(rule), onSuccess: () => qc.invalidateQueries({ queryKey: ['tariff'] }) })
   const saveOnline = useMutation({ mutationFn: tariffService.saveRules, onSuccess: () => qc.invalidateQueries({ queryKey: ['tariff'] }) })
   const onlinePayments = useAuthStore(state => state.hasFeature('razorpay'))
+  const saveLab = useMutation({ mutationFn: tariffService.saveRules, onSuccess: () => qc.invalidateQueries({ queryKey: ['tariff'] }) })
+  const lab = useAuthStore(state => state.hasFeature('lab'))
   const savePayment = useMutation({
     mutationFn: ({ id, rule }: { id: string; rule: PaymentRule }) => departmentService.update(id, { payment_rule: rule }),
     onSuccess: () => qc.invalidateQueries({ queryKey: ['departments'] }),
@@ -309,6 +311,21 @@ function Rules() {
           </ListState>
           <p className="text-sm text-gray-700">HMS uses the account that took the payment. A refund that Razorpay refuses waits on the Billing page under To return.</p>
           <Refused error={saveOnline.error} fallback="The setting was not saved." />
+        </section>
+      )}
+      {lab && (
+        <section className="space-y-3 rounded-xl border border-gray-200 bg-white p-5">
+          <h2 className="font-semibold text-gray-900">Payment for lab tests</h2>
+          <ListState list={rules} isEmpty={!rules.data} what="This setting" empty={null}>
+            <FormField label="When the lab may start">
+              <select value={rules.data?.lab_payment} disabled={saveLab.isPending} onChange={e => saveLab.mutate({ lab_payment: e.target.value as 'first' | 'later' })} className={field}>
+                <option value="first">After the tests are paid at the billing desk</option>
+                <option value="later">At once, the tests are billed when the results are verified</option>
+              </select>
+            </FormField>
+          </ListState>
+          <p className="text-sm text-gray-700">Lab tests are on a bill of their own. Emergency patients are never held back.</p>
+          <Refused error={saveLab.error} fallback="The setting was not saved." />
         </section>
       )}
       <section className="space-y-3 rounded-xl border border-gray-200 bg-white p-5">

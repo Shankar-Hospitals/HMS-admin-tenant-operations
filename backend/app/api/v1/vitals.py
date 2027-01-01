@@ -11,9 +11,7 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.dependencies import require_role, require_feature
-from app.core.roles import user_holds_sql
 from app.db.engine import get_session
-from app.models.public.user import User
 from app.models.tenant.patient import Patient
 from app.models.tenant.visit import Visit, VisitStatus
 from app.models.tenant.vitals import Vitals
@@ -105,7 +103,7 @@ async def get_visit_requirements(visit_id: uuid.UUID, session: AsyncSession = De
 
 @router.get("/skip-rule", response_model=VitalsSkipRule)
 async def get_skip_rule(session: AsyncSession = Depends(get_session), _: dict = Depends(require_role("hospital_admin"))):
-    """HMS-R045: is skipping pre-vitals on, and which nurses are senior."""
+    """HMS-R045: is skipping pre-vitals on."""
     return await vitals_skip.get_rule(session)
 
 
@@ -113,11 +111,6 @@ async def get_skip_rule(session: AsyncSession = Depends(get_session), _: dict = 
 async def set_skip_rule(payload: VitalsSkipRule, session: AsyncSession = Depends(get_session),
                         current_user: dict = Depends(require_role("hospital_admin"))):
     rule = payload.model_dump(mode="json")
-    rule["nurse_ids"] = list(dict.fromkeys(rule["nurse_ids"]))
-    nurses = set(await session.scalars(select(User.id).where(
-        User.id.in_(payload.nurse_ids), User.tenant_name == current_user.get("tenant_schema"), user_holds_sql(User, "nurse")))) if rule["nurse_ids"] else set()
-    if len(nurses) != len(rule["nurse_ids"]):
-        raise HTTPException(status_code=422, detail="Choose nurses of this hospital.")
     old = await vitals_skip.get_rule(session)
     await hospital_settings.set_setting(session, vitals_skip.SETTING_KEY, rule, updated_by=uuid.UUID(current_user["sub"]))
     record_audit(session, current_user=current_user, action="UPDATE", resource_type="vitals_skip_rule",

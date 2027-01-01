@@ -18,6 +18,7 @@ import { useViewOnly } from '@/hooks/useViewOnly'
 import { ViewOnlyBanner } from '@/components/shared/ViewOnlyBanner'
 import PatientConsentPanel from '@/features/privacy/PatientConsentPanel'
 import { ProceduresToBill } from '@/features/procedures/ProcedurePanels'
+import LabTestsToBill from '@/features/lab/LabTestsToBill'
 import OpinionDesk from '@/features/opinions/OpinionDesk'
 import PriorityBadge from '@/components/shared/PriorityBadge'
 import ListState, { StaleNote } from '@/components/shared/ListState'
@@ -334,6 +335,7 @@ export default function QueuePage() {
           <button type="button" onClick={() => setDeskNotice('')} className="font-medium underline">Close</button>
         </div>
       )}
+      {canBillProcedures && <LabTestsToBill />}
       {canBillProcedures && <ProceduresToBill />}
       {canBillProcedures && <OpinionDesk />}
 

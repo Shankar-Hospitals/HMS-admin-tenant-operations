@@ -16,7 +16,7 @@ vi.mock('@/services/clinicalService', () => ({
   billingService: { listApprovals: vi.fn(), decideApproval: vi.fn(), payments: vi.fn(), creditNotes: vi.fn(), lines: vi.fn(), returnMoney: vi.fn(),
     cancel: vi.fn(), requestDiscount: vi.fn(), discountLimits: vi.fn(), setDiscountLimit: vi.fn(), statement: vi.fn() },
 }))
-vi.mock('@/services/tariffService', () => ({ tariffService: { rules: vi.fn(async () => ({ typed_charges: 'billing', online_refunds: 'manual' })) } }))
+vi.mock('@/services/tariffService', () => ({ tariffService: { rules: vi.fn(async () => ({ typed_charges: 'billing', online_refunds: 'manual', lab_payment: 'first' })) } }))
 const billing = vi.mocked(billingService)
 const changed = vi.fn()
 

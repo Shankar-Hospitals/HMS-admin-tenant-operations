@@ -13,7 +13,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.models.tenant.lab_order import LabOrder
 from app.models.tenant.lab_test_master import LabTestMaster
-from app.services import tariff
+from app.services import lab_payment, tariff
 
 
 async def snapshot_lab_test(session: AsyncSession, test_id: uuid.UUID, notes: str | None = None, *,
@@ -63,8 +63,8 @@ EDITABLE_STATUSES = ("ordered", "sample_pending")
 async def save_prescribed_lab_tests(session: AsyncSession, visit, uhid: str | None, requested: list) -> None:
     """Make the visit's lab orders match the tests on the prescription form, without touching started work (A-61).
 
-    A test on an order the lab has started (sample taken, or later) stays there with its status and result, also when
-    it is no longer on the form. The other tests go on the visit's unstarted order, or on a new one. The orders are
+    A test on an order the lab has started (sample taken, or later), that is on a bill, or that the patient declined at
+    the desk (HMS-R070) stays there with its status and result, also when it is no longer on the form. The other tests go on the visit's unstarted order, or on a new one. The orders are
     locked, so a sample collected at the same moment is not overwritten.
     """
     reject_duplicate_test_ids([item.test_id for item in requested])
@@ -72,7 +72,8 @@ async def save_prescribed_lab_tests(session: AsyncSession, visit, uhid: str | No
         select(LabOrder).where(LabOrder.visit_id == visit.id, LabOrder.facility_id == visit.facility_id)
         .order_by(LabOrder.ordered_at).with_for_update()
     )).all()
-    editable = [order for order in orders if order.status in EDITABLE_STATUSES]
+    billed = await lab_payment.payments(session, orders)
+    editable = [order for order in orders if order.status in EDITABLE_STATUSES and order.id not in billed]
     started = {str(test.get("test_id")) for order in orders if order not in editable for test in order.tests or []}
     tests = [
         await snapshot_lab_test(session, item.test_id, notes=item.notes,

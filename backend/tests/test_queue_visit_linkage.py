@@ -27,7 +27,7 @@ from app.api.v1.queue import cancel_token
 from app.api.v1.visits import _complete_queue_token, list_visits
 from app.db.base import Base
 from app.models.tenant.audit_log import AuditLog
-from app.models.tenant.invoice import Invoice
+from app.models.tenant.invoice import Invoice, InvoiceLine
 from app.models.tenant.lab_order import LabOrder, LabResult
 from app.models.tenant.lab_sample import LabSample
 from app.models.tenant.patient import Patient
@@ -52,6 +52,7 @@ _TABLES = [
     LabOrder.__table__,
     LabResult.__table__, LabSample.__table__, PatientRouteStep.__table__,  # HMS-R018: shown with each order
     AuditLog.__table__,
+    InvoiceLine.__table__,  # HMS-R070: is each lab order paid
     Invoice.__table__,  # HMS-R011: a cancelled token settles the visit's bills
 ]
 

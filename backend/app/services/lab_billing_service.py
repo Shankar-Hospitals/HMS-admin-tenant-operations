@@ -1,17 +1,15 @@
-"""Lab billing integration service - creates invoices when lab results are verified."""
+"""Lab billing: puts a lab order on the visit's lab bill, at the billing desk (HMS-R070) or else at verification."""
 
 import uuid
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy import select
 
-from app.db.engine import tenant_schema_var
 from app.models.tenant.invoice import LAB_BILL_SOURCE, Invoice, InvoiceLine
 from app.models.tenant.patient import Patient
 from app.models.tenant.visit import Visit
 from app.models.tenant.tariff import Service
 from app.services.audit_service import record_audit
-from app.services.invoice_lines import LineInput, add_lines, d, open_visit_bill, visit_has_line
-from app.services.razorpay_keys import LAB, has_own_account
+from app.services.invoice_lines import LineInput, add_lines, d, open_visit_bill
 from app.services.tariff import DEFAULT_SAC
 
 
@@ -28,9 +26,10 @@ async def create_lab_invoice_if_needed(
     patient_id: uuid.UUID | None,
     current_user: dict,
 ) -> Invoice | None:
-    """A-14: add a verified lab order's tests to the visit's consolidated bill, once.
+    """A-14, HMS-R070: add a lab order's tests to the visit's lab bill, once. Lab charges are never on the visit's
+    own bill (decision 1 Jan 2027), except those billed there before.
 
-    Returns the visit bill the lines are on. Idempotent: the visit row is locked while the bill is found or
+    Returns the bill the lines are on. Idempotent: the visit row is locked while the bill is found or
     created, and an order whose lines are already on a live invoice of the visit (including a legacy per-order
     lab invoice) is not billed again. Prices are the ones snapshotted at order time (A-13 tariff); the GST rate
     and SAC come from the test's tariff service.
@@ -56,20 +55,13 @@ async def create_lab_invoice_if_needed(
                 "has no server-snapshotted price and cannot be billed."
             )
 
-    # HMS-R044: where the lab has its own payment account its charges are on a bill of their own.
-    own_bill = await has_own_account(session, tenant_schema_var.get(), LAB)
-    if own_bill:
-        await open_visit_bill(session, visit, create=False)     # locks the visit row
-        billed = await session.scalar(select(Invoice).join(InvoiceLine, InvoiceLine.invoice_id == Invoice.id).where(
-            Invoice.visit_id == visit_id, Invoice.status.not_in(("cancelled", "refunded")), InvoiceLine.source == "lab",
-            InvoiceLine.source_ref.like(f"{lab_order_id}:%")).limit(1))
-        if billed is not None:      # perhaps on the visit's bill, from before the lab had its account
-            return billed
-        bill = await open_visit_bill(session, visit, uhid=uhid, source=LAB_BILL_SOURCE)
-    else:
-        bill = await open_visit_bill(session, visit, uhid=uhid)  # locks the visit row
-        if await visit_has_line(session, visit_id, "lab", f"{lab_order_id}:"):
-            return bill
+    await open_visit_bill(session, visit, create=False)     # locks the visit row
+    billed = await session.scalar(select(Invoice).join(InvoiceLine, InvoiceLine.invoice_id == Invoice.id).where(
+        Invoice.visit_id == visit_id, Invoice.status.not_in(("cancelled", "refunded")), InvoiceLine.source == "lab",
+        InvoiceLine.source_ref.like(f"{lab_order_id}:%")).limit(1))
+    if billed is not None:      # perhaps on the visit's bill, from before lab charges had their own
+        return billed
+    bill = await open_visit_bill(session, visit, uhid=uhid, source=LAB_BILL_SOURCE)
 
     lines: list[LineInput] = []
     for n, test in enumerate(tests, start=1):

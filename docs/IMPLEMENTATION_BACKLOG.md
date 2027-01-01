@@ -1104,11 +1104,11 @@ lab has one, refunds through the account that took the money, and the day-end re
 hospital bill. A real Razorpay test account must be tried before go-live. The worker needs a restart.
 
 ### [x] HMS-R045 See a patient without vitals when care cannot wait
-The patient's doctor, or a nurse named as senior on the Logo & Colors page, sends the patient on with a reason. The chart and
+The patient's doctor, or a nurse of the department, sends the patient on with a reason. The chart and
 the doctor's list say that vitals were not taken, by whose decision and why. The nurse can still take them. MIS reports have
 a monthly count by department, person and reason. Rules are in `docs/API.md`, "To the doctor without vitals (HMS-R045)".
 Migration 0146: four columns on `visits`. To go back, turn it off on the same page.
-**BD-17 default used, not confirmed:** B, a doctor or a senior nurse with a reason. No nurse is senior until one is named.
+**BD-17 answered 1 Jan 2027:** any nurse or the doctor, with a reason. Nurses are no longer named as senior (changed with R070).
 **Out of scope:** the department's payment rule still applies at Call In; the report is read on screen, not sent.
 
 ### [x] HMS-R046 Let managers read the audit log
@@ -1125,6 +1125,14 @@ website). Messages can carry a link that opens one appointment. Off until the ho
 `docs/API.md`, "Online booking (HMS-R047, A-24, A-25)". No migration. To go back, turn it off.
 **Different from A-24:** the patient signs in before a time is held, not after. Otherwise anyone could block a doctor's day.
 **Open:** paying while booking (Razorpay) comes next. Needs a live SMS account with the code template, and `PUBLIC_BASE_URL`.
+
+### [x] HMS-R070 Lab tests are paid at the billing desk before the lab starts
+Hospital's decision of 1 Jan 2027: every OPD lab test is billed, on a separate bill, and the lab starts after the payment.
+Reception and billing have a list "Lab tests to bill"; a patient may decline with a reason. The lab list shows "Waiting for
+payment". Rules are in `docs/API.md`, "Lab tests are paid before the lab starts (HMS-R070)". Migration 0148: three columns on
+`lab_orders`. To go back, set "When the lab may start" to "At once" on Services and Prices; the separate lab bill stays.
+**My choice:** emergency patients are not held back, and their tests are billed later.
+**Out of scope:** medicines stay at the pharmacy (confirmed 1 Jan); no message to the patient about the lab bill.
 
 ## Track A — Billing (weeks 3–6)
 

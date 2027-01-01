@@ -139,9 +139,9 @@ Every invoice has lines in `invoice_lines` with a GST breakup; `invoices.line_it
 mirror of those lines for older clients (each entry adds `source`, `qty`, `rate`, `discount`, `taxable_value`,
 `gst_rate`, `cgst`, `sgst`, `igst`, `hsn_sac`, `total`; `amount` = line total).
 
-- **One open bill per visit** (`source = "visit"`): consultation, lab and procedure charges. Registration and
+- **One open bill per visit** (`source = "visit"`): consultation and procedure charges; lab charges have their own (HMS-R070). Registration and
   check-in open it with the consultation line (a waived follow-up records the fee as a full discount and the ₹0
-  bill as `paid`); lab verification adds the order's tests once; `POST /api/v1/billing` adds charges to it.
+  bill as `paid`); the billing desk, or else lab verification, adds the order's tests to the lab bill once; `POST /api/v1/billing` adds charges to it.
   At most one live (not cancelled/refunded) visit bill exists per visit (database-enforced). Adding a charge to a
   paid bill reopens it: `partially_paid` (or `pending` when nothing was paid) for the balance.
 - **Pharmacy** dispenses keep their own invoice (`source = "pharmacy_dispense"`), because payment authorises the
@@ -242,7 +242,8 @@ Page `/admin/tariff` (hospital admin). Tariff readers are the hospital admin, bi
 - **Which bill, which account.** Pharmacy bills belong to the pharmacy account, lab bills to the lab account, the rest to the
   hospital's. The account is stored on the online order (`invoices.payment_account`), the payment and the refund (`account`;
   empty means hospital). Sync, webhook and refund use the stored one, also when the set-up changed meanwhile.
-- **Lab bill.** With a lab account enabled, lab charges go on a bill of their own, `source` `visit_lab`, one open per visit.
+- **Lab bill.** Lab charges go on a bill of their own, `source` `visit_lab`, one open per visit, with or without a lab
+  account (**changed** by HMS-R070).
   `POST /billing` with lab services and other charges makes both bills, spreads the discount over them, and returns the
   visit bill with `lab_bill_id`. Lab charges billed before stay where they are. A package stays on the hospital bill.
 - **Webhook.** Each connection has its own address, `POST /api/v1/integrations/webhooks/razorpay/{endpoint_id}`, and secret.
@@ -1082,7 +1083,7 @@ A patient sent for an ECG, lab test or other test mid-consultation. The visit st
 | POST | `/api/v1/visits/{id}/call-back-in` | the visit's doctor, hospital_admin | 204. Allowed before the tests are finished. 409 if the patient is not waiting; audited. |
 
 `GET /api/v1/visits` adds `test_wait`: `null`, or `{sent_at, note, tests: [{name, done}], back, back_at}`. `back` is true
-once every procedure on the visit is done or cancelled and every lab order is verified; tests finished before the
+once every procedure on the visit is done or cancelled and every lab order is verified or declined; tests finished before the
 patient was sent are left out. Both calls, and lab verification, send `visit:update`.
 
 `POST /api/v1/prescriptions` no longer resets lab work that has started: a test whose sample was taken (or later) keeps
@@ -1397,14 +1398,14 @@ Signature images and scans are stored under `uploads/consents/` with the same wr
 
 ## To the doctor without vitals (HMS-R045)
 
-When care cannot wait, the patient's own doctor, or a nurse whom the hospital admin has named as senior, sends the patient
+When care cannot wait, the patient's own doctor, or any nurse of the patient's department, sends the patient
 from the nurse to the doctor without pre-vitals. A reason is required.
 
 | Method | Path | Roles | Notes |
 |---|---|---|---|
-| POST | `/vitals/{visit_id}/skip` | nurse, doctor | `{reason: "URGENT"\|"REFUSED"\|"NOT_NEEDED"\|"OTHER", note?}`; `OTHER` needs a note. 204. 403 for a nurse who is not senior or not in the patient's department, for another doctor, and when it is turned off; 409 unless the patient is still with the nurse. |
+| POST | `/vitals/{visit_id}/skip` | nurse, doctor | `{reason: "URGENT"\|"REFUSED"\|"NOT_NEEDED"\|"OTHER", note?}`; `OTHER` needs a note. 204. 403 for a nurse who is not in the patient's department, for another doctor, and when it is turned off; 409 unless the patient is still with the nurse. |
 | GET | `/vitals/skip-allowed` | nurse, doctor, hospital_admin | `{allowed}`: whether this user's screen should offer it. |
-| GET, PUT | `/vitals/skip-rule` | hospital_admin | `{enabled, nurse_ids}`. Default: on, for doctors only. 422 for a user who is not a nurse of this hospital. Audited. |
+| GET, PUT | `/vitals/skip-rule` | hospital_admin | `{enabled}`. Default: on. Audited. **Changed** by the decision of 1 Jan 2027: nurses are no longer named, and `nurse_ids` is ignored. |
 
 - The visit moves to `WAITING_FOR_DOCTOR` and keeps when, who and why. `GET /visits` and `GET /visits/{id}` return them as
   `vitals_skip: {at, by_name, reason, note, taken_later}`. The audit log has `vitals.skipped`, and `visit:update` is
@@ -1413,6 +1414,27 @@ from the nurse to the doctor without pre-vitals. A reason is required.
   visit's status does not change then. `GET /visits?status=...&vitals_owed=true` adds these patients to the nurse's list.
 - The payment rule of the department (HMS-R043) still applies when the doctor calls the patient in.
 - `GET /reports/mis/vitals-skipped` counts them, see "MIS reports (A-20)".
+
+## Lab tests are paid before the lab starts (HMS-R070)
+
+The patient pays for OPD lab tests at the billing desk, on a lab bill of their own, and then the lab starts.
+
+| Method | Path | Roles | Notes |
+|---|---|---|---|
+| GET | `/lab/to-bill?visit_id=` | receptionist, billing_officer, hospital_admin | Orders of the last 30 days that are not on a bill, and those declined today; with `visit_id` all of that visit's. Names of the tests, `amount` before GST (null: a test has no price), `holds_lab`, `declined`. No results. |
+| POST | `/lab/{order_id}/bill` | the same | Puts the tests on the lab bill once and returns `{id, visit_id, invoice_id}`; again: the same bill. Takes up a declined order again. 409 for a cancelled visit or a test without a price. |
+| POST | `/lab/{order_id}/decline` | the same | `{reason}`. The order becomes `cancelled`, nothing is billed. 409 once it is on a bill or the lab has started. Audited. |
+
+- **Changed:** `PATCH /lab/{id}/status` to `sample_pending` or `sample_collected` is **402** until the order is paid. Payments
+  count from the top of the lab bill, so tests added later do not hold back those already paid.
+- Never held back: an emergency token, a sample that is taken again, work that had started before the update. Tests not
+  billed by then are billed when the results are verified, as before.
+- `GET /lab` has `payment` for each order: `waiting`, `billed`, `paid`, or null (not billed). The routing screen has `pay_first`.
+- The doctor's form no longer changes an order that is on a bill; new tests go on a new order. `POST /billing` with a lab
+  service that waits on the doctor's order is 409, so that it is not charged twice.
+- `PUT /tariff/billing-rules` `lab_payment`: `first` (default) or `later`, the lab starts at once. Without the billing feature it
+  is always `later`.
+- Medicines are paid for at the pharmacy, as before.
 
 ## Audit log (HMS-R046)
 

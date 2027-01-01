@@ -29,7 +29,7 @@ export interface Catalogue { rate_plan_id?: string | null; may_type_charges: boo
 export type TypedCharges = 'billing' | 'counter'
 export type ServiceInput = Partial<{ code: string; name: string; category: string; sac_hsn: string | null; gst_rate: string; is_active: boolean }>
 
-export interface BillingRules { typed_charges: TypedCharges; online_refunds: 'manual' | 'automatic' }
+export interface BillingRules { typed_charges: TypedCharges; online_refunds: 'manual' | 'automatic'; lab_payment: 'first' | 'later' }
 
 export const tariffService = {
   services: ({ page_size, ...params }: { q?: string; category?: string; include_inactive?: boolean; page: number; page_size: number }) =>

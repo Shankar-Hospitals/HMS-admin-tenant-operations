@@ -120,6 +120,7 @@ export default function PatientRoutingPage() {
               <p className="text-sm text-gray-700">
                 {DESTINATIONS[step.destination] ?? step.destination}
                 {step.status === 'AWAITING_PATIENT' && <span className="text-xs text-gray-500"> · {deadline(step.presentation_deadline_at)}</span>}
+                {step.pay_first && <span className="block text-xs font-medium text-amber-800">Tests not paid yet: billing desk first</span>}
               </p>
               <div className="flex flex-wrap items-center gap-2">
                 {step.status === 'IN_SERVICE' && COMPLETES_WHEN[step.destination] && <span className="text-xs text-gray-600">{COMPLETES_WHEN[step.destination]}</span>}

@@ -28,6 +28,8 @@ export interface RouteWorkItem extends PatientRouteStep {
   uhid: string
   token_no?: number
   doctor_name?: string
+  /** HMS-R070: the lab tests are not paid yet. */
+  pay_first?: boolean
   actions: RouteAction[]
 }
 

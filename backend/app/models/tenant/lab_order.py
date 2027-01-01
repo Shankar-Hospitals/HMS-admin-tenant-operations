@@ -36,6 +36,7 @@ class LabOrder(Base):
     tests: Mapped[Optional[list]] = mapped_column(JSONB)
     status: Mapped[str] = mapped_column(String(20), nullable=False, index=True, default="ordered")
     # status: ordered | sample_pending | sample_collected | processing | result_ready | verified | completed | rejected
+    #         | cancelled (HMS-R070: the patient does not want the tests; set at the billing desk only)
     ordered_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), server_default=func.now(), nullable=False, index=True
     )
@@ -44,6 +45,9 @@ class LabOrder(Base):
     result_ready_at: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True))
     verified_at: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True))
     completed_at: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True))
+    cancelled_at: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True), nullable=True)
+    cancelled_by: Mapped[Optional[uuid.UUID]] = mapped_column(nullable=True)
+    cancel_reason: Mapped[Optional[str]] = mapped_column(String(500), nullable=True)
 
 
 class LabResult(Base):

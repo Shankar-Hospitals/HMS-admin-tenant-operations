@@ -102,6 +102,7 @@ class Catalogue(BaseModel):
 class BillingRules(BaseModel):
     typed_charges: Optional[Literal["billing", "counter"]] = None       # left out in a PUT: unchanged
     online_refunds: Optional[Literal["manual", "automatic"]] = None     # HMS-R044
+    lab_payment: Optional[Literal["first", "later"]] = None             # HMS-R070
 
 
 class VisitRatePlan(BaseModel):

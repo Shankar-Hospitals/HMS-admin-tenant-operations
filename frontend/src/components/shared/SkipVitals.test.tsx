@@ -5,7 +5,6 @@ import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { VitalsSkippedNotice } from './SkipVitals'
 import WithNurseList from '@/features/doctor/WithNurseList'
 import VitalsSkipCard from '@/features/admin/VitalsSkipCard'
-import { userService } from '@/services/clinicalService'
 import { visitService, vitalsService } from '@/services/visitService'
 import type { Visit } from '@/types/common'
 
@@ -13,7 +12,6 @@ vi.mock('@/services/visitService', () => ({
   visitService: { list: vi.fn() },
   vitalsService: { skip: vi.fn(), skipAllowed: vi.fn(), skipRule: vi.fn(), saveSkipRule: vi.fn() },
 }))
-vi.mock('@/services/clinicalService', () => ({ userService: { list: vi.fn() } }))
 const vitals = vi.mocked(vitalsService)
 const visit = { id: 'v1', patient_id: 'p1', patient_name: 'Test Patient', status: 'WAITING_FOR_NURSE', token_no: 4, created_at: '2026-12-31T04:00:00Z' } as Visit
 const skip = { at: '2026-12-31T04:30:00Z', by_name: 'Nurse One', reason: 'URGENT' as const, note: 'Chest pain', taken_later: false }
@@ -69,16 +67,12 @@ it('says on the chart that vitals were not taken, by whom and why, until they ar
   expect(screen.queryByRole('status')).toBeNull()
 })
 
-it('lets the admin name the senior nurses, and drops one who has left', async () => {
-  vitals.skipRule.mockResolvedValue({ enabled: true, nurse_ids: ['gone'] })
+it('lets the admin turn it off', async () => {
+  vitals.skipRule.mockResolvedValue({ enabled: true })
   vitals.saveSkipRule.mockImplementation(async rule => rule)
-  vi.mocked(userService.list).mockResolvedValue([{ id: 'n1', full_name: 'Nurse One' }] as never)
   show(<VitalsSkipCard />)
-  fireEvent.click(await screen.findByRole('checkbox', { name: 'Nurse One' }))
-  await waitFor(() => expect(vitals.saveSkipRule.mock.calls[0][0]).toEqual({ enabled: true, nurse_ids: ['n1'] }))
-  const on = screen.getByRole('checkbox', { name: /doctor may see a patient without vitals/ })
-  await waitFor(() => expect(on).toBeEnabled())
+  const on = await screen.findByRole('checkbox', { name: /doctor or a nurse may send a patient on without vitals/ })
   fireEvent.click(on)
-  await waitFor(() => expect(vitals.saveSkipRule.mock.calls[1][0]).toEqual({ enabled: false, nurse_ids: ['n1'] }))
-  await waitFor(() => expect(screen.queryByRole('checkbox', { name: 'Nurse One' })).toBeNull())
+  await waitFor(() => expect(vitals.saveSkipRule.mock.calls[0][0]).toEqual({ enabled: false }))
+  await waitFor(() => expect(on).not.toBeChecked())
 })

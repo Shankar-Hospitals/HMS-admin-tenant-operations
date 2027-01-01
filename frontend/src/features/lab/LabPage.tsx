@@ -126,13 +126,14 @@ export default function LabPage() {
     },
   })
 
-  const active = orders.filter(o => !['result_ready', 'verified', 'completed'].includes(o.status))
+  const active = orders.filter(o => !['result_ready', 'verified', 'completed', 'cancelled'].includes(o.status))
   const resulted = orders.filter(o => ['result_ready', 'verified', 'completed'].includes(o.status))
   const rejected = orders.filter(o => o.status === 'rejected')
+  const unpaid = active.filter(o => o.payment === 'waiting')
 
   return (
     <div className="p-6 space-y-6">
-      <PageHeader title="Laboratory Orders" note={<>{active.length - rejected.length} active · {resulted.length} resulted · {rejected.length} to take again</>} />
+      <PageHeader title="Laboratory Orders" note={<>{active.length - rejected.length - unpaid.length} active · {unpaid.length} waiting for payment · {resulted.length} resulted · {rejected.length} to take again</>} />
 
       {verifyError && !toConfirm && (
         <p role="alert" className="text-sm text-red-700">{errorMessage(verifyError, 'The results could not be verified. Try again.')}</p>
@@ -146,7 +147,7 @@ export default function LabPage() {
         </div>
       }>
         <div className="space-y-3">
-          {active.map(order => (
+          {[...active.filter(o => o.payment !== 'waiting'), ...unpaid].map(order => (
             <LabOrderCard key={order.id} order={order} onAdvance={advanceOrder} onReject={setRejecting} />
           ))}
         </div>
@@ -424,7 +425,8 @@ function LabOrderCard({
         </div>
 
         <div className="flex flex-col gap-2 shrink-0">
-          {next && (
+          {order.payment === 'waiting' && <p className="max-w-40 text-right text-xs font-medium text-amber-800">Waiting for payment at the billing desk</p>}
+          {next && order.payment !== 'waiting' && (
             <button
               onClick={() => onAdvance({ id: order.id, status: next.next })}
               className={`px-4 py-2 text-white rounded-lg text-sm font-medium ${btnColor[next.color] || 'bg-gray-600'}`}

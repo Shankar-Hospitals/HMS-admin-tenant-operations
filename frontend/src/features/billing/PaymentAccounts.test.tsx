@@ -112,7 +112,7 @@ describe('reports and set-up', () => {
 
   it('lets the hospital admin choose who sends online refunds', async () => {
     as('hospital_admin')
-    vi.spyOn(tariffService, 'rules').mockResolvedValue({ typed_charges: 'billing', online_refunds: 'manual' })
+    vi.spyOn(tariffService, 'rules').mockResolvedValue({ typed_charges: 'billing', online_refunds: 'manual', lab_payment: 'first' })
     const save = vi.spyOn(tariffService, 'saveRules').mockResolvedValue(undefined)
     show(<TariffPage />)
     fireEvent.click(await screen.findByRole('tab', { name: 'Billing rules' }))
