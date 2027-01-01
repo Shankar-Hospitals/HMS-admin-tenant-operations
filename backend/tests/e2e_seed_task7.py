@@ -326,6 +326,8 @@ async def seed():
         await session.execute(text(f'SET search_path TO "{SCHEMA_A}", public'))
         # Made by migration 0108 in a real hospital, not by the models
         session.add(RatePlan(id=uuid.uuid4(), code="GENERAL", name="General", plan_type="general", is_default=True, is_active=True))
+        # Every real hospital has one; a doctor's schedule needs it
+        session.add(Facility(id=FACILITY_A_ID, code="E2E-A", name="E2E Facility A", is_active=True, is_default=True))
         department = Department(id=DEPARTMENT_ID, name="E2E General Medicine", is_active=True)
         doctor = Doctor(id=DOCTOR_ID, user_id=DOCTOR_USER_ID, full_name="E2E Doctor", specialization="General Medicine", department_id=DEPARTMENT_ID, consultation_fee=0, is_active=True)
         patient = Patient(id=PATIENT_ID, uhid="E2E-T7-PATIENT", first_name="E2E", last_name="Patient", gender="female", phone="9000000007")
@@ -701,7 +703,7 @@ async def seed_ra5_scenario():
         slot_date = date.today() + timedelta(days=1)
         # Schedules reference facilities (A-06) and the seed builds tables from the models, so the facility row
         # must exist (and be flushed) before the schedule is inserted.
-        session.add(Facility(id=FACILITY_A_ID, code="E2E-A", name="E2E Facility A", is_active=True, is_default=True))
+        await session.merge(Facility(id=FACILITY_A_ID, code="E2E-A", name="E2E Facility A", is_active=True, is_default=True))
         await session.flush()
         session.add_all([
             Patient(
@@ -1122,6 +1124,21 @@ async def snapshot_p34():
     print(json.dumps({"alerts": [dict(row) for row in alerts], "acknowledgements": [dict(row) for row in acknowledgements], "configurations": [dict(row) for row in configurations], "operation_count": operation_count}, default=str))
 
 
+async def booking_code(phone: str):
+    """The code last sent to a test phone: what the patient would read in the SMS (HMS-R047)."""
+    from app.core.config import settings
+    from app.models.tenant.client_auth import PatientOtpChallenge
+    from app.services.patient_auth import decrypt_code
+    _assert_destructive_reset_allowed(settings.DATABASE_URL, "booking_code")
+    engine = create_async_engine(settings.DATABASE_URL)
+    async with async_sessionmaker(engine)() as session:
+        await session.execute(text(f'SET search_path TO "{SCHEMA_A}", public'))
+        print(decrypt_code((await session.execute(
+            select(PatientOtpChallenge).where(PatientOtpChallenge.phone.endswith(phone)).order_by(PatientOtpChallenge.created_at.desc()).limit(1)
+        )).scalar_one()))
+    await engine.dispose()
+
+
 async def cleanup():
     from app.core.config import settings
     _assert_destructive_reset_allowed(settings.DATABASE_URL, "cleanup")
@@ -1405,6 +1422,11 @@ if __name__ == "__main__":
         asyncio.run(snapshot_p34())
     elif command == "cleanup":
         asyncio.run(cleanup())
+    elif command == "booking_code":
+        asyncio.run(booking_code(sys.argv[2]))
+    elif command == "booking_link":
+        from app.services.appointment_links import make_token
+        print(make_token(SCHEMA_A, uuid.UUID(sys.argv[2]), datetime.now(timezone.utc) + timedelta(days=1)))
     elif command == "snapshot":
         requested_visit = uuid.UUID(sys.argv[2]) if len(sys.argv) > 2 else VISIT_ID
         asyncio.run(snapshot(requested_visit))

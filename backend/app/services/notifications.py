@@ -39,14 +39,17 @@ DOCUMENT_LINK_VARIABLE = "document_link"
 
 _APPOINTMENT_VARIABLES = ["patient_name", "hospital_name", "appointment_date", "appointment_time", "doctor_name"]
 
+# HMS-R047: may be used in any appointment message. Opens the appointment so that the patient can move or cancel it.
+APPOINTMENT_LINK_NOTE = "; may also use appointment_link, where the patient moves or cancels it"
+
 # A-05b: what each template key HMS sends needs from a registered template
 # (key: description, variables, channels).
 TEMPLATE_KEYS: dict[str, tuple[str, list[str], list[str]]] = {
-    TemplateKey.APPT_CONFIRMED: ("Appointment booked or hold confirmed", _APPOINTMENT_VARIABLES, ["whatsapp", "sms"]),
-    TemplateKey.APPT_RESCHEDULED: ("Appointment moved (new time)", _APPOINTMENT_VARIABLES, ["whatsapp", "sms"]),
+    TemplateKey.APPT_CONFIRMED: ("Appointment booked or hold confirmed" + APPOINTMENT_LINK_NOTE, _APPOINTMENT_VARIABLES, ["whatsapp", "sms"]),
+    TemplateKey.APPT_RESCHEDULED: ("Appointment moved (new time)" + APPOINTMENT_LINK_NOTE, _APPOINTMENT_VARIABLES, ["whatsapp", "sms"]),
     TemplateKey.APPT_CANCELLED: ("Appointment cancelled", _APPOINTMENT_VARIABLES, ["whatsapp", "sms"]),
-    TemplateKey.APPT_REMINDER: ("Reminder the day before and 2 hours before", _APPOINTMENT_VARIABLES,
-                                ["whatsapp", "sms"]),
+    TemplateKey.APPT_REMINDER: ("Reminder the day before and 2 hours before" + APPOINTMENT_LINK_NOTE,
+                                _APPOINTMENT_VARIABLES, ["whatsapp", "sms"]),
     TemplateKey.PATIENT_WELCOME: ("New patient registered", ["patient_name", "hospital_name", "uhid"],
                                   ["whatsapp", "sms"]),
     TemplateKey.PRESCRIPTION_READY: ("Prescription PDF link after the consultation",
@@ -54,7 +57,8 @@ TEMPLATE_KEYS: dict[str, tuple[str, list[str], list[str]]] = {
                                      ["whatsapp", "sms"]),
     TemplateKey.DOCTOR_DELAYED: ("Doctor running late: new expected time (A-12)",
                                  [*_APPOINTMENT_VARIABLES, "expected_time"], ["whatsapp", "sms"]),
-    TemplateKey.DOCTOR_UNAVAILABLE: ("Doctor unavailable; WhatsApp buttons reschedule / other_doctor / cancel (A-12)",
+    TemplateKey.DOCTOR_UNAVAILABLE: ("Doctor unavailable; WhatsApp buttons reschedule / other_doctor / cancel (A-12)"
+                                     + APPOINTMENT_LINK_NOTE,
                                      _APPOINTMENT_VARIABLES, ["whatsapp", "sms"]),
     TemplateKey.DOCTOR_AVAILABLE: ("Disruption undone: the appointment stands (A-12)", _APPOINTMENT_VARIABLES,
                                    ["whatsapp", "sms"]),

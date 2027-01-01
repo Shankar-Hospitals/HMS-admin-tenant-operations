@@ -10,6 +10,7 @@ from sqlalchemy.ext.asyncio import async_sessionmaker
 from app.core.config import settings
 from app.core.health import write_worker_heartbeat
 from app.worker.jobs import default_jobs
+from app.services import booking_cache
 from app.services.notification_delivery import NotificationDelivery
 from app.services.disruptions import DisruptionReplyHandler
 from app.services.payment_refunds import OnlineRefunds
@@ -33,6 +34,7 @@ class Worker:
         PatientOtpDelivery(session_factory=session_factory).register(registry)   # patient.otp_requested (A-08)
         DisruptionReplyHandler(session_factory=session_factory).register(registry)  # notification.reply_received (A-12)
         OnlineRefunds(session_factory=session_factory).register(registry)   # refund.requested (HMS-R044)
+        booking_cache.register(registry)     # appointment and disruption events: free slots changed (HMS-R047)
         self.suggester = PictureSuggester(session_factory=session_factory)
         self.suggester.register(registry)    # picture.suggestion_requested (A-60)
         self.consumer = OutboxConsumer(session_factory=session_factory, registry=registry)
