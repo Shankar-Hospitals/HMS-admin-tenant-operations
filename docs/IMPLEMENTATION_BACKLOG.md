@@ -1109,6 +1109,14 @@ Migration 0146: four columns on `visits`. To go back, turn it off on the same pa
 **BD-17 default used, not confirmed:** B, a doctor or a senior nurse with a reason. No nurse is senior until one is named.
 **Out of scope:** the department's payment rule still applies at Call In; the report is read on screen, not sent.
 
+### [x] HMS-R046 Let managers read the audit log
+The hospital admin and an auditor search who changed what by day, person, patient, action and kind of record
+(`/admin/audit-log`). Each search is recorded in the log itself. The auditor is a new staff role that stands alone. Rules are
+in `docs/API.md`, "Audit log (HMS-R046)". Migration 0147: two indexes on `audit_logs`. To go back, take the page away.
+**BD-18 default used, not confirmed:** B, the admin and an auditor. Added on top: the auditor does not see the contents of
+clinical and other patient records, only who, when and which fields.
+**Out of scope:** ordinary sign-ins are not recorded; locks, unlocks and resets by the platform are in the platform's own log.
+
 ## Track A — Billing (weeks 3–6)
 
 ### [ ] A-13 Service/tariff master and rate plans — week 3

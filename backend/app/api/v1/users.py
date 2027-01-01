@@ -27,6 +27,7 @@ router = APIRouter()
 # Roles that hospital_admin can create/manage (doctors go via /doctors/onboard)
 MANAGEABLE_ROLES = {"receptionist", "nurse", "billing_officer", "hospital_admin", "lab_technician", "pharmacist", "store_manager",
                     "operations_manager",  # monitors operations; no clinical content, billing or revenue
+                    "auditor",             # HMS-R046: reads the audit log and the Pharmacy oversight screens; never next to another role
                     "field_staff"}   # A-08: field staff sign in only on /api/field/v1
 
 

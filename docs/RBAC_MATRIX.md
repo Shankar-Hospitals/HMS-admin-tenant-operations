@@ -34,7 +34,7 @@ Every role a user account can hold. `backend/tests/test_repo_hygiene_a41.py` fai
 | `store_manager` | Store manager | Staff Users |
 | `operations_manager` | Operations manager | Staff Users |
 | `field_staff` | Home-visit field staff | Staff Users |
-| `auditor` | Pharmacy auditor | No creation path yet; permissions only |
+| `auditor` | Auditor | Staff Users |
 | `super_admin` | Platform administrator | Platform only; not tied to a tenant |
 
 The capability table above covers the clinical and front-office roles. The other roles are described below.
@@ -73,7 +73,9 @@ staff login rejects the role.
 ### Auditor (`auditor`)
 
 Read-only Pharmacy oversight through permissions: dashboard, reports and export, audit trail, alerts and
-inventory counts. Hospital admins cannot create the role through Staff Users today.
+inventory counts. Reads the audit log (HMS-R046): in full for money, stock, staff and settings; for clinical and other
+patient records only who, when and which fields. Changes nothing. The role is never combined with another one, so that
+the auditor does not check their own work.
 
 ## Enforcement rules
 

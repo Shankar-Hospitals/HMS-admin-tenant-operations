@@ -15,6 +15,7 @@ export const ROLE_LABELS: Record<string, string> = {
   hospital_admin: 'Hospital Admin',
   store_manager: 'Store Manager',
   operations_manager: 'Operations Manager',
+  auditor: 'Auditor',
 }
 
 interface Roles { role?: string | null; extraRoles?: readonly string[] }

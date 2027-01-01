@@ -97,3 +97,16 @@ describe('Further roles (HMS-R069)', () => {
     await waitFor(() => expect(userService.update).toHaveBeenCalledWith('u1', { full_name: 'Asha Rao', extra_roles: ['billing_officer'] }))
   })
 })
+
+it('offers the auditor role on its own, never next to another (HMS-R046)', async () => {
+  vi.mocked(userService.list).mockResolvedValue([])
+  render(
+    <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
+      <MemoryRouter><UsersAdminPage /></MemoryRouter>
+    </QueryClientProvider>,
+  )
+  fireEvent.click(screen.getByRole('button', { name: '+ Add Staff' }))
+  expect(screen.getByRole('group', { name: /Further roles/ })).not.toHaveTextContent('Auditor')
+  fireEvent.change(screen.getByRole('combobox', { name: 'Role' }), { target: { value: 'auditor' } })
+  await waitFor(() => expect(screen.queryByRole('group', { name: /Further roles/ })).toBeNull())
+})

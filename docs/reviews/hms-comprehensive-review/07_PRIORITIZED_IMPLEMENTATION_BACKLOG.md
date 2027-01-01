@@ -1216,7 +1216,7 @@ Priority: P0 must be fixed before the stage it blocks, P1 next, P2 useful, P3 la
 | Risks | Patient data on screen; restrict |
 | Rollback | Hide the page |
 | Business approval required | Yes, BD-18 |
-| Status | Proposed, not started |
+| Status | Done, waiting for review |
 
 ### HMS-R047
 

@@ -30,7 +30,10 @@ const MANAGEABLE_ROLES = [
   'hospital_admin',
   'store_manager',
   'operations_manager',
+  'auditor',
 ] as const
+// HMS-R046: an auditor does not check their own work, so the role stands alone, as field staff's does.
+const SINGLE_ROLES: readonly (string | undefined)[] = ['auditor', 'field_staff']
 
 const createSchema = z.object({
   full_name: z.string().min(1, 'Name required'),
@@ -137,11 +140,12 @@ function ResetPasswordModal({ user, onClose }: { user: StaffUser; onClose: () =>
 
 /** HMS-R069: the person's further roles next to the main one. */
 function FurtherRoles({ main, value, onChange }: { main?: string; value: string[]; onChange: (roles: string[]) => void }) {
+  if (SINGLE_ROLES.includes(main)) return null
   return (
     <fieldset>
       <legend className="block text-sm font-medium text-gray-700 mb-1">Further roles (optional)</legend>
       <div className="grid grid-cols-2 gap-x-4 gap-y-1.5">
-        {MANAGEABLE_ROLES.filter(role => role !== main).map(role => (
+        {MANAGEABLE_ROLES.filter(role => role !== main && !SINGLE_ROLES.includes(role)).map(role => (
           <label key={role} className="flex items-center gap-2 text-sm text-gray-700">
             <input type="checkbox" checked={value.includes(role)} className="accent-primary"
               onChange={e => onChange(e.target.checked ? [...value, role] : value.filter(r => r !== role))} />
@@ -230,7 +234,7 @@ export default function UsersAdminPage() {
   }
 
   const onCreateSubmit = (data: CreateForm) => {
-    createMut.mutate({ ...data, extra_roles: data.extra_roles.filter(role => role !== data.role), phone: `+91${data.phone}`, gender: data.gender, send_via: data.send_via, email: data.email || undefined })
+    createMut.mutate({ ...data, extra_roles: SINGLE_ROLES.includes(data.role) ? [] : data.extra_roles.filter(role => role !== data.role), phone: `+91${data.phone}`, gender: data.gender, send_via: data.send_via, email: data.email || undefined })
   }
 
   const toggleActive = (user: StaffUser) =>
@@ -551,10 +555,8 @@ export default function UsersAdminPage() {
             <FormField label="Full Name" error={editForm.formState.errors.full_name?.message}>
               <input {...editForm.register('full_name')} className={inputCls} />
             </FormField>
-            {editing.role === 'field_staff' ? null : (
-              <FurtherRoles main={editing.role} value={editForm.watch('extra_roles')}
-                onChange={roles => editForm.setValue('extra_roles', roles)} />
-            )}
+            <FurtherRoles main={editing.role} value={editForm.watch('extra_roles')}
+              onChange={roles => editForm.setValue('extra_roles', roles)} />
             <p className="text-xs text-gray-500">
               The main role ({roleNames([editing.role])}) and email cannot be changed here. A role you remove stops working at
               once. A role you add works from the person's next sign-in, or within the hour.

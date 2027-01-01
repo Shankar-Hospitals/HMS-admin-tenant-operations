@@ -7,7 +7,7 @@ const HOMES: Record<string, [path: string, feature?: string][]> = {
   lab_technician: [['/lab', 'lab'], ['/indent']],
   billing_officer: [['/billing', 'billing'], ['/reports/mis']],
   store_manager: [['/pharmacy/dashboard?view=alerts', 'pharmacy'], ['/indent']],
-  auditor: [['/pharmacy/inventory-counts', 'pharmacy']],
+  auditor: [['/admin/audit-log']],
   super_admin: [['/super/hospitals']],
 }
 

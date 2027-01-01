@@ -70,6 +70,7 @@ const ROLE_LABELS: Record<string, string> = {
   hospital_admin: 'Admin',
   store_manager: 'Store Manager',
   operations_manager: 'Operations Manager',
+  auditor: 'Auditor',
   super_admin: 'Super Admin',
 }
 
