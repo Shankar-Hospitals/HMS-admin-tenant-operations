@@ -45,6 +45,19 @@ describe('LabPage', () => {
     expect(await screen.findByText('No pending lab orders')).toBeInTheDocument()
   })
 
+  it('offers nothing for an order that is not paid yet, and lists it last', async () => {
+    mockedLabService.listOrders.mockResolvedValue([
+      { ...processingOrder, id: 'order-2', patient_name: 'Unpaid Patient', status: 'ordered', payment: 'waiting' },
+      { ...processingOrder, status: 'sample_pending', payment: 'paid' },
+    ])
+    renderPage()
+    expect(await screen.findByText('Waiting for payment at the billing desk')).toBeInTheDocument()
+    expect(screen.getByText(/1 active · 1 waiting for payment/)).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'Await Sample' })).toBeNull()
+    expect(screen.getByRole('button', { name: 'Collect Sample' })).toBeInTheDocument()
+    expect(screen.getAllByText(/Patient$/).map(e => e.textContent)).toEqual(['Asha Patient', 'Unpaid Patient'])
+  })
+
   it('opens result entry and submits values through the dedicated result endpoint', async () => {
     renderPage()
     fireEvent.click(await screen.findByRole('button', { name: 'Enter Results' }))

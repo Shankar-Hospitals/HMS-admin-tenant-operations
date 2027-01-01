@@ -33,7 +33,7 @@ export function ProcedureBadges({ order }: { order: ProcedureOrder }) {
   )
 }
 
-function ReasonAction({ label, confirm, onSubmit, pending }: {
+export function ReasonAction({ label, confirm, onSubmit, pending }: {
   label: string; confirm: string; onSubmit: (reason: string) => void; pending: boolean
 }) {
   const [open, setOpen] = useState(false)

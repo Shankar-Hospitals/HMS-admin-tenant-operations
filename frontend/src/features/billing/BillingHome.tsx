@@ -8,6 +8,7 @@ import { useRefreshSoon } from '@/hooks/useRefreshSoon'
 import { useWebSocket } from '@/hooks/useWebSocket'
 import LoadMore from '@/components/shared/LoadMore'
 import { ProceduresToBill } from '@/features/procedures/ProcedurePanels'
+import LabTestsToBill from '@/features/lab/LabTestsToBill'
 import OpinionDesk from '@/features/opinions/OpinionDesk'
 import ListState from '@/components/shared/ListState'
 import ListTable from '@/components/shared/ListTable'
@@ -123,7 +124,7 @@ export default function BillingHome() {
       </ListState>
       <LoadMore list={list} label="Show more bills" />
 
-      <div className="space-y-6"><ProceduresToBill /><OpinionDesk /></div>
+      <div className="space-y-6"><LabTestsToBill /><ProceduresToBill /><OpinionDesk /></div>
     </div>
   )
 }

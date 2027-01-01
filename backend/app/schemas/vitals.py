@@ -110,9 +110,8 @@ class VitalsSkip(BaseModel):
 
 
 class VitalsSkipRule(BaseModel):
-    """HMS-R045: whether pre-vitals can be skipped, and which nurses count as senior. Doctors always may, when it is on."""
+    """HMS-R045: whether pre-vitals can be skipped, by the patient's doctor or a nurse of the department."""
     enabled: bool
-    nurse_ids: List[uuid.UUID] = Field(default_factory=list, max_length=200)
 
 
 class VitalsSkipAllowed(BaseModel):

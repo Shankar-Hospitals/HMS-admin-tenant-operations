@@ -9,7 +9,29 @@ export interface LabResultPayload {
   critical_flags?: Record<string, boolean>
 }
 
+/** HMS-R070: an order at the billing desk. ``amount`` is before GST, null when a test has no price. */
+export interface LabOrderToBill {
+  id: string
+  visit_id: string
+  patient_name: string
+  uhid?: string | null
+  doctor_name?: string | null
+  tests: string[]
+  amount?: string | number | null
+  ordered_at: string
+  holds_lab: boolean
+  declined: boolean
+  decline_reason?: string | null
+}
+
 export const labService = {
+  toBill: (visitId?: string) =>
+    apiClient.get<LabOrderToBill[]>('/lab/to-bill', { params: visitId ? { visit_id: visitId } : undefined }).then(r => r.data),
+  bill: (orderId: string) =>
+    apiClient.post<{ id: string; visit_id: string; invoice_id: string }>(`/lab/${orderId}/bill`).then(r => r.data),
+  decline: (orderId: string, reason: string) =>
+    apiClient.post<LabOrderToBill>(`/lab/${orderId}/decline`, { reason }).then(r => r.data),
+
   listOrders: (params?: { status?: string; visit_id?: string; date_from?: string; date_to?: string; page?: number; page_size?: number }) =>
     apiClient.get<LabOrder[]>('/lab', { params }).then(r => r.data),
 

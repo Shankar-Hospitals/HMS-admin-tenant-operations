@@ -820,7 +820,10 @@ export default function PrescriptionPage() {
         {/* Lab Tests: a completed visit's orders are with the lab and are not part of an amendment */}
         {!locked && <div className="bg-white rounded-xl border border-gray-200 overflow-hidden">
           <div className="px-5 py-3 bg-gray-50 border-b border-gray-200 flex items-center justify-between">
-            <h2 className="text-sm font-semibold text-gray-700">Lab Tests</h2>
+            <div>
+              <h2 className="text-sm font-semibold text-gray-700">Lab Tests</h2>
+              <p className="text-xs text-gray-600">The patient pays for these at the billing desk.</p>
+            </div>
             <button
               type="button"
               onClick={() => appendLab({ test_id: '', test_name: '', test_code: '', notes: '' })}

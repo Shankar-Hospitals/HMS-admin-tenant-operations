@@ -33,7 +33,7 @@ describe('Services and prices (HMS-R043)', () => {
     tariff.plans.mockResolvedValue([general])
     tariff.prices.mockResolvedValue([price('a', '100.00', shift(-30), shift(-1)), price('b', '120.00', shift(0), shift(4)), price('c', '150.00', shift(5), null)])
     tariff.changePrice.mockResolvedValue({} as never)
-    tariff.rules.mockResolvedValue({ typed_charges: 'billing', online_refunds: 'manual' })
+    tariff.rules.mockResolvedValue({ typed_charges: 'billing', online_refunds: 'manual', lab_payment: 'first' })
     departments.list.mockResolvedValue([{ id: 'd1', name: 'Medicine', is_active: true, payment_rule: 'warn' }])
     departments.update.mockResolvedValue({} as never)
   })

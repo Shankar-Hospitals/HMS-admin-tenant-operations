@@ -2,7 +2,8 @@
 
 The visit stays IN_CONSULTATION; ``visits.sent_for_test_at`` marks that the patient is away, so the doctor can call
 the next one. The patient shows as back once every test ordered in HMS is finished: procedures DONE or CANCELLED (a
-patient may decline at reception), lab orders verified, because the doctor only sees verified results. A test that
+patient may decline at reception), lab orders verified, because the doctor only sees verified results, or
+declined at the billing desk. A test that
 finished before the patient was sent does not count. For a test not ordered in HMS nothing can report it finished:
 the doctor calls the patient back in when they return.
 
@@ -47,7 +48,7 @@ async def waits_for_visits(session: AsyncSession, visits: Iterable[Visit]) -> di
         tests.append((order.visit_id, order.service_name, finished))
     for order in (await session.scalars(select(LabOrder).where(LabOrder.visit_id.in_(waiting))
                                         .order_by(LabOrder.ordered_at))).all():
-        finished = (order.verified_at or order.completed_at) if order.status in LAB_FINISHED else None
+        finished = (order.verified_at or order.completed_at) if order.status in LAB_FINISHED else order.cancelled_at
         for test in order.tests or []:
             tests.append((order.visit_id, test.get("test_name") or test.get("test") or "Lab test", finished))
     opinions = await specialist_opinions.for_visits(session, waiting)

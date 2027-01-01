@@ -155,7 +155,7 @@ async def test_concurrent_lab_to_billing_trigger(lab_context):
         assert invoice_ids[0] == invoice_ids[1]
         # A-14: the order's tests land once on the visit's single consolidated bill
         assert await verify.scalar(select(func.count()).select_from(InvoiceLine).where(InvoiceLine.source_ref.like(f"{order_id}:%"))) == 2
-        assert await verify.scalar(select(func.count()).select_from(Invoice).where(Invoice.visit_id == lab_context["visit_id"], Invoice.source == "visit")) == 1
+        assert await verify.scalar(select(func.count()).select_from(Invoice).where(Invoice.visit_id == lab_context["visit_id"], Invoice.source == "visit_lab")) == 1
 
 
 @pytest.mark.asyncio(loop_scope="module")

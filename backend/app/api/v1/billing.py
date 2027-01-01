@@ -24,8 +24,8 @@ from app.core.invoice_pdf_service import (
     canonical_invoice_snapshot,
 )
 from app.core.razorpay_service import create_razorpay_order, fetch_order_payments, verify_webhook_signature
-from app.services.razorpay_keys import HOSPITAL, LAB, account_for, has_own_account, tenant_razorpay_keys
-from app.db.engine import AsyncSessionLocal, get_session, tenant_schema_var
+from app.services.razorpay_keys import HOSPITAL, account_for, tenant_razorpay_keys
+from app.db.engine import AsyncSessionLocal, get_session
 from app.models.tenant.document import DOCUMENT_TYPE_INVOICE
 from app.models.tenant.invoice import (
     BillingApprovalRequest,
@@ -69,7 +69,7 @@ from app.schemas.invoice import (
     RefundCreate,
     VisitStatement,
 )
-from app.services import billing_controls, billing_worklist, payment_refunds, tariff, worklist
+from app.services import billing_controls, billing_worklist, lab_payment, payment_refunds, tariff, worklist
 from app.services.invoice_lines import (
     LineInput,
     add_lines,
@@ -384,6 +384,8 @@ async def create_invoice(
         service = await session.get(Service, item.service_id) if item.service_id else None
         if item.service_id and (service is None or not service.is_active):
             raise HTTPException(status_code=422, detail="Service not found or inactive")
+        if service is not None and service.lab_test_id and await lab_payment.ordered_test(session, visit.id, service.lab_test_id):
+            raise HTTPException(status_code=409, detail=f"The doctor ordered {service.name}. Bill it from Lab tests to bill, so that the lab can start")
         given = item.rate if item.rate is not None else item.amount or None
         if service is None and not may_type:
             raise HTTPException(status_code=403, detail="Choose the charge from the price list. Your role cannot type one")
@@ -410,11 +412,9 @@ async def create_invoice(
         ))
     try:
         allocate_discount(inputs, Decimal(str(payload.discount or 0)))
-        groups = [(VISIT_BILL_SOURCE, inputs)]
-        if await has_own_account(session, tenant_schema_var.get(), LAB):
-            lab = [li for li in inputs if li.source == "lab"]
-            groups = [(name, lines) for name, lines in (
-                (VISIT_BILL_SOURCE, [li for li in inputs if li.source != "lab"]), (LAB_BILL_SOURCE, lab)) if lines]
+        groups = [(name, lines) for name, lines in (    # HMS-R070: lab charges are on a bill of their own
+            (VISIT_BILL_SOURCE, [li for li in inputs if li.source != "lab"]),
+            (LAB_BILL_SOURCE, [li for li in inputs if li.source == "lab"])) if lines]
         changed = []
         for bill_source, lines in groups:
             bill = await open_visit_bill(session, visit, uhid=patient.uhid if patient else None, source=bill_source)

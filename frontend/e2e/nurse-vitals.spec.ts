@@ -90,7 +90,7 @@ test.describe.serial('Nurse vitals draft and handoff', () => {
     const own = JSON.parse(runFixture('seed')) as Fixture
     try {
       const nurseHeaders = await authHeaders(request, own.nurse_username, own.nurse_password)
-      expect((await request.post(`/api/v1/vitals/${own.visit_id}/skip`, { headers: nurseHeaders, data: { reason: 'URGENT' } })).status()).toBe(403)
+      expect(await (await request.get('/api/v1/vitals/skip-allowed', { headers: nurseHeaders })).json()).toEqual({ allowed: true })   // any nurse, since 1 Jan 2027
       await login(page, own.doctor_username, own.doctor_password, /doctor\/consultation/)
       await page.getByRole('button', { name: /With the nurse/ }).click()
       await page.getByRole('button', { name: 'See without vitals' }).click()

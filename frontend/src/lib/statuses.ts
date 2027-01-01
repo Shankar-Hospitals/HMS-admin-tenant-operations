@@ -56,6 +56,7 @@ const KINDS = {
     processing: ['Being tested', 'active'],
     result_ready: ['Result to verify', 'waiting'],
     verified: ['Verified', 'done'],
+    cancelled: ['Declined', 'neutral'],
   },
   bill: {
     no_bill: ['No bill yet', 'neutral'],

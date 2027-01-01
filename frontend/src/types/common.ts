@@ -407,7 +407,7 @@ export interface LabOrder {
     price?: number
     notes?: string
   }[]
-  status: 'ordered' | 'sample_pending' | 'sample_collected' | 'processing' | 'result_ready' | 'verified' | 'completed' | 'rejected'
+  status: 'ordered' | 'sample_pending' | 'sample_collected' | 'processing' | 'result_ready' | 'verified' | 'completed' | 'rejected' | 'cancelled'
   ordered_at: string
   patient_name?: string
   doctor_name?: string
@@ -422,6 +422,8 @@ export interface LabOrder {
   } | null
   /** HMS-R018: first to last. */
   samples?: LabSample[]
+  /** HMS-R070: waiting means the lab may not start yet; null, not billed. */
+  payment?: 'waiting' | 'billed' | 'paid' | null
   /** HMS-R018: null while the patient has not been sent to the lab yet. */
   patient_arrival?: { status: string; presented_at?: string | null } | null
 }

@@ -147,7 +147,7 @@ export const vitalsService = {
     apiClient.put<{ ranges: VitalFlagRanges }>('/vitals/flag-ranges', { ranges }).then(r => r.data.ranges),
 }
 
-export interface VitalsSkipRule { enabled: boolean; nurse_ids: string[] }
+export interface VitalsSkipRule { enabled: boolean }
 
 export type VitalFlagRanges = Record<string, { low: number | null; high: number | null }>
 

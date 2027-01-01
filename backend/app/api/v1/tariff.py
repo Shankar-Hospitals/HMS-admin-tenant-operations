@@ -366,7 +366,8 @@ async def set_visit_rate_plan(
     return payload
 
 
-_RULES = {"typed_charges": hospital_settings.BILL_FREE_TEXT, "online_refunds": hospital_settings.ONLINE_REFUNDS}
+_RULES = {"typed_charges": hospital_settings.BILL_FREE_TEXT, "online_refunds": hospital_settings.ONLINE_REFUNDS,
+          "lab_payment": hospital_settings.LAB_PAYMENT}
 
 
 @router.get("/billing-rules", response_model=BillingRules)
@@ -381,7 +382,8 @@ async def save_billing_rules(
     current_user: dict = Depends(require_writer),
 ):
     """``typed_charges``: who may type a charge that is not on the price list, billing only or reception too.
-    ``online_refunds``: whether HMS sends refunds of online payments to Razorpay itself (HMS-R044)."""
+    ``online_refunds``: whether HMS sends refunds of online payments to Razorpay itself (HMS-R044).
+    ``lab_payment``: whether OPD lab tests are paid before the lab starts (HMS-R070)."""
     changes, old = payload.model_dump(exclude_none=True), {}
     for field, value in changes.items():
         old[field] = await hospital_settings.get_setting(session, _RULES[field])

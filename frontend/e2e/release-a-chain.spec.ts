@@ -368,6 +368,45 @@ test.describe.serial('Release A deterministic OPD chain', () => {
     expect(documents.length).toBeGreaterThanOrEqual(0)
   })
 
+  test('Billing puts the Lab tests on their own bill and takes the payment, then the Lab may start', async ({ page, request }) => {
+    expect(visitId).toBeTruthy()
+    await login(page, billingOfficer)
+    await ensureCashShift(page)   // A-16: counter payments need an open shift
+    // HMS-R070: nothing is taken from the patient before the tests are paid.
+    const lab = await authHeaders(request, labTechnician)
+    const order = async () => (await (await request.get('/api/v1/lab', { headers: lab, params: { visit_id: visitId } })).json() as
+      Array<{ id: string; payment: string | null }>)[0]
+    const waiting = await order()
+    expect(waiting.payment).toBe('waiting')
+    expect((await request.patch(`/api/v1/lab/${waiting.id}/status?new_status=sample_pending`, { headers: lab })).status()).toBe(402)
+
+    await page.goto('/billing')
+    await page.getByRole('region', { name: 'Lab tests to bill' }).getByRole('listitem').filter({ hasText: 'RA5 Chain Patient' })
+      .getByRole('button', { name: 'Bill and take payment' }).click()
+    await expect(page.getByRole('heading', { name: 'Invoice Summary' })).toBeVisible()
+    await expect(page.getByText('RA5-CBC: RA5 Complete Blood Count')).toBeVisible()
+    await expect(page.getByText('₹250.00', { exact: true }).first()).toBeVisible()
+
+    const paymentResponse = page.waitForResponse(response =>
+      response.url().includes('/api/v1/billing/') && response.url().endsWith('/pay') && response.request().method() === 'POST',
+    )
+    await page.getByRole('button', { name: 'Cash' }).click()
+    await page.getByRole('button', { name: /Confirm Payment.*250\.00/ }).click()
+    const payment = await paymentResponse
+    expect(payment.ok(), await payment.text()).toBeTruthy()
+    await expect(page.getByRole('heading', { name: 'Payment Received' })).toBeVisible()
+
+    const headers = await authHeaders(request, billingOfficer)
+    const invoicesResponse = await request.get('/api/v1/billing', { headers, params: { visit_id: visitId } })
+    expect(invoicesResponse.ok(), await invoicesResponse.text()).toBeTruthy()
+    const invoices = await invoicesResponse.json() as Array<{
+      source?: string; status: string; total: number; paid_amount: number; line_items?: Array<{ source?: string }>
+    }>
+    const labInvoice = invoices.find(invoice => invoice.line_items?.some(line => line.source === 'lab'))
+    expect(labInvoice).toMatchObject({ source: 'visit_lab', status: 'paid', total: 250, paid_amount: 250 })
+    expect((await order()).payment).toBe('paid')
+  })
+
   test('Lab Technician completes the lifecycle and Doctor sees the verified result', async ({ page, request }) => {
     expect(visitId).toBeTruthy()
     // PF-1: Lab presentation must be confirmed before any Lab operational processing.
@@ -443,38 +482,6 @@ test.describe.serial('Release A deterministic OPD chain', () => {
     await expect(resultRow).toContainText('Verified')
   })
 
-  test('Billing receives the exact Lab charge and records payment', async ({ page, request }) => {
-    expect(visitId).toBeTruthy()
-    await login(page, billingOfficer)
-    await ensureCashShift(page)   // A-16: counter payments need an open shift
-    // HMS-R009: the billing officer finds the patient by name and goes straight to collecting.
-    await page.goto('/billing')
-    await page.getByLabel('Find a patient or bill').fill('RA5 Chain')
-    await page.getByRole('row').filter({ hasText: 'RA5 Chain Patient' }).getByRole('link', { name: 'Collect' }).click()
-    await expect(page.getByRole('heading', { name: 'Invoice Summary' })).toBeVisible()
-    await expect(page.getByText('RA5-CBC: RA5 Complete Blood Count')).toBeVisible()
-    await expect(page.getByText('₹250.00', { exact: true }).first()).toBeVisible()
-
-    const paymentResponse = page.waitForResponse(response =>
-      response.url().includes('/api/v1/billing/') && response.url().endsWith('/pay') && response.request().method() === 'POST',
-    )
-    await page.getByRole('button', { name: 'Cash' }).click()
-    await page.getByRole('button', { name: /Confirm Payment.*250\.00/ }).click()
-    const payment = await paymentResponse
-    expect(payment.ok(), await payment.text()).toBeTruthy()
-    await expect(page.getByRole('heading', { name: 'Payment Received' })).toBeVisible()
-
-    const headers = await authHeaders(request, billingOfficer)
-    const invoicesResponse = await request.get('/api/v1/billing', { headers, params: { visit_id: visitId } })
-    expect(invoicesResponse.ok(), await invoicesResponse.text()).toBeTruthy()
-    const invoices = await invoicesResponse.json() as Array<{
-      source?: string; status: string; total: number; paid_amount: number; line_items?: Array<{ source?: string }>
-    }>
-    // A-14: lab charges are lines on the visit's consolidated bill
-    const labInvoice = invoices.find(invoice => invoice.line_items?.some(line => line.source === 'lab'))
-    expect(labInvoice).toMatchObject({ source: 'visit', status: 'paid', total: 250, paid_amount: 250 })
-  })
-
   test('Nurse dispatches and Pharmacy completes FEFO dispensing for the same visit', async ({ page, request }) => {
     expect(visitId).toBeTruthy()
     // PF-1: Pharmacy presentation must be confirmed (independent of Lab/Billing)
@@ -517,7 +524,7 @@ test.describe.serial('Release A deterministic OPD chain', () => {
     expect(snapshot.lab_order).toMatchObject({ status: 'verified', results: { 'RA5-CBC': '7.4' } })
     expect(snapshot.lab_order.verified_at).toBeTruthy()
     expect(snapshot.invoices).toEqual(expect.arrayContaining([
-      expect.objectContaining({ source: 'visit', status: 'paid', total: '250.00', paid_amount: '250.00', balance: '0.00' }),
+      expect.objectContaining({ source: 'visit_lab', status: 'paid', total: '250.00', paid_amount: '250.00', balance: '0.00' }),
       expect.objectContaining({ source: 'pharmacy_dispense', status: 'paid' }),
     ]))
     expect(snapshot.pharmacy_queue_count).toBe(1)

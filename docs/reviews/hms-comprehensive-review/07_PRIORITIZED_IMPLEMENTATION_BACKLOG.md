@@ -1,6 +1,6 @@
 # 07 Prioritised implementation backlog
 
-69 tasks: 68 from the review, and HMS-R069 added on 29 Dec 2026 at the hospital's request. As written on 27 Dec: **None has been started, and none should start without your approval.** This list adds to `docs/IMPLEMENTATION_BACKLOG.md`. Where a task exists there, its ID is named and that task's text still applies.
+70 tasks: 68 from the review, HMS-R069 added on 29 Dec 2026 and HMS-R070 on 1 Jan 2027, both at the hospital's request. As written on 27 Dec: **None has been started, and none should start without your approval.** This list adds to `docs/IMPLEMENTATION_BACKLOG.md`. Where a task exists there, its ID is named and that task's text still applies.
 
 Priority: P0 must be fixed before the stage it blocks, P1 next, P2 useful, P3 later. "Pilot" tasks come before a controlled pilot. "Cutover" tasks come before MocDoc is switched off for OPD. Effort is in developer days including tests and review. It is my estimate from the size of the change, not a measured speed.
 
@@ -56,6 +56,7 @@ Priority: P0 must be fixed before the stage it blocks, P1 next, P2 useful, P3 la
 | [HMS-R045](#hms-r045) | Add an authorised way to skip pre-vitals | 3 | - | P1 | High | 2 to 4 |
 | [HMS-R046](#hms-r046) | Let managers read the audit log | 3 | - | P2 | Medium | 4 to 6 |
 | [HMS-R047](#hms-r047) | Open online booking | 3 | - | P1 | High | 12 to 18 |
+| [HMS-R070](#hms-r070) | Take payment for lab tests before the lab starts | 3 | - | P1 | High | 3 to 4 |
 | [HMS-R048](#hms-r048) | Add self check-in | 3 | - | P3 | Low | 6 to 9 |
 | [HMS-R049](#hms-r049) | Prove reminders and collect feedback | 3 | Cutover | P1 | High | 4 to 6 |
 | [HMS-R050](#hms-r050) | Issue proper lab reports and sample labels | 3 | Cutover | P0 | High | 7 to 10 |
@@ -1241,6 +1242,27 @@ Priority: P0 must be fixed before the stage it blocks, P1 next, P2 useful, P3 la
 | Rollback | Turn off per hospital |
 | Business approval required | No |
 | Status | Done, waiting for review; paying while booking comes in a second pull request |
+
+### HMS-R070
+
+**Take payment for lab tests before the lab starts**
+
+| Field | Detail |
+| --- | --- |
+| Existing backlog ID | None |
+| Module | Billing, laboratory |
+| Finding | Lab tests were billed when the results were verified, after the work; nothing stopped an unpaid test. |
+| Evidence | verify_lab_results in backend/app/api/v1/lab.py was the only caller of create_lab_invoice_if_needed. |
+| Business impact | Tests done and never paid. |
+| Priority | P1 |
+| Severity | High |
+| Proposed solution | A list of tests to bill at the billing desk, a separate lab bill, and a lab that waits for the payment. |
+| Dependencies | HMS-R018, HMS-R044 |
+| Acceptance criteria | No sample is taken for an unpaid OPD test, except for an emergency; no test is billed twice. |
+| Regression tests | Payment, part payment, later tests, emergency, decline, two desks at once |
+| Rollback | Setting "When the lab may start" |
+| Business approval required | Given 1 Jan 2027 |
+| Status | Done, waiting for review |
 
 ### HMS-R048
 

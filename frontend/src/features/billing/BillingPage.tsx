@@ -19,6 +19,7 @@ import type { Invoice } from '@/types/common'
 import { useAuthStore } from '@/features/auth/authStore'
 import BillingHome from './BillingHome'
 import { ProceduresToBill } from '@/features/procedures/ProcedurePanels'
+import LabTestsToBill from '@/features/lab/LabTestsToBill'
 import OpinionDesk from '@/features/opinions/OpinionDesk'
 import PatientHeader from '@/components/shared/PatientHeader'
 import StatusBadge from '@/components/shared/StatusBadge'
@@ -85,8 +86,8 @@ function VisitBilling({ visitId }: { visitId: string }) {
   })
   useEffect(() => {
     if (!invoiceSource || invoice) return
-    // A-14: lab/consultation charges are lines on the visit's consolidated bill (source 'visit'),
-    // or on its lab bill where the lab has its own payment account (HMS-R044)
+    // A-14: consultation charges are lines on the visit's consolidated bill (source 'visit'); lab charges too before HMS-R070,
+    // or on its lab bill (HMS-R070)
     const existingInvoice = visitInvoices?.find(item => item.source === invoiceSource)
       ?? visitInvoices?.find(item => ['visit', 'visit_lab'].includes(item.source ?? '') && !['cancelled', 'refunded'].includes(item.status)
         && !!item.line_items?.some(line => line.source === invoiceSource))
@@ -223,6 +224,7 @@ function VisitBilling({ visitId }: { visitId: string }) {
 
       {(step === 'paid' || step === 'closed') && invoice && <BillSummary invoice={invoice} />}
 
+      <LabTestsToBill visitId={visitId} />
       {step === 'build' && <ProceduresToBill visitId={visitId} />}
       {step === 'build' && <OpinionDesk visitId={visitId} />}
 

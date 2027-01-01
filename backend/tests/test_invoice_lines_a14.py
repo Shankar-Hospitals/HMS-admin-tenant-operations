@@ -262,7 +262,7 @@ def test_registration_opens_the_visit_bill_with_a_consultation_line(tenant):
     assert line["service_id"] is not None  # the doctor's tariff service (A-13)
 
 
-def test_lab_lines_join_the_same_bill_and_a_paid_bill_reopens_for_the_balance(tenant):
+def test_lab_lines_get_their_own_bill_and_a_paid_bill_reopens_for_the_balance(tenant):   # HMS-R070
     visit_id, patient_id = _walkin(tenant, _doctor(tenant, 400))
     [bill] = _bills(tenant, visit_id)
     _run(_with_session(tenant, lambda s: pay_invoice(bill["id"], InvoicePayment(payment_method="cash"),
@@ -271,31 +271,37 @@ def test_lab_lines_join_the_same_bill_and_a_paid_bill_reopens_for_the_balance(te
 
     tests = [{"test": "CBC", "test_code": "CBC", "price": 250.0}, {"test": "TSH", "test_code": "TSH", "price": 300.5}]
     order_id, bill_id = _add_lab(tenant, visit_id, patient_id, tests)
-    assert bill_id == bill["id"]
+    assert bill_id != bill["id"]
     _add_lab(tenant, visit_id, patient_id, tests, order_id=order_id)  # retry: not billed twice
-    [after] = _bills(tenant, visit_id)
-    assert (after["status"], after["total"], after["paid_amount"]) == ("partially_paid", D("950.50"), D("400.00"))
+    _run(_with_session(tenant, lambda s: pay_invoice(bill_id, InvoicePayment(payment_method="cash"),
+                                                     session=s, current_user=_user(tenant))))
+    assert _add_lab(tenant, visit_id, patient_id, [{"test": "LFT", "price": 100}])[1] == bill_id
+    before, after = _bills(tenant, visit_id)
+    assert (before["source"], before["status"], before["total"]) == ("visit", "paid", D("400.00"))
+    assert (after["source"], after["status"], after["total"], after["paid_amount"]) == (
+        "visit_lab", "partially_paid", D("650.50"), D("550.50"))
     lines = _run(_fetch(tenant, "SELECT source, total FROM invoice_lines WHERE invoice_id = :i ORDER BY line_no",
-                        i=bill["id"]))
+                        i=bill_id))
     assert [(r["source"], r["total"]) for r in lines] == [
-        ("consultation", D("400.00")), ("lab", D("250.00")), ("lab", D("300.50"))]
+        ("lab", D("250.00")), ("lab", D("300.50")), ("lab", D("100.00"))]
 
-    paid = _run(_with_session(tenant, lambda s: pay_invoice(bill["id"], InvoicePayment(payment_method="upi"),
+    paid = _run(_with_session(tenant, lambda s: pay_invoice(bill_id, InvoicePayment(payment_method="upi"),
                                                             session=s, current_user=_user(tenant))))
     assert paid.status == "paid"
-    payments = _run(_fetch(tenant, "SELECT amount FROM payments WHERE invoice_id = :i ORDER BY paid_at", i=bill["id"]))
-    assert [p["amount"] for p in payments] == [D("400.00"), D("550.50")]
+    payments = _run(_fetch(tenant, "SELECT amount FROM payments WHERE invoice_id = :i ORDER BY paid_at", i=bill_id))
+    assert [p["amount"] for p in payments] == [D("550.50"), D("100.00")]
 
 
-def test_waived_follow_up_bill_becomes_payable_when_lab_is_added(tenant):
+def test_a_waived_follow_up_bill_stays_settled_when_lab_is_added(tenant):
     doctor_id = _doctor(tenant, 500)
     _, patient_id = _walkin(tenant, doctor_id)                       # A-17: a paid visit first, then the free revisit
     visit_id, _ = _walkin(tenant, doctor_id, waive_fee=True, patient_id=patient_id)
     [bill] = _bills(tenant, visit_id)
     assert (bill["status"], bill["total"], bill["discount"]) == ("paid", D("0.00"), D("500.00"))
     _add_lab(tenant, visit_id, patient_id, [{"test": "CBC", "price": 200}])
-    [after] = _bills(tenant, visit_id)
-    assert (after["status"], after["total"], after["paid_amount"]) == ("pending", D("200.00"), D("0.00"))
+    before, lab = _bills(tenant, visit_id)
+    assert (before["status"], before["total"]) == ("paid", D("0.00"))
+    assert (lab["status"], lab["total"], lab["paid_amount"]) == ("draft", D("200.00"), D("0.00"))
 
 
 def test_manual_charges_append_to_the_open_bill_with_service_gst(tenant):
@@ -334,7 +340,7 @@ def test_visit_statement_and_lookup_prefer_the_visit_bill(tenant):
     _add_lab(tenant, visit_id, patient_id, [{"test": "CBC", "price": 150}])
     statement = _run(_with_session(tenant, lambda s: get_visit_statement(visit_id, session=s, _=_user(tenant))))
     assert statement["total"] == D("500.00") and statement["balance"] == D("500.00")
-    assert [len(i["lines"]) for i in statement["invoices"]] == [2]
+    assert [len(i["lines"]) for i in statement["invoices"]] == [1, 1]
     assert statement["gst_summary"][0]["taxable_value"] == D("500.00")
     bill = _run(_with_session(tenant, lambda s: get_invoice_by_visit(visit_id, session=s, _=_user(tenant))))
     assert bill.source == "visit"

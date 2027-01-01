@@ -12,11 +12,12 @@ from app.api.dependencies import get_facility_id
 from app.db.engine import get_session
 from app.models.tenant.patient_route import PatientRoute, PatientRouteStep
 from app.models.tenant.doctor import Doctor
+from app.models.tenant.lab_order import LabOrder
 from app.models.tenant.patient import Patient
 from app.models.tenant.queue_token import QueueToken
 from app.models.tenant.visit import Visit
 from app.schemas.patient_route import PatientRouteRead, PatientRouteStepRead, PatientRouteWorkItem, RouteOutcomeRequest, RoutePresentationRequest
-from app.services import patient_search, worklist
+from app.services import lab_payment, patient_search, worklist
 from app.services.patient_routing import (
     DESTINATION_ROLES, allowed_actions, expire_steps, present_step, record_outcome, transition_service_step,
 )
@@ -109,17 +110,21 @@ async def list_route_steps(
         stmt = stmt.where(PatientRouteStep.created_at >= start)
         order = (PatientRouteStep.presentation_deadline_at,)
     steps = await worklist.fetch(session, stmt, order_by=order, key=PatientRouteStep.id, page=page, page_size=page_size, response=response)
-    return await _work_items(session, steps, user_roles.held(current_user))
+    return await _work_items(session, steps, current_user)
 
 
-async def _work_items(session: AsyncSession, steps: list[PatientRouteStep], roles: list[str]) -> list[PatientRouteWorkItem]:
+async def _work_items(session: AsyncSession, steps: list[PatientRouteStep], current_user: dict) -> list[PatientRouteWorkItem]:
     routes = await worklist.load(session, PatientRoute, (s.route_id for s in steps))
     patients = await worklist.load(session, Patient, (r.patient_id for r in routes.values()))
     visits = await worklist.load(session, Visit, (s.visit_id for s in steps))
     doctors = await worklist.load(session, Doctor, (v.doctor_id for v in visits.values()))
     tokens = dict((await session.execute(select(QueueToken.visit_id, QueueToken.token_no).where(
         QueueToken.visit_id.in_(visits)).order_by(QueueToken.issued_at))).all()) if visits else {}
-    items = []
+    items, roles = [], user_roles.held(current_user)
+    at_lab = {step.visit_id for step in steps if step.destination == "LAB"}
+    orders = (await session.scalars(select(LabOrder).where(LabOrder.visit_id.in_(at_lab)))).all() if at_lab else []
+    states = await lab_payment.states(session, orders, current_user)
+    unpaid = {o.visit_id for o in orders if states[o.id] == "waiting"}
     for step in steps:
         item = PatientRouteWorkItem.model_validate(step)
         route, visit = routes[step.route_id], visits[step.visit_id]
@@ -128,6 +133,7 @@ async def _work_items(session: AsyncSession, steps: list[PatientRouteStep], role
         item.uhid = patient.uhid
         item.token_no = tokens.get(step.visit_id)
         item.doctor_name = doctor.full_name if doctor else None
+        item.pay_first = step.destination == "LAB" and step.visit_id in unpaid
         item.actions = allowed_actions(roles, step.destination, step.status)
         items.append(item)
     return items

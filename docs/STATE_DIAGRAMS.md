@@ -33,7 +33,7 @@ Not a visit status: `visits.sent_for_test_at` is set while the visit stays `IN_C
 stateDiagram-v2
     [*] --> WithDoctor: IN_CONSULTATION
     WithDoctor --> Waiting: POST /visits/{id}/send-for-test
-    Waiting --> Back: every ordered procedure done or cancelled, every lab order verified
+    Waiting --> Back: every ordered procedure done or cancelled, every lab order verified or declined
     Waiting --> WithDoctor: POST /visits/{id}/call-back-in
     Back --> WithDoctor: POST /visits/{id}/call-back-in
 ```
@@ -42,8 +42,12 @@ stateDiagram-v2
 
 ```mermaid
 stateDiagram-v2
-    [*] --> sample_pending: patient comes to the lab
-    sample_pending --> sample_collected: sample recorded with its number
+    [*] --> ordered
+    ordered --> sample_pending: patient comes to the lab; the lab itself needs the tests paid (HMS-R070)
+    ordered --> cancelled: the patient declines at the billing desk, reason required
+    sample_pending --> cancelled: the same
+    cancelled --> ordered: billed after all
+    sample_pending --> sample_collected: tests paid, sample recorded with its number
     sample_collected --> processing
     sample_collected --> rejected: reason required
     processing --> rejected: reason required
@@ -52,6 +56,9 @@ stateDiagram-v2
     result_ready --> verified: by a second person when the hospital asks for it
     verified --> completed
 ```
+
+HMS-R070: an order on a bill cannot be declined. An emergency token, a sample taken again, and a hospital with
+`lab_payment` `later` or without billing need no payment first.
 
 ### Critical lab result alert (HMS-R017)
 
@@ -142,7 +149,7 @@ stateDiagram-v2
     pending --> paid: payment = balance
     partially_paid --> paid: payment = balance
     partially_paid --> refunded: everything paid is returned, bill closed (HMS-R042)
-    paid --> partially_paid: charge added (lab, procedure) after a payment
+    paid --> partially_paid: charge added (a procedure; on the lab bill, more tests) after a payment
     paid --> pending: charge added to a ₹0 paid bill
     draft --> cancelled
     pending --> cancelled
@@ -153,7 +160,7 @@ Cancelling a token (HMS-R011) cancels the visit, its appointment and a visit bil
 without a separate approval. A part-paid one is reduced to what was collected and becomes `paid`, so that billing can
 return the money with a credit note.
 
-Where the lab has its own payment account (HMS-R044) a visit also has at most one live lab bill, with the same states.
+Lab charges are never added to the visit bill (HMS-R070). A visit also has at most one live lab bill, with the same states.
 
 One live visit bill per visit; after `cancelled`/`refunded` the next charge opens a new one.
 
@@ -266,7 +273,7 @@ The department's own work moves its step, in the same transaction:
 | Step | `IN_SERVICE` | `COMPLETED` | `CANCELLED` |
 | --- | --- | --- | --- |
 | Pharmacy | dispensing started, or given in part | medicine dispensed | order cancelled |
-| Lab | first sample collected | every order verified (a rejected sample is taken again) | not used |
+| Lab | first sample collected | every order verified (a rejected sample is taken again) | the patient declined every test |
 | Billing | part paid | bill paid | bill cancelled |
 
 These steps cannot be completed by hand. A bill paid from elsewhere completes its step without recording an arrival.

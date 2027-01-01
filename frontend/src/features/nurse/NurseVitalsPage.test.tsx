@@ -196,7 +196,7 @@ describe('Nurse vitals form by department (HMS-R037)', () => {
 })
 
 describe('Sending a patient on without vitals (HMS-R045)', () => {
-  it('is offered to a senior nurse, and the vitals can still be completed afterwards', async () => {
+  it('is offered to the nurse, and the vitals can still be completed afterwards', async () => {
     expect(screen.queryByRole('button', { name: /Care cannot wait/ })).not.toBeInTheDocument()
     cleanup()
     let current: object = visit

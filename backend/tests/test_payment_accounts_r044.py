@@ -272,7 +272,6 @@ def test_a_sync_uses_the_account_of_the_order_also_when_the_set_up_changed(tenan
     _connect(tenant, "razorpay")
     visit = _issue(tenant, _doc(tenant)).visit_id
     lab = _lab(tenant, visit)
-    assert lab.source == "visit"        # no lab account yet: one bill, as before
     _resend(tenant, lab.id)
     _connect(tenant, "razorpay_lab")
     asked = []
@@ -283,12 +282,17 @@ def test_a_sync_uses_the_account_of_the_order_also_when_the_set_up_changed(tenan
 
 # ── lab bill ──────────────────────────────────────────────────────────────────
 
-def test_lab_charges_get_their_own_bill_only_with_a_lab_account(tenant):  # noqa: F811
+def test_lab_charges_get_their_own_bill_with_or_without_a_lab_account(tenant):  # noqa: F811
     visit, order = _issue(tenant, _doc(tenant, 500)).visit_id, uuid.uuid4()
     first = _lab(tenant, visit, order)
-    assert first.source == "visit"
+    assert first.source == "visit_lab"      # HMS-R070
+    [main] = [r["id"] for r in _run(_fetch(tenant[0], "SELECT id FROM invoices WHERE visit_id = :v AND source = 'visit'", v=visit))]
+    # As it was before HMS-R070: the lab's charges are on the visit's bill.
+    _run(_exec(tenant[0], "UPDATE invoice_lines SET invoice_id = :m, line_no = 9 WHERE invoice_id = :i", m=main, i=first.id))
+    _run(_exec(tenant[0], "DELETE FROM invoices WHERE id = :i", i=first.id))
+    _run(_exec(tenant[0], "UPDATE invoices SET total = 700, subtotal = 700 WHERE id = :i", i=main))
     _connect(tenant, "razorpay_lab")
-    assert _lab(tenant, visit, order).id == first.id        # billed before: not again
+    assert _lab(tenant, visit, order).id == main        # billed before: not again
     second = _lab(tenant, visit, prices=(300,))
     assert (second.source, second.total) == ("visit_lab", D("300.00"))
     third = _lab(tenant, visit, prices=(50,))
@@ -316,12 +320,12 @@ def test_a_mixed_bill_is_split_and_the_discount_with_it(tenant):  # noqa: F811
             visit_id=visit, line_items=[{"service_id": procedure}, {"service_id": lab_test}], discount=discount),
             session=s, current_user=_user(tenant, "hospital_admin")))
     one = charge()
-    assert (one.source, one.lab_bill_id, one.total) == ("visit", None, D("900.00"))
+    assert (one.source, one.total) == ("visit", D("800.00")) and _row(tenant, one.lab_bill_id)["total"] == D("100.00")
     _connect(tenant, "razorpay_lab")
     two = charge(40)
-    assert two.id == one.id and two.total == D("900.00") + D("270.00")
+    assert two.id == one.id and two.total == D("800.00") + D("270.00") and two.lab_bill_id == one.lab_bill_id
     lab = _row(tenant, two.lab_bill_id)
-    assert (lab["source"], lab["total"], lab["discount"]) == ("visit_lab", D("90.00"), D("10.00"))
+    assert (lab["source"], lab["total"], lab["discount"]) == ("visit_lab", D("190.00"), D("10.00"))
 
 
 def test_two_lab_orders_at_the_same_moment_make_one_lab_bill(tenant):  # noqa: F811
@@ -352,7 +356,8 @@ def test_the_kiosk_gets_a_new_order_when_the_old_one_is_paid_and_money_is_owed(t
     event = _captured(first, 500)
     _hook(tenant, monkeypatch, endpoint, "hook-razorpay", event)
     assert "already paid" in _refused(lambda: _resend(tenant, bill), 400)
-    _lab(tenant, visit)     # 200 more on the same bill
+    _call(tenant, lambda s: create_invoice(InvoiceCreate(visit_id=visit, line_items=[{"description": "Dressing", "amount": 200}]),
+                                           session=s, current_user=_user(tenant, "hospital_admin")))   # 200 more on the same bill
     second = _resend(tenant, bill).razorpay_order_id
     assert second != first and razorpay.orders[1]["amount_rupees"] == 200.0
     # Razorpay repeats the first payment's message: it is known, although the bill has another order now.

@@ -2,11 +2,11 @@
 Lab Orders API — manage lab tests ordered by doctors and enter results.
 """
 import uuid
-from datetime import date, datetime, timezone
+from datetime import date, datetime, timedelta, timezone
 from typing import List, Optional
 
 from fastapi import APIRouter, Depends, File, HTTPException, Query, Response, UploadFile, status
-from sqlalchemy import select
+from sqlalchemy import or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core import roles as user_roles
@@ -22,10 +22,10 @@ from app.models.tenant.patient_route import PatientRouteStep
 from app.models.tenant.visit import Visit
 from app.schemas.lab_critical import CriticalAlertSummary, LabVerify
 from app.schemas.lab import (
-    LabOrderCreate, LabOrderRead, LabPatientArrival, LabReject, LabResultCreate, LabResultRead, LabSampleRead,
+    LabDecline, LabOrderBilled, LabOrderCreate, LabOrderRead, LabOrderToBill, LabPatientArrival, LabReject, LabResultCreate, LabResultRead, LabSampleRead,
     NurseLabOrderRead, ReceptionLabOrderRead,
 )
-from app.services import lab_critical, lab_reports, lab_samples, patient_labels, tariff, worklist
+from app.services import lab_critical, lab_payment, lab_reports, lab_samples, patient_labels, tariff, worklist
 from app.services.audit_service import record_audit
 from app.services.clinical_visit_access import authorized_clinical_visit
 from app.services.patient_routing import follow_lab
@@ -131,7 +131,7 @@ async def create_lab_order(
         "visit_id": str(order.visit_id),
     })
 
-    return await _enrich_order(order, session)
+    return await _enrich_order(order, session, current_user)
 
 
 @router.get("")
@@ -170,16 +170,93 @@ async def list_lab_orders(
     # complete them; hiding result_ready here was a bug (orders disappeared
     # right before verification).
     if user_roles.confined_to(current_user, "lab_technician"):
-        stmt = stmt.where(LabOrder.status.notin_(["completed"]))
+        stmt = stmt.where(LabOrder.status.notin_(["completed", "cancelled"]))
 
     rows = await worklist.fetch(session, stmt, order_by=worklist.today_first(LabOrder.ordered_at, start),
                                 key=LabOrder.id, page=page, page_size=page_size, response=response)
-    contexts = await _contexts(rows, session)
+    contexts = await _contexts(rows, session, current_user)
     # HMS-R069: the smaller lists are for those whose roles all have one; the nurse's has more than reception's.
     project = _enrich
     if user_roles.confined_to(current_user, "nurse", "receptionist"):
         project = _nurse_projection if user_roles.holds(current_user, "nurse") else _reception_projection
     return [project(order, *contexts[order.id]) for order in rows]
+
+
+DESK_ROLES = ("receptionist", "billing_officer", "hospital_admin")
+TO_BILL_DAYS = 30
+
+
+@router.get("/to-bill", response_model=List[LabOrderToBill])
+async def lab_orders_to_bill(
+    visit_id: Optional[uuid.UUID] = Query(None),
+    session: AsyncSession = Depends(get_session),
+    current_user: dict = Depends(require_role(*DESK_ROLES)),
+    facility_id: uuid.UUID = Depends(get_facility_id),
+):
+    """HMS-R070, the billing desk: orders of the last 30 days that are not on a bill, oldest first, then those declined
+    today. With ``visit_id`` all of that visit's."""
+    start = await worklist.today_start(session)
+    stmt = select(LabOrder).join(Visit, Visit.id == LabOrder.visit_id).where(
+        LabOrder.facility_id == facility_id, Visit.status != "CANCELLED", LabOrder.status.not_in(lab_payment.DONE),
+        or_(LabOrder.status != "cancelled", LabOrder.cancelled_at >= start)).order_by(LabOrder.ordered_at)
+    stmt = (stmt.where(LabOrder.visit_id == visit_id) if visit_id
+            else stmt.where(LabOrder.ordered_at >= start - timedelta(days=TO_BILL_DAYS)))
+    orders = [o for o in (await session.scalars(stmt)).all() if o.tests]
+    billed = await lab_payment.payments(session, orders)
+    orders = [o for o in orders if o.id not in billed]
+    states = await lab_payment.states(session, orders, current_user)
+    visits = await worklist.load(session, Visit, (o.visit_id for o in orders))
+    patients = await worklist.load(session, Patient, (v.patient_id for v in visits.values()))
+    doctors = await worklist.load(session, Doctor, (v.doctor_id for v in visits.values()))
+    items = []
+    for order in sorted(orders, key=lambda o: o.status == "cancelled"):
+        visit, prices = visits[order.visit_id], [t.get("price") for t in order.tests]
+        patient, doctor = patients[visit.patient_id], doctors.get(visit.doctor_id)
+        items.append(LabOrderToBill(
+            id=order.id, visit_id=visit.id, patient_name=f"{patient.first_name} {patient.last_name}".strip(), uhid=patient.uhid,
+            doctor_name=doctor.full_name if doctor else None, ordered_at=order.ordered_at,
+            tests=[t.get("test_name") or t.get("test") or "Lab test" for t in order.tests],
+            amount=None if None in prices else sum((tariff.money(p) for p in prices), tariff.money(0)),
+            holds_lab=states[order.id] == "waiting", declined=order.status == "cancelled", decline_reason=order.cancel_reason))
+    return items
+
+
+async def _tell(current_user: dict, order: LabOrder, event: str) -> None:
+    """The desks listen to visit:update, the lab to both."""
+    await ws_manager.broadcast(current_user.get("tenant_schema", "public"), "visit:update", {
+        "event": event, "order_id": str(order.id), "visit_id": str(order.visit_id)})
+
+
+@router.post("/{order_id}/bill", response_model=LabOrderBilled)
+async def bill_lab_order(
+    order_id: uuid.UUID,
+    session: AsyncSession = Depends(get_session),
+    current_user: dict = Depends(require_role(*DESK_ROLES)),
+    facility_id: uuid.UUID = Depends(get_facility_id),
+):
+    """HMS-R070, the billing desk: put the tests on the visit's lab bill. Calling it again returns the same bill."""
+    order, invoice = await lab_payment.bill(session, order_id, facility_id, current_user)
+    result = LabOrderBilled(id=order.id, visit_id=order.visit_id, invoice_id=invoice.id)
+    await session.commit()
+    await _tell(current_user, order, "lab_order_billed")
+    return result
+
+
+@router.post("/{order_id}/decline", response_model=LabOrderToBill)
+async def decline_lab_order(
+    order_id: uuid.UUID,
+    payload: LabDecline,
+    session: AsyncSession = Depends(get_session),
+    current_user: dict = Depends(require_role(*DESK_ROLES)),
+    facility_id: uuid.UUID = Depends(get_facility_id),
+):
+    """HMS-R070, the billing desk: the patient does not want the tests. Nothing is billed."""
+    order = await lab_payment.decline(session, order_id, facility_id, payload.reason, current_user)
+    await follow_lab(session, order, current_user)
+    await session.commit()
+    await _tell(current_user, order, "lab_order_declined")
+    return next(item for item in await lab_orders_to_bill(visit_id=order.visit_id, session=session, current_user=current_user,
+                                                          facility_id=facility_id) if item.id == order.id)
 
 
 @router.patch("/{order_id}/status", response_model=LabOrderRead)
@@ -195,6 +272,8 @@ async def update_lab_order_status(
     if new_status in ("result_ready", "verified"):
         raise HTTPException(status_code=400, detail="Use the result-entry or verification endpoint for this transition")
     validate_lab_transition(order.status, new_status)
+    if new_status in ("sample_pending", "sample_collected"):
+        await lab_payment.require_paid(session, order, current_user)   # HMS-R070
     old_status = order.status
     now = datetime.now(timezone.utc)
     order.status = new_status
@@ -226,7 +305,7 @@ async def update_lab_order_status(
         "order_id": str(order.id),
         "status": order.status,
     })
-    return await _enrich_order(order, session)
+    return await _enrich_order(order, session, current_user)
 
 
 @router.post("/{order_id}/reject", response_model=LabOrderRead)
@@ -266,7 +345,7 @@ async def reject_lab_order(
         "order_id": str(order.id),
         "visit_id": str(order.visit_id),
     })
-    return await _enrich_order(order, session)
+    return await _enrich_order(order, session, current_user)
 
 
 @router.post("/{order_id}/results", response_model=LabResultRead, status_code=status.HTTP_201_CREATED)
@@ -397,7 +476,7 @@ async def verify_lab_results(
     if alerted:
         await ws_manager.broadcast(current_user.get("tenant_schema", "public"), "lab:update", {
             "event": "lab_critical_alert", "order_id": str(order.id), "visit_id": str(order.visit_id)})
-    return await _enrich_order(order, session)
+    return await _enrich_order(order, session, current_user)
 
 
 @router.post("/{order_id}/results/upload", response_model=LabResultRead)
@@ -460,8 +539,8 @@ async def get_lab_results(
     return result
 
 
-async def _contexts(orders: list[LabOrder], session: AsyncSession) -> dict[uuid.UUID, tuple]:
-    """Visit, patient, doctor, result, critical alert, samples and arrival of each order, in one query per table (HMS-R004)."""
+async def _contexts(orders: list[LabOrder], session: AsyncSession, current_user: dict) -> dict[uuid.UUID, tuple]:
+    """Visit, patient, doctor, result, critical alert, samples, arrival and payment of each order, in one query per table (HMS-R004)."""
     visits = await worklist.load(session, Visit, (o.visit_id for o in orders))
     patients = await worklist.load(session, Patient, (v.patient_id for v in visits.values()))
     doctors = await worklist.load(session, Doctor, (v.doctor_id for v in visits.values()))
@@ -472,13 +551,14 @@ async def _contexts(orders: list[LabOrder], session: AsyncSession) -> dict[uuid.
         select(LabCriticalAlert).where(LabCriticalAlert.lab_order_id.in_(critical)))).all()} if critical else {}
     samples = await lab_samples.of_orders(session, [o.id for o in orders]) if orders else {}
     arrivals = await lab_samples.arrivals(session, orders) if orders else {}
+    payment = await lab_payment.states(session, orders, current_user) if orders else {}
     today = await tariff.tenant_today(session)
     contexts = {}
     for order in orders:
         visit = visits.get(order.visit_id)
         contexts[order.id] = (visit, patients.get(visit.patient_id) if visit else None,
                               doctors.get(visit.doctor_id) if visit else None, results.get(order.id), alerts.get(order.id),
-                              samples.get(order.id, []), arrivals.get(order.id), today)
+                              samples.get(order.id, []), arrivals.get(order.id), payment.get(order.id), today)
     return contexts
 
 
@@ -515,13 +595,13 @@ def _reception_projection(order: LabOrder, visit: Visit, patient: Patient, docto
     )
 
 
-async def _enrich_order(order: LabOrder, session) -> LabOrderRead:
-    return _enrich(order, *(await _contexts([order], session))[order.id])
+async def _enrich_order(order: LabOrder, session, current_user: dict) -> LabOrderRead:
+    return _enrich(order, *(await _contexts([order], session, current_user))[order.id])
 
 
 def _enrich(order: LabOrder, visit: Visit | None, patient: Patient | None, doctor: Doctor | None,
             lab_result: LabResult | None, alert: LabCriticalAlert | None, samples: list[LabSample],
-            arrival: PatientRouteStep | None, today: date) -> LabOrderRead:
+            arrival: PatientRouteStep | None, payment: str | None, today: date) -> LabOrderRead:
     item = LabOrderRead.model_validate(order)
     # Legacy free-text prescriptions stored {"test_name": ...} with no
     # test_id/test_code — normalise those (read-compat only) to the older
@@ -545,6 +625,7 @@ def _enrich(order: LabOrder, visit: Visit | None, patient: Patient | None, docto
     if alert:
         item.critical_alert = CriticalAlertSummary.model_validate(alert)
     item.samples = [LabSampleRead.model_validate(sample) for sample in samples]
+    item.payment = payment
     if arrival:
         item.patient_arrival = LabPatientArrival.model_validate(arrival)
     return item

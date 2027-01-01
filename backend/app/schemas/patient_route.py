@@ -33,6 +33,7 @@ class PatientRouteWorkItem(PatientRouteStepRead):
     uhid: Optional[str] = None
     token_no: Optional[int] = None
     doctor_name: Optional[str] = None
+    pay_first: bool = False     # HMS-R070: lab tests that are not paid yet, so the patient goes to the billing desk first
     actions: list[str] = Field(default_factory=list)     # what this user may do now: present, start, complete
 
 
