@@ -1310,7 +1310,7 @@ Priority: P0 must be fixed before the stage it blocks, P1 next, P2 useful, P3 la
 | Risks | Template approval takes time outside our control |
 | Rollback | Turn off the channel |
 | Business approval required | Yes, BD-20 |
-| Status | Feedback done, waiting for review; messages on a real phone wait for BD-20 |
+| Status | Feedback done (PR 103). BD-20 decided (MSG91); messages on a real phone wait for the MSG91 account and approved templates |
 
 ### HMS-R050
 

@@ -1143,6 +1143,7 @@ payment". Rules are in `docs/API.md`, "Lab tests are paid before the lab starts 
 Reports, Patient Feedback. Off until the hospital admin turns it on. No migration. To go back, turn it off.
 **Open:** booking, reminder, cancellation and follow-up messages on a real phone. Needs the message service (BD-20), a live account
 and registered texts.
+- **Messages (1 January 2027):** the hospital chose MSG91 (BD-20). The texts to register follow India's tagged-variable rules (`docs/MSG91_TEMPLATES_SHANKAR_HOSPITAL.md`), prescription links are short enough for an SMS, and Integrations shows the address for MSG91's delivery reports. Left: the proof on a real phone.
 
 ## Track A — Billing (weeks 3–6)
 

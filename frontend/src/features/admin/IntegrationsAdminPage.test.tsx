@@ -102,6 +102,18 @@ describe('IntegrationsAdminPage', () => {
     expect((option as HTMLOptionElement).disabled).toBe(true)
   })
 
+  it('shows the address MSG91 must send its delivery reports to', async () => {
+    vi.mocked(integrationService.providers).mockResolvedValue(providers as never)
+    vi.mocked(integrationService.connections).mockResolvedValue([
+      { id: 'm', provider: 'msg91', capability: 'communication', environment: 'LIVE', status: 'ENABLED', connection_name: 'MSG91', public_configuration: {}, credential_version: 1, endpoint_id: 'msg91-abc' },
+    ])
+    vi.mocked(integrationService.communicationRoutes).mockResolvedValue({ SMS: null, WHATSAPP: null })
+
+    render(<QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}><IntegrationsAdminPage /></QueryClientProvider>)
+    fireEvent.click(await screen.findByRole('button', { name: /details/i }))
+    expect(screen.getByText(/\/api\/v1\/integrations\/webhooks\/msg91\/msg91-abc/)).toHaveTextContent('X-HMS-Webhook-Secret')
+  })
+
   it('shows field help and amends a connection with only current fields, keeping retired values', async () => {
     const catalogue = [{
       provider_code: 'msg91', display_name: 'MSG91', capability: 'communication', supported_channels: ['SMS', 'WHATSAPP'], supported_environments: ['TEST', 'LIVE'],

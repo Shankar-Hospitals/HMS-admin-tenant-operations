@@ -1,6 +1,6 @@
 """A-05 — signed, expiring document links and the rate-limited public download endpoint."""
 import uuid
-from datetime import timedelta
+from datetime import datetime, timedelta, timezone
 from types import SimpleNamespace
 from unittest.mock import AsyncMock, patch
 
@@ -10,7 +10,7 @@ from fastapi.testclient import TestClient
 import jwt
 
 from app.core.config import settings
-from app.services import document_links
+from app.services import appointment_links, document_links
 from app.services.document_links import DocumentLinkError, make_document_token, verify_document_token
 
 
@@ -28,9 +28,40 @@ def test_expired_token_is_rejected():
 
 def test_tampered_token_is_rejected():
     token = make_document_token("hosp_a", uuid.uuid4(), ttl=timedelta(hours=1))
-    head, body, sig = token.split(".")
+    schema, signed = token.split(".")
+    changed = ("B" if signed[0] == "A" else "A") + signed[1:]
+    for bad in (f"{schema}.{changed}", f"{schema}.{signed[:-2]}", f"hosp_b.{signed}", f"public.{signed}", f"{schema}.", "."):
+        with pytest.raises(DocumentLinkError):
+            verify_document_token(bad)
+
+
+def test_an_appointment_link_does_not_open_a_document_and_vice_versa():
+    """HMS-R049: both are signed the same way, each for its own purpose."""
+    until, record = datetime.now(timezone.utc) + timedelta(hours=1), uuid.uuid4()
     with pytest.raises(DocumentLinkError):
-        verify_document_token(f"{head}.{body}.{sig[:-2]}AA")
+        verify_document_token(f"hosp_a.{appointment_links.make_token('hosp_a', record, until)}")
+    with pytest.raises(appointment_links.AppointmentLinkError):
+        appointment_links.read_token("hosp_a", make_document_token("hosp_a", record, ttl=timedelta(hours=1)).split(".")[1])
+
+
+def _older_link(doc_id, hours=1, key=None):
+    now = int(datetime.now(timezone.utc).timestamp())
+    return jwt.encode({"typ": "doc_link", "sch": "hosp_a", "doc": str(doc_id), "iat": now, "exp": now + hours * 3600},
+                      key or document_links._key(), algorithm="HS256")
+
+
+def test_a_link_sent_before_the_short_form_still_opens_until_it_expires():
+    doc_id = uuid.uuid4()
+    assert verify_document_token(_older_link(doc_id)) == ("hosp_a", doc_id)
+    for bad in (_older_link(doc_id, hours=-1), _older_link(doc_id, key="another key, long enough for the signature")):
+        with pytest.raises(DocumentLinkError):
+            verify_document_token(bad)
+
+
+def test_the_link_fits_in_an_sms(monkeypatch):
+    """HMS-R049: a longer web link is refused by India's SMS checks (at most 120 characters)."""
+    monkeypatch.setattr(settings, "PUBLIC_BASE_URL", "https://www.shankarhospital.in")
+    assert len(document_links.document_link_url("shankar_hospital", uuid.uuid4())) <= 120
 
 
 def test_staff_access_token_is_not_a_document_link_and_vice_versa():
