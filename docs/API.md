@@ -31,6 +31,18 @@ Authenticated tenant APIs use `Authorization: Bearer <access-token>`. Tenant ide
 
 `POST /api/v1/feedback` accepts `visit_id`, `rating` from 1 to 5, optional `comments`, and `channel` (`qr`, `sms`, `whatsapp`, `kiosk`, or `staff`). A visit can have one feedback record. Duplicate submissions return `409`.
 
+**Asking patients (HMS-R049).** Off at first. `GET` and `PUT /api/v1/feedback/settings` `{enabled}` (hospital_admin); `link_ready`
+is false while `PUBLIC_BASE_URL` or the hospital's public address is missing. When on, the worker job `feedback_requests` (every 10
+minutes) sends the template `feedback_request` for closed visits: 2 to 48 hours after they closed, between 9:00 and 20:00 of the
+hospital's time, once for a visit and at most once in 30 days for a patient. A patient who declined messages gets none.
+The link opens `/book/{slug}/feedback/{token}` for 14 days. Behind it, without a sign-in and rate limited:
+`GET /api/public/v1/{slug}/visit-feedback/{token}` → `{doctor_name, day, answered}` and `POST` of the same address `{rating, comments?}`
+(204; 409 when answered already; 404 for a wrong or old link).
+
+`GET /api/v1/feedback?date_from=&date_to=&doctor_id=&limit=` (operations_manager, hospital_admin) lists answers, newest first, at most
+1000, with `doctor_name`, `visit_day` and, for the hospital admin only, `uhid`. Visits that were asked and did not answer are left out.
+The screen is Reports, Patient Feedback.
+
 ## Tenant Communication Integrations
 
 Hospital administrators manage provider connections through `/api/v1/integrations`. Provider credentials are write-only and stored using the configured integration secret store.
@@ -915,6 +927,7 @@ Variables used by the built-in call sites (the registry entry must list the name
 | `appt_rescheduled` | same as `appt_confirmed` (the new time) |
 | `appt_cancelled` | same as `appt_confirmed` (the cancelled time; the cancel reason is never sent) |
 | `appt_reminder` | same as `appt_confirmed` (day-before and hours-before reminders, A-11) |
+| `feedback_request` | `patient_name`, `hospital_name`, `doctor_name`, `feedback_link` (made at sending, HMS-R049) |
 | `doctor_delayed` | same as `appt_confirmed` + `expected_time` (A-12) |
 | `doctor_unavailable` | same as `appt_confirmed`; WhatsApp buttons `reschedule`, `other_doctor`, `cancel` (A-12) |
 | `doctor_available` | same as `appt_confirmed` (disruption undone, A-12) |
@@ -1343,7 +1356,7 @@ Staff API (`/api/v1`):
 - Public API (`/api/public/v1/{tenant_slug}`, rate limited): `GET /privacy-notice`; with a patient token,
   `GET /me/consents?patient_id=` and `POST /me/consents {patient_id, notice_version, purposes}` for a patient
   record on the token only (404 otherwise). Channel `public`, no staff `captured_by`.
-- Messaging gate: `appt_reminder` and `patient_welcome` are not sent when the patient's latest messaging answer
+- Messaging gate: `appt_reminder`, `patient_welcome` and `feedback_request` are not sent when the patient's latest messaging answer
   is declined or withdrawn; the notification is marked `failed` with error
   `not sent: patient has not consented to non-essential messages`. The check runs at send time, so a withdrawal
   after queueing still stops it. Booking confirmations and changes, doctor delays, prescription links and OTPs

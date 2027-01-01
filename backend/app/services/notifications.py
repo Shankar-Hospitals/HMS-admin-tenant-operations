@@ -31,11 +31,13 @@ class TemplateKey:
     DOCTOR_AVAILABLE = "doctor_available"           # A-12: a disruption was undone
     PATIENT_WELCOME = "patient_welcome"
     PRESCRIPTION_READY = "prescription_ready"
+    FEEDBACK_REQUEST = "feedback_request"           # HMS-R049
     OTP = "otp"
 
 
 # Filled in by the worker at send time, never stored.
 DOCUMENT_LINK_VARIABLE = "document_link"
+FEEDBACK_LINK_VARIABLE = "feedback_link"
 
 _APPOINTMENT_VARIABLES = ["patient_name", "hospital_name", "appointment_date", "appointment_time", "doctor_name"]
 
@@ -58,6 +60,8 @@ TEMPLATE_KEYS: dict[str, tuple[str, list[str], list[str]]] = {
                                      _APPOINTMENT_VARIABLES, ["whatsapp", "sms"]),
     TemplateKey.DOCTOR_AVAILABLE: ("Disruption undone: the appointment stands (A-12)", _APPOINTMENT_VARIABLES,
                                    ["whatsapp", "sms"]),
+    TemplateKey.FEEDBACK_REQUEST: ("Asks how the visit was, when this is turned on",
+                                   ["patient_name", "hospital_name", "doctor_name", FEEDBACK_LINK_VARIABLE], ["whatsapp", "sms"]),
     TemplateKey.OTP: ("Patient sign-in code (vendors without their own OTP service, e.g. Twilio)",
                       ["otp", "expiry_minutes"], ["sms"]),
 }

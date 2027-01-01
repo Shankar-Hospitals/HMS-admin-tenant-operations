@@ -1241,7 +1241,7 @@ Priority: P0 must be fixed before the stage it blocks, P1 next, P2 useful, P3 la
 | Risks | Abuse; one-time codes and limits |
 | Rollback | Turn off per hospital |
 | Business approval required | No |
-| Status | Done; paying while booking is in a second pull request, waiting for review |
+| Status | Done |
 
 ### HMS-R070
 
@@ -1310,7 +1310,7 @@ Priority: P0 must be fixed before the stage it blocks, P1 next, P2 useful, P3 la
 | Risks | Template approval takes time outside our control |
 | Rollback | Turn off the channel |
 | Business approval required | Yes, BD-20 |
-| Status | Proposed, not started |
+| Status | Feedback done, waiting for review; messages on a real phone wait for BD-20 |
 
 ### HMS-R050
 

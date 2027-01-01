@@ -25,7 +25,7 @@ _BACKEND = str(Path(__file__).resolve().parents[2])
 _PHONE = re.compile(r"(?<![\w-])(?:\+?91[ -]?)?[6-9]\d{9}(?![\w-])")
 # An address can hold a search for a patient, a sign-in token (live updates) or a document link
 _QUERY = re.compile(r"\?[^\s\"]+")
-_DOCUMENT_LINK = re.compile(r"(/public/v1/documents/)[^\s\"/?]+")
+_DOCUMENT_LINK = re.compile(r"(/public/v1/documents/|/visit-feedback/)[^\s\"/?]+")
 _REQUEST_ID = re.compile(r"^[A-Za-z0-9-]{8,64}$")
 
 logger = logging.getLogger(__name__)

@@ -16,6 +16,7 @@ from app.models.tenant.lab_test_master import LabTestMaster
 from app.models.tenant.medicine_product import MedicineProduct
 from app.models.tenant.notification import NotificationTemplate
 from app.models.tenant.tariff import RatePlan, Service, ServicePrice
+from app.services import hospital_settings
 from app.services.consent import current_notice
 from app.services.hospital_day import hospital_today
 from app.services.notifications import TEMPLATE_KEYS, TemplateKey
@@ -169,8 +170,11 @@ async def _messages(session, tenant_id: uuid.UUID):
         select(NotificationTemplate).where(NotificationTemplate.is_active.is_(True)))
         if (t.channel, t.provider) in routes}
     # The sign-in code is for the patient app only, and some vendors send it without a template.
+    unused = {TemplateKey.OTP}
+    if not await hospital_settings.get_setting(session, hospital_settings.FEEDBACK_REQUESTS):
+        unused.add(TemplateKey.FEEDBACK_REQUEST)
     lacking = [description for key, (description, _, _) in TEMPLATE_KEYS.items()
-               if key != TemplateKey.OTP and key not in have]
+               if key not in unused and key not in have]
     if lacking:
         return MISSING, f"{_n(len(lacking), 'message has', 'messages have')} no template registered with the vendor."
     return READY, "Every message has a template at " + " and ".join(sorted({p for _, p in routes})) + "."

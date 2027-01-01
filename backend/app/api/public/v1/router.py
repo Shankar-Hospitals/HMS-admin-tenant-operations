@@ -9,6 +9,7 @@ from fastapi import APIRouter
 
 from app.api.public.v1.booking import router as booking_router
 from app.api.public.v1.documents import router as documents_router
+from app.api.public.v1.feedback import router as feedback_router
 from app.api.public.v1.patient_auth import me_router, router as patient_auth_router
 from app.api.public.v1.privacy import router as privacy_router
 
@@ -17,4 +18,5 @@ public_router.include_router(documents_router, tags=["public"])
 public_router.include_router(patient_auth_router)
 public_router.include_router(me_router)
 public_router.include_router(privacy_router)   # A-48
+public_router.include_router(feedback_router)  # HMS-R049
 public_router.include_router(booking_router)   # HMS-R047 (A-24)

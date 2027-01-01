@@ -14,9 +14,10 @@ OPINION_FEES = "opinion_fees"   # A-64: amount as a string
 BILL_FREE_TEXT = "bill_free_text"   # HMS-R043: who may type a charge: "billing" or "counter" (reception too)
 ONLINE_REFUNDS = "online_refunds"   # HMS-R044: "manual" (recorded only) or "automatic" (sent to Razorpay)
 LAB_PAYMENT = "lab_payment"   # HMS-R070: OPD lab tests are paid "first", or "later" (the lab may start at once)
+FEEDBACK_REQUESTS = "feedback_requests"   # HMS-R049: ask patients by message how the visit was
 DEFAULTS: dict[str, Any] = {SHOW_DIAGNOSIS_ON_PATIENT_COPY: True, PATIENT_SCREEN_ENABLED: False,
                             OPINION_FEES: {"review_fee": "0"}, BILL_FREE_TEXT: "billing", ONLINE_REFUNDS: "manual",
-                            LAB_PAYMENT: "first"}
+                            LAB_PAYMENT: "first", FEEDBACK_REQUESTS: False}
 
 
 async def get_setting(session: AsyncSession, key: str) -> Any:

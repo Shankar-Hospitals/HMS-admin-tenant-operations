@@ -1,5 +1,5 @@
 import uuid
-from datetime import datetime
+from datetime import date, datetime
 from typing import Optional
 
 from pydantic import BaseModel, field_validator
@@ -39,3 +39,18 @@ class FeedbackRead(BaseModel):
     link_sent_at: datetime
 
     model_config = {"from_attributes": True}
+
+
+class FeedbackResult(FeedbackRead):
+    """HMS-R049: for the results page."""
+    doctor_name: Optional[str] = None
+    visit_day: date
+    uhid: Optional[str] = None
+
+
+class FeedbackSettings(BaseModel):
+    enabled: bool
+
+
+class FeedbackSettingsRead(FeedbackSettings):
+    link_ready: bool       # false: PUBLIC_BASE_URL or the hospital's public address is missing, so no message can carry a link

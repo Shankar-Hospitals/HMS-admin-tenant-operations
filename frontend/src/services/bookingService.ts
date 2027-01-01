@@ -25,6 +25,7 @@ export interface MyAppointment {
   to_pay: string | null; paid_online: string | null; to_return: string | null; returned: boolean
 }
 export interface PaymentOrder { key_id: string; order_id: string; amount_paise: number; currency: string; hold_seconds_left: number }
+export interface FeedbackQuestion { doctor_name: string | null; day: string; answered: boolean }
 export interface NewPatient { first_name: string; last_name: string; gender: string; dob?: string; age?: number; consent?: ConsentAnswers }
 interface Tokens { access_token: string; refresh_token: string; patients: BookingPatient[] }
 
@@ -85,6 +86,11 @@ export function bookingApi(slug: string) {
     checkPayment: (id: string) => post<MyAppointment>(`/me/appointments/${id}/payment/check`),
     move: (id: string, slot_time: string) => post<MyAppointment>(`/me/appointments/${id}/move`, { slot_time }),
     cancel: (id: string, reason?: string) => post<MyAppointment>(`/me/appointments/${id}/cancel`, { reason }),
+
+    /** HMS-R049: the question behind the link in a feedback message. */
+    feedback: (token: string) => http.get<FeedbackQuestion>(`/visit-feedback/${encodeURIComponent(token)}`).then(r => r.data),
+    giveFeedback: (token: string, answer: { rating: number; comments?: string }) =>
+      http.post<void>(`/visit-feedback/${encodeURIComponent(token)}`, answer).then(() => undefined),
 
     linked: (token: string) => http.get<MyAppointment>(link(token)).then(r => r.data),
     moveLinked: (token: string, slot_time: string) => http.post<MyAppointment>(`${link(token)}/move`, { slot_time }).then(r => r.data),

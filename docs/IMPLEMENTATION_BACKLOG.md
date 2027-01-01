@@ -1138,6 +1138,12 @@ payment". Rules are in `docs/API.md`, "Lab tests are paid before the lab starts 
 **Confirmed 1 Jan 2027:** emergency patients are not held back, and their tests are billed later.
 **Out of scope:** medicines stay at the pharmacy (confirmed 1 Jan); no message to the patient about the lab bill.
 
+### [ ] HMS-R049 Prove reminders and collect feedback
+**Done:** patients can be asked by message how the visit was (`docs/API.md`, "Feedback"), and the hospital sees the answers under
+Reports, Patient Feedback. Off until the hospital admin turns it on. No migration. To go back, turn it off.
+**Open:** booking, reminder, cancellation and follow-up messages on a real phone. Needs the message service (BD-20), a live account
+and registered texts.
+
 ## Track A — Billing (weeks 3–6)
 
 ### [ ] A-13 Service/tariff master and rate plans — week 3

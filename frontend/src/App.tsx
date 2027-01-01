@@ -33,6 +33,8 @@ const DiscountLimitsPage = lazyPage(() => import('@/features/billing/DiscountLim
 const CashShiftPage = lazyPage(() => import('@/features/billing/CashShiftPage'))
 const BookingPage = lazyPage(() => import('@/features/booking/BookingPage'))
 const LinkedAppointmentPage = lazyPage(() => import('@/features/booking/LinkedAppointmentPage'))
+const VisitFeedbackPage = lazyPage(() => import('@/features/booking/VisitFeedbackPage'))
+const FeedbackResultsPage = lazyPage(() => import('@/features/reports/FeedbackResultsPage'))
 const AuditLogPage = lazyPage(() => import('@/features/admin/AuditLogPage'))
 const MisReportsPage = lazyPage(() => import('@/features/reports/MisReportsPage'))
 const ClinicalReportsPage = lazyPage(() => import('@/features/reports/ClinicalReportsPage'))
@@ -131,6 +133,7 @@ function AppRoutes() {
         <Route path="/pos/:tenantSchema" element={<PosScreen />} />
         <Route path="/book/:slug" element={<BookingPage />} />
         <Route path="/book/:slug/appointment/:token" element={<LinkedAppointmentPage />} />
+        <Route path="/book/:slug/feedback/:token" element={<VisitFeedbackPage />} />
 
         {/* Protected routes — all inside the app shell */}
         <Route element={<ProtectedRoute />}>
@@ -166,6 +169,7 @@ function AppRoutes() {
             <Route path="/billing" element={<FeatureGuard feature="billing"><RoleGuard allowed={BILLING_COUNTER}><BillingPage /></RoleGuard></FeatureGuard>} />
             <Route path="/reports/clinical" element={<RoleGuard allowed={['doctor', ...ADMIN]}><ClinicalReportsPage /></RoleGuard>} />
             <Route path="/admin/audit-log" element={<RoleGuard allowed={['auditor', ...ADMIN]}><AuditLogPage /></RoleGuard>} />
+            <Route path="/reports/feedback" element={<RoleGuard allowed={['operations_manager', ...ADMIN]}><FeedbackResultsPage /></RoleGuard>} />
             <Route path="/reports/mis" element={<RoleGuard allowed={['billing_officer', 'operations_manager', ...ADMIN]}><MisReportsPage /></RoleGuard>} />
             <Route path="/cash-shift" element={<RoleGuard allowed={['receptionist', 'billing_officer', 'nurse', 'pharmacist', 'operations_manager', ...ADMIN]}><CashShiftPage /></RoleGuard>} />
             <Route path="/billing/approvals" element={<FeatureGuard feature="billing"><RoleGuard allowed={BILLING}><BillingApprovalsPage /></RoleGuard></FeatureGuard>} />
