@@ -149,6 +149,14 @@ async def _live_connections(session, tenant_id: uuid.UUID, capability: str) -> l
         TenantProviderConnection.environment == "LIVE", TenantProviderConnection.status == "LIVE")))
 
 
+async def sms_ready(session: AsyncSession, tenant_id: uuid.UUID) -> bool:
+    """HMS-R047: sign-in codes can be sent: a live account is chosen for SMS."""
+    live = {c.provider for c in await _live_connections(session, tenant_id, "communication")}
+    return any(r.provider in live for r in await session.scalars(select(TenantCommunicationRoute).where(
+        TenantCommunicationRoute.tenant_id == tenant_id, TenantCommunicationRoute.environment == "LIVE",
+        func.lower(TenantCommunicationRoute.channel) == "sms")))
+
+
 async def _messages(session, tenant_id: uuid.UUID):
     live = {c.provider for c in await _live_connections(session, tenant_id, "communication")}
     routes = [(r.channel.lower(), r.provider) for r in await session.scalars(

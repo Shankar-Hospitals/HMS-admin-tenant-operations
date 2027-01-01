@@ -920,6 +920,9 @@ Variables used by the built-in call sites (the registry entry must list the name
 | `patient_welcome` | `patient_name`, `hospital_name`, `uhid` |
 | `prescription_ready` | `patient_name`, `hospital_name`, `doctor_name`, `document_link` |
 
+`appt_confirmed`, `appt_rescheduled`, `appt_reminder` and `doctor_unavailable` can also use `appointment_link` (HMS-R047): the
+patient opens it to move or cancel. It is filled at send time and never stored.
+
 `document_link` is filled at send time with a signed link to the in-house prescription PDF (built from the OPD
 snapshot). SMS templates receive the values as `var1..varN` in the listed order.
 
@@ -1426,6 +1429,48 @@ Read only; there is no way to change or delete an entry. Roles: hospital_admin a
 - Every call writes an entry of its own: action `READ`, resource `audit_log`, with the filters used.
 - `GET /api/v1/audit-logs/options` gives `people`, `actions` and `resource_types` for the search form.
 - `auditor` is created with `POST /api/v1/users`. It is never a further role and takes none (`422`).
+
+## Online booking (HMS-R047, A-24, A-25)
+
+**For the website.** Link to `https://<HMS domain>/book/{tenant_slug}`. That page does everything below, so the website needs no
+code. The address is shown to the hospital admin on the Logo & Colors page once online booking is on. A website or app may
+call the API itself instead; from a browser on another address, that address must be in `ALLOWED_ORIGINS`.
+
+Base: `/api/public/v1/{tenant_slug}`. The sign-in is the one of "Public and field APIs (A-08)". Times are sent and
+returned with an offset; show them in `timezone` from `GET booking`.
+
+Without a sign-in:
+
+- `GET booking` → `hospital_name`, `logo_url`, `contact_phone`, `timezone`, `open`, `days_ahead`, `change_until_hours`, `today`.
+  While `open` is false every other booking call answers `409`.
+- `GET doctors` → doctors with a schedule that the admin has not hidden.
+- `GET doctors/{doctor_id}/slots?from=&days=` → `[{day, slots}]`, only free times. Answers may be up to 30 seconds old;
+  the time is checked again when it is held.
+
+Signed in:
+
+- `POST me/patients` registers a patient on the phone that is signed in (`409` for the same name again, at most
+  `BOOKING_MAX_PATIENTS_PER_PHONE`). Renew the sign-in afterwards (`auth/refresh`): the new patient is in the next token.
+- `GET me/appointments` → `{upcoming, past}`.
+- `POST me/appointments/holds` `{patient_id, doctor_id, slot_time, channel}` (`web` or `app`) keeps the time;
+  `hold_seconds_left` says for how long. A new hold of the same phone replaces the last. `409`: taken, or too many open.
+- `POST me/appointments/{id}/confirm` books it. Repeating it changes nothing.
+- `POST me/appointments/{id}/move` `{slot_time}` and `.../cancel` `{reason?}`, until `change_until_hours` before the time.
+  When the doctor is away, until the time itself. `can_change` says whether it is still allowed.
+
+**Link in a message.** `GET appointment-links/{token}`, `POST .../move` and `POST .../cancel` do the same for one appointment
+without a sign-in. HMS makes the link when a message is sent (`appointment_link`, see "Patient Notifications"); it stops
+working a day after the appointment and needs `PUBLIC_BASE_URL`. Wrong or old links answer `404`.
+
+**Limits.** Writes: `BOOKING_LIMIT_PER_PHONE` (15) and `BOOKING_LIMIT_PER_IP` (60) an hour, `429` above, `503` when Redis is
+away. At most `BOOKING_MAX_OPEN_PER_PHONE` (5) appointments to come for one phone. Bookings are audited and appear at the
+desk with `channel` `web` or `app`.
+
+**Settings** (hospital_admin): `GET` and `PUT /api/v1/settings/online-booking`: `enabled` (off at first), `days_ahead`,
+`min_notice_minutes`, `change_until_hours`, `hidden_doctor_ids`. The answer adds `page_path`, `sms_ready` (false: no live SMS
+account, so no codes) and `notice_ready` (false: no privacy notice, so no consent is asked).
+
+Paying while booking is not part of this yet.
 
 ## Abnormal vitals flags (A-49)
 

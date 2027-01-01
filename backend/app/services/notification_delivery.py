@@ -30,10 +30,13 @@ from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from app.core.config import settings
 from app.integrations.messaging import MessagingTimeoutError
+from app.models.public.user import Tenant
+from app.models.tenant.appointment import Appointment
 from app.models.tenant.notification import Notification, NotificationChannel, NotificationStatus, NotificationTemplate
 from app.models.tenant.patient import Patient
 from app.services import consent
 from app.models.tenant.prescription import Prescription
+from app.services.appointment_links import LINK_VARIABLE, AppointmentLinkError, link_url
 from app.services.document_links import DocumentLinkError, document_link_url
 from app.services.notifications import DOCUMENT_LINK_VARIABLE
 from app.models.tenant.outbox_event import OutboxEvent, OutboxStatus
@@ -240,6 +243,8 @@ class NotificationDelivery:
         for name in names:
             if name == DOCUMENT_LINK_VARIABLE:
                 values.append(link)
+            elif name == LINK_VARIABLE:
+                values.append(await self._appointment_link(s, schema, n))
             elif name in (n.variables or {}):
                 values.append(str(n.variables[name]))
             else:
@@ -256,6 +261,16 @@ class NotificationDelivery:
                 document_filename="prescription.pdf" if document else None,
             )
         return client, send
+
+    async def _appointment_link(self, s: AsyncSession, schema: str, n: Notification) -> str:
+        """HMS-R047: made here and not stored, like the document link."""
+        appt = await s.get(Appointment, n.appointment_id) if n.appointment_id else None
+        if appt is None:
+            raise _Unsendable("template needs an appointment but the notification has none")
+        try:
+            return link_url(schema, await s.scalar(select(Tenant.slug).where(Tenant.schema_name == schema)), appt.id, appt.slot_time)
+        except AppointmentLinkError as exc:
+            raise _Unsendable(str(exc)) from None
 
     async def _document_link(self, s: AsyncSession, schema: str, n: Notification) -> str:
         attachment = n.attachment or {}

@@ -90,10 +90,10 @@ worker when it expires — an expired hold stops counting against capacity at on
 
 ```mermaid
 stateDiagram-v2
-    [*] --> held: POST /appointments/holds (A-11)
+    [*] --> held: POST /appointments/holds (A-11), or the patient online (HMS-R047)
     [*] --> scheduled: book
     [*] --> checked_in: walk-in (A-09)
-    held --> scheduled: POST /appointments/{id}/confirm (A-11)
+    held --> scheduled: POST /appointments/{id}/confirm (A-11), or the patient online
     held --> confirmed: allowed by the rules, not used yet
     held --> cancelled: cancel / hold expired (worker, A-11)
     scheduled --> confirmed
@@ -328,13 +328,13 @@ Aadhaar and UHID are rejected by `emit_event()`):
 
 | Event type | Aggregate | Emitted when |
 | --- | --- | --- |
-| `appointment.booked` | appointment | `POST /api/v1/appointments`; walk-in registration (A-09); hold confirmed (A-11) |
-| `appointment.rescheduled` | appointment | `PATCH /api/v1/appointments/{id}/reschedule`; disruption reply, bulk reschedule or move (A-12) |
-| `appointment.cancelled` | appointment | `PATCH /api/v1/appointments/{id}/cancel` |
+| `appointment.booked` | appointment | `POST /api/v1/appointments`; walk-in registration (A-09); hold confirmed (A-11), also by the patient online (HMS-R047) |
+| `appointment.rescheduled` | appointment | `PATCH /api/v1/appointments/{id}/reschedule`; disruption reply, bulk reschedule or move (A-12); moved by the patient online or from the link in a message (HMS-R047) |
+| `appointment.cancelled` | appointment | `PATCH /api/v1/appointments/{id}/cancel`; by the patient online or from the link (HMS-R047) |
 | `appointment.checked_in` | appointment | `POST /api/v1/appointments/{id}/checkin`; `POST /api/v1/queue` with an `appointment_id` (A-10a); walk-in registration (A-09); consultation completion of a visit opened without check-in |
 | `appointment.no_show` | appointment | `POST /api/v1/appointments/{id}/no-show` (`automatic=false`); worker job `appointment_no_show` (`automatic=true`) |
 | `appointment.completed` | appointment | consultation completion (`complete_consultation`) |
-| `appointment.held` | appointment | `POST /api/v1/appointments/holds` (A-11) |
+| `appointment.held` | appointment | `POST /api/v1/appointments/holds` (A-11); `POST /api/public/v1/{slug}/me/appointments/holds` (HMS-R047) |
 | `appointment.hold_expired` | appointment | worker job `appointment_hold_expiry` (A-11) |
 | `schedule.disruption_created` | schedule_disruption | `POST /api/v1/schedule-disruptions` (A-12) |
 | `schedule.disruption_cancelled` | schedule_disruption | `POST /api/v1/schedule-disruptions/{id}/undo` (A-12) |

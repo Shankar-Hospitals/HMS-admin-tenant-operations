@@ -115,6 +115,11 @@ async def register_patient(
     session: AsyncSession = Depends(get_session),
     current_user: dict = Depends(require_role(*ALLOWED_ROLES)),
 ):
+    return await register(payload, session, current_user)
+
+
+async def register(payload: PatientCreate, session: AsyncSession, current_user: dict, *, channel: str = "reception") -> Patient:
+    """Used by the desk, and by online booking (HMS-R047, channel ``public``)."""
     today = await tariff.tenant_today(session)
     duplicates = await _find_duplicate_candidates(session, payload.phone, payload.aadhar_number, today)
     if duplicates and not payload.override_duplicate:
@@ -144,7 +149,7 @@ async def register_patient(
     if payload.consent is not None:   # A-48: consent to the current privacy notice, saved with the patient
         await session.flush()
         await consent.record_consent(session, patient_id=patient.id, notice_version=payload.consent.notice_version,
-                                     purposes=payload.consent.purposes.model_dump(), channel="reception",
+                                     purposes=payload.consent.purposes.model_dump(), channel=channel,
                                      current_user=current_user)
     try:
         await session.commit()

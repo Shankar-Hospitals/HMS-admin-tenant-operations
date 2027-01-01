@@ -31,6 +31,8 @@ const BillingApprovalsPage = lazyPage(() => import('@/features/billing/BillingAp
 const TariffPage = lazyPage(() => import('@/features/admin/TariffPage'))
 const DiscountLimitsPage = lazyPage(() => import('@/features/billing/DiscountLimitsPage'))
 const CashShiftPage = lazyPage(() => import('@/features/billing/CashShiftPage'))
+const BookingPage = lazyPage(() => import('@/features/booking/BookingPage'))
+const LinkedAppointmentPage = lazyPage(() => import('@/features/booking/LinkedAppointmentPage'))
 const AuditLogPage = lazyPage(() => import('@/features/admin/AuditLogPage'))
 const MisReportsPage = lazyPage(() => import('@/features/reports/MisReportsPage'))
 const ClinicalReportsPage = lazyPage(() => import('@/features/reports/ClinicalReportsPage'))
@@ -127,6 +129,8 @@ function AppRoutes() {
         <Route path="/login" element={<LoginPage />} />
         <Route path="/display/:tenantSchema/:displayToken" element={<TokenDisplayPage />} />
         <Route path="/pos/:tenantSchema" element={<PosScreen />} />
+        <Route path="/book/:slug" element={<BookingPage />} />
+        <Route path="/book/:slug/appointment/:token" element={<LinkedAppointmentPage />} />
 
         {/* Protected routes — all inside the app shell */}
         <Route element={<ProtectedRoute />}>

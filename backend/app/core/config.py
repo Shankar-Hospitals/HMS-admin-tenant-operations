@@ -61,6 +61,10 @@ class Settings(BaseSettings):
     REMINDER_HOURS_BEFORE: int = 2                     # A-11: second reminder this many hours before
     NOTIFICATION_VARIABLES_RETENTION_DAYS: int = 30    # A-11: clear message variables after sent/failed
     MSG91_WEBHOOK_RATE_LIMIT_PER_MINUTE: int = 600   # per IP (A-10a); MSG91 sends reports in bursts
+    BOOKING_LIMIT_PER_PHONE: int = 15                 # HMS-R047: holds, changes and new patients per hour
+    BOOKING_LIMIT_PER_IP: int = 60                    # the same, per address (many phones share one on mobile networks)
+    BOOKING_MAX_OPEN_PER_PHONE: int = 5               # appointments to come
+    BOOKING_MAX_PATIENTS_PER_PHONE: int = 8           # beyond that, new patients register at the desk
     PUBLIC_RATE_LIMIT_PER_MINUTE: int = 120           # per IP, all /api/public/v1/{slug}/... routes
     PATIENT_ACCESS_TOKEN_MINUTES: int = 15
     PATIENT_REFRESH_TOKEN_DAYS: int = 30

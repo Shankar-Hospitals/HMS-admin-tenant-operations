@@ -8,6 +8,7 @@ from app.api.v1.cash_shifts import router as cash_shifts_router
 from app.api.v1.audit_logs import router as audit_logs_router
 from app.api.v1.mis_reports import router as mis_reports_router
 from app.api.v1.clinical_reports import router as clinical_reports_router
+from app.api.v1.online_booking_settings import router as online_booking_settings_router
 from app.api.v1.uhid_settings import router as uhid_settings_router
 from app.api.v1.patient_clinical import allergies_router, follow_ups_router, settings_router
 from app.api.v1.referrals import router as referrals_router
@@ -103,6 +104,7 @@ api_router.include_router(allergies_router, prefix="/patient-allergies", tags=["
 api_router.include_router(follow_ups_router, prefix="/follow-ups", tags=["follow-ups"], **_tenant_guard)  # A-17
 api_router.include_router(settings_router, prefix="/settings", tags=["settings"], **_tenant_guard)  # A-17
 api_router.include_router(setup_checklist_router, prefix="/setup-checklist", tags=["settings"], **_tenant_guard)  # HMS-R029
+api_router.include_router(online_booking_settings_router, prefix="/settings", tags=["settings"], **_tenant_guard)  # HMS-R047
 api_router.include_router(uhid_settings_router, prefix="/settings", tags=["settings"], **_tenant_guard)  # A-21
 api_router.include_router(referrals_router, prefix="/referrals", tags=["referrals"], **_tenant_guard)  # A-18
 api_router.include_router(specialist_opinions_router, prefix="/opinions", tags=["opinions"], **_tenant_guard)  # A-64

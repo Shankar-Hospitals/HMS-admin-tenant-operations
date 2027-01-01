@@ -1117,6 +1117,13 @@ in `docs/API.md`, "Audit log (HMS-R046)". Migration 0147: two indexes on `audit_
 clinical and other patient records, only who, when and which fields.
 **Out of scope:** ordinary sign-ins are not recorded; locks, unlocks and resets by the platform are in the platform's own log.
 
+### [x] HMS-R047 Open online booking (A-24 without prepayment, A-25)
+Patients choose a doctor and a free time, sign in with a code by SMS, and book, move or cancel (`/book/{slug}`, linked from the
+website). Messages can carry a link that opens one appointment. Off until the hospital admin turns it on. Rules are in
+`docs/API.md`, "Online booking (HMS-R047, A-24, A-25)". No migration. To go back, turn it off.
+**Different from A-24:** the patient signs in before a time is held, not after. Otherwise anyone could block a doctor's day.
+**Open:** paying while booking (Razorpay) comes next. Needs a live SMS account with the code template, and `PUBLIC_BASE_URL`.
+
 ## Track A — Billing (weeks 3–6)
 
 ### [ ] A-13 Service/tariff master and rate plans — week 3
@@ -1200,12 +1207,14 @@ and rollback.
 ## Track A — Website (weeks 8–9)
 
 ### [ ] A-24 Public booking API — weeks 8–9 — depends A-08, A-11
+**Done in HMS-R047, except the Razorpay prepaid option.**
 **Scope:** departments/doctors list, cached availability (short TTL, invalidated by outbox events), hold,
 confirm, my appointments, reschedule/cancel within policy, self-service link for disruption messages,
 Razorpay prepaid option using existing webhook flow.
 **Acceptance criteria:** end-to-end test hold → OTP → confirm → visible at front desk; rate limits enforced.
 
 ### [ ] A-25 Website integration — week 9 — depends A-24
+**HMS side done in HMS-R047:** a booking page to link to. Open: the link on the hospital's website.
 Website team integrates; API docs and test tenant provided. Done when online bookings appear live at the front desk.
 
 ## Track A — Should items (weeks 10–14)

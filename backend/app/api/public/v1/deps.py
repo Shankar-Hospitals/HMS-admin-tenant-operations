@@ -17,7 +17,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.core.client_tokens import PATIENT, ClientTokenError, decode_client_token
 from app.core.config import settings
 from app.core.rate_limit import RateLimitUnavailable, client_ip, hit_rate_limit
-from app.db.engine import AsyncSessionLocal
+from app.db.engine import AsyncSessionLocal, tenant_schema_var
 from app.models.public.user import Tenant
 from app.services.patient_auth import active_session
 from app.worker.outbox_consumer import quoted_schema
@@ -48,9 +48,14 @@ async def public_tenant(tenant_slug: str, request: Request) -> Tenant:
 
 
 async def public_session(tenant: Annotated[Tenant, Depends(public_tenant)]) -> AsyncGenerator[AsyncSession, None]:
-    async with AsyncSessionLocal() as session:
-        await session.execute(text(f"SET search_path TO {quoted_schema(tenant.schema_name)}, public"))
-        yield session
+    # HMS-R047: a session goes back to this schema after each commit, and the hospital's day and time zone come from it.
+    token = tenant_schema_var.set(tenant.schema_name)
+    try:
+        async with AsyncSessionLocal() as session:
+            await session.execute(text(f"SET search_path TO {quoted_schema(tenant.schema_name)}, public"))
+            yield session
+    finally:
+        tenant_schema_var.reset(token)
 
 
 async def current_patient(

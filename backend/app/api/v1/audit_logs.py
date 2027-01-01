@@ -39,7 +39,7 @@ OPEN_TO_AUDITOR = frozenset({
     "user", "doctor", "department", "facility", "doctor_schedule", "doctor_schedule_exception", "schedule_disruption",
     "nurse_roster", "hospital_setting", "tenant_branding", "notification_template", "display_translation", "kiosk_device",
     "certificate_template", "privacy_notice", "icd10_codes", "lab_test_master", "lab_critical_limits", "vital_requirements",
-    "vital_flag_ranges", "vitals_skip_rule", "audit_log",
+    "vital_flag_ranges", "vitals_skip_rule", "online_booking", "audit_log",
     # stock and purchasing
     "supplier", "manufacturer", "route", "dosage_form", "generic_medicine", "medicine_product", "hospital_formulary",
     "purchase_order", "goods_receipt", "goods_receipt_item", "stock_count", "count_detail", "count_recount_detail",
