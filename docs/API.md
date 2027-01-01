@@ -1640,3 +1640,14 @@ must not be in the future. A purchase order or goods receipt without a date gets
   means that the department uses `minutes`. Without any setting `minutes` is the hospital's general time, or 30.
 - `PUT /api/v1/routing/waiting-times` takes the same four fields, 1 to 1440 minutes each; 422 otherwise. A department sent as
   `null` or left out goes back to `minutes`. Changes are audited and count for patients sent afterwards.
+
+## Staying signed in (HMS-R055)
+
+The web app sends `X-Session-Cookie: 1` with `POST /api/v1/auth/login` and `/auth/change-password`. The answer then has
+`refresh_token: null`, and the refresh token is set as the cookie `hms_refresh`: HTTP-only, `SameSite=Strict`, for
+`/api/v1/auth` only, and `Secure` over https. Without that header the answers are as before.
+
+- `POST /api/v1/auth/refresh` takes `{user_id}` with the cookie, or `{refresh_token}` as before. `user_id` is the person the
+  page is signed in as; 401 when the cookie belongs to someone who signed in from another tab since.
+- `POST /api/v1/auth/logout` takes the same. It removes the cookie when it is that person's. When it is someone else's, the
+  access token in the `Authorization` header ends the page's own session and the cookie stays.

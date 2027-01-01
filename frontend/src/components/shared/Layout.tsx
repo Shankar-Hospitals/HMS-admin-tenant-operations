@@ -12,7 +12,7 @@ import Sidebar from './Sidebar'
 import hospitalLogo from '../../../logo/hospital-logo-design-vector-medical-cross_53876-136743.avif'
 
 export default function AppLayout() {
-  const { user, logout, refreshToken } = useAuthStore()
+  const { user, logout, accessToken } = useAuthStore()
   const { logoUrl, hospitalName } = useTenantBranding()
   const navigate = useNavigate()
   const location = useLocation()
@@ -37,12 +37,12 @@ export default function AppLayout() {
   const handleLogout = async () => {
     // Revoke the refresh token on the server before clearing local state.
     if (!(await mayLeave())) return   // A-63: unsaved notes are saved while the session still works
-    if (refreshToken) {
+    if (user) {
       try {
         await fetch('/api/v1/auth/logout', {
           method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ refresh_token: refreshToken }),
+          headers: { 'Content-Type': 'application/json', ...(accessToken && { Authorization: `Bearer ${accessToken}` }) },
+          body: JSON.stringify({ user_id: user.id }),
         })
       } catch {
         // Proceed with local logout even if server call fails

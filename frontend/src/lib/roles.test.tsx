@@ -29,9 +29,9 @@ const menu = (role: string, ...extraRoles: string[]) => links(filterNavTree(NAV_
 describe('several roles', () => {
   it('takes the further roles from the token, and none from an older one', () => {
     const token = (claims: object) => `x.${btoa(JSON.stringify({ sub: 'u', role: 'receptionist', ...claims }))}.x`
-    useAuthStore.getState().setTokens(token({ extra_roles: ['billing_officer'] }), 'r')
+    useAuthStore.getState().setToken(token({ extra_roles: ['billing_officer'] }))
     expect(rolesOf(useAuthStore.getState().user)).toEqual(['receptionist', 'billing_officer'])
-    useAuthStore.getState().setTokens(token({}), 'r')
+    useAuthStore.getState().setToken(token({}))
     expect(rolesOf(useAuthStore.getState().user)).toEqual(['receptionist'])
     expect(hasRole({ role: 'nurse' }, 'receptionist')).toBe(false)     // a session saved before this version
   })

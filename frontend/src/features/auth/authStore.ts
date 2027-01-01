@@ -17,8 +17,8 @@ interface AuthUser {
 }
 
 interface AuthState {
+  /** Short-lived. The token that renews it is in a cookie that no script can read (HMS-R055). */
   accessToken: string | null
-  refreshToken: string | null
   user: AuthUser | null
   sessionExpired: boolean
   /**
@@ -28,7 +28,7 @@ interface AuthState {
    * [...] = new token, specific enabled features.
    */
   features: string[] | null
-  setTokens: (access: string, refresh: string) => void
+  setToken: (access: string) => void
   setUser: (user: AuthUser) => void
   logout: () => void
   markSessionExpired: () => void
@@ -53,12 +53,11 @@ export const useAuthStore = create<AuthState>()(
   persist(
     (set, get) => ({
       accessToken: null,
-      refreshToken: null,
       user: null,
       sessionExpired: false,
       features: null,
 
-      setTokens: (access: string, refresh: string) => {
+      setToken: (access: string) => {
         const payload = parseJwt(access)
         // features may be absent in old tokens — keep null so hasFeature denies access
         const features = Array.isArray(payload.features)
@@ -66,7 +65,6 @@ export const useAuthStore = create<AuthState>()(
           : null
         set({
           accessToken: access,
-          refreshToken: refresh,
           sessionExpired: false,
           features,
           user: {
@@ -87,9 +85,9 @@ export const useAuthStore = create<AuthState>()(
 
       setUser: (user: AuthUser) => set({ user }),
 
-      logout: () => set({ accessToken: null, refreshToken: null, user: null, sessionExpired: false, features: null }),
+      logout: () => set({ accessToken: null, user: null, sessionExpired: false, features: null }),
 
-      markSessionExpired: () => set({ accessToken: null, refreshToken: null, user: null, sessionExpired: true, features: null }),
+      markSessionExpired: () => set({ accessToken: null, user: null, sessionExpired: true, features: null }),
 
       isAuthenticated: () => {
         const token = get().accessToken
@@ -109,9 +107,11 @@ export const useAuthStore = create<AuthState>()(
     }),
     {
       name: 'hospital-auth',
+      version: 1,
+      // Before HMS-R055 the refresh token was stored here too: drop it. The person signs in again when the access token ends.
+      migrate: (stored) => { const { refreshToken: _dropped, ...rest } = (stored ?? {}) as Record<string, unknown>; return rest as unknown as AuthState },
       partialize: (state) => ({
         accessToken: state.accessToken,
-        refreshToken: state.refreshToken,
         user: state.user,
         features: state.features,
         // sessionExpired is intentionally not persisted — always starts false on page load

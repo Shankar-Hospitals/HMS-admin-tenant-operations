@@ -4,7 +4,8 @@ import { useAuthStore } from '@/features/auth/authStore'
 
 const apiClient = axios.create({
   baseURL: '/api/v1',
-  headers: { 'Content-Type': 'application/json' },
+  // HMS-R055: on signing in, the refresh token comes as a cookie and not in the answer.
+  headers: { 'Content-Type': 'application/json', 'X-Session-Cookie': '1' },
 })
 
 // Attach JWT on every request
@@ -25,12 +26,13 @@ function sessionRefused(reason: unknown): boolean {
 // HMS-R025: a page asks for several lists at once. They share one refresh, so that a hospital behind one internet
 // address does not use up its sign-in limit when many sessions renew together.
 let refreshing: Promise<string> | null = null
-function refreshAccess(refreshToken: string): Promise<string> {
-  refreshing ??= axios.post('/api/v1/auth/refresh', { refresh_token: refreshToken })
+function refreshAccess(userId: string): Promise<string> {
+  // The cookie is the browser's: the server refuses it when somebody else has signed in from another tab since.
+  refreshing ??= axios.post('/api/v1/auth/refresh', { user_id: userId })
     .then(({ data }) => {
       // Signed out, or signed in as someone else, while the answer was on its way: leave that alone.
-      if (useAuthStore.getState().refreshToken !== refreshToken) throw new Error('The session changed')
-      useAuthStore.getState().setTokens(data.access_token, data.refresh_token)
+      if (useAuthStore.getState().user?.id !== userId) throw new Error('The session changed')
+      useAuthStore.getState().setToken(data.access_token)
       return data.access_token as string
     })
     .finally(() => { refreshing = null })
@@ -46,13 +48,13 @@ apiClient.interceptors.response.use(
     // A wrong password is not an ended session: the sign-in page says so itself.
     if (error.response?.status === 401 && !originalRequest._retry && originalRequest.url !== '/auth/login') {
       originalRequest._retry = true
-      const { refreshToken, markSessionExpired } = useAuthStore.getState()
-      if (!refreshToken) {
+      const { user, markSessionExpired } = useAuthStore.getState()
+      if (!user) {
         markSessionExpired()
         return Promise.reject(error)
       }
       try {
-        const accessToken = await refreshAccess(refreshToken)
+        const accessToken = await refreshAccess(user.id)
         originalRequest.headers.Authorization = `Bearer ${accessToken}`
       } catch (reason) {
         // Otherwise the session is kept: the next request tries again.

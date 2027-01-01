@@ -1,7 +1,7 @@
 import logging
 from datetime import datetime, timezone
 
-from fastapi import APIRouter, Depends, HTTPException, status
+from fastapi import APIRouter, Depends, HTTPException, Request, Response, status
 from pydantic import BaseModel, Field
 from sqlalchemy import or_, select, text
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -9,7 +9,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.core import roles as user_roles
 from app.core.config import settings
 from app.db.engine import get_session
-from app.core import login_lockout
+from app.core import login_lockout, session_cookie
 from app.core.dependencies import get_current_user
 from app.core.security import verify_password, hash_password, create_access_token, create_refresh_token, decode_token
 from app.core.redis_client import block_token, is_token_blocked, set_cached_features, get_tenant_forced_logout_time
@@ -109,7 +109,7 @@ async def _audit_lockout(session: AsyncSession, user: User) -> None:
 
 
 @router.post("/login", response_model=TokenResponse)
-async def login(payload: LoginRequest, session: AsyncSession = Depends(get_session)):
+async def login(payload: LoginRequest, session: AsyncSession = Depends(get_session), request: Request = None, response: Response = None):
     # Login accepts either email or username
     result = await session.execute(
         select(User).where(
@@ -183,7 +183,7 @@ async def login(payload: LoginRequest, session: AsyncSession = Depends(get_sessi
     access_token = create_access_token(subject=str(user.id), extra_claims=extra_claims)
     refresh_token = create_refresh_token(subject=str(user.id), extra_claims=_refresh_token_claims(extra_claims))
 
-    return TokenResponse(
+    tokens = TokenResponse(
         access_token=access_token,
         refresh_token=refresh_token,
             must_change_password=bool(user.must_change_password),
@@ -191,13 +191,15 @@ async def login(payload: LoginRequest, session: AsyncSession = Depends(get_sessi
         primary_color=extra_claims.get("primary_color"),
         secondary_color=extra_claims.get("secondary_color"),
     )
+    return session_cookie.deliver(tokens, request, response) if session_cookie.asked(request) else tokens
 
 
 @router.post("/refresh", response_model=TokenResponse)
-async def refresh(payload: RefreshRequest, session: AsyncSession = Depends(get_session)):
+async def refresh(payload: RefreshRequest, session: AsyncSession = Depends(get_session), request: Request = None, response: Response = None):
     from jwt import PyJWTError
     try:
-        token_data = decode_token(payload.refresh_token)
+        in_cookie = not payload.refresh_token
+        token_data = decode_token(payload.refresh_token or session_cookie.read(request, payload.user_id) or "")
         if token_data.get("type") != "refresh":
             raise ValueError
     except (PyJWTError, ValueError):
@@ -282,7 +284,7 @@ async def refresh(payload: RefreshRequest, session: AsyncSession = Depends(get_s
 
     access_token = create_access_token(subject=str(user.id), extra_claims=extra_claims)
     new_refresh = create_refresh_token(subject=str(user.id), extra_claims=_refresh_token_claims(extra_claims))
-    return TokenResponse(
+    tokens = TokenResponse(
         access_token=access_token,
         refresh_token=new_refresh,
             must_change_password=bool(user.must_change_password),
@@ -290,14 +292,15 @@ async def refresh(payload: RefreshRequest, session: AsyncSession = Depends(get_s
         primary_color=extra_claims.get("primary_color"),
         secondary_color=extra_claims.get("secondary_color"),
     )
+    return session_cookie.deliver(tokens, request, response) if in_cookie else tokens
 
 
-class LogoutRequest(BaseModel):
-    refresh_token: str
+class LogoutRequest(RefreshRequest):
+    pass
 
 
 @router.post("/logout", status_code=status.HTTP_204_NO_CONTENT)
-async def logout(payload: LogoutRequest):
+async def logout(payload: LogoutRequest, request: Request = None, response: Response = None):
     """
     Revoke a refresh token by adding its JTI to the Redis blocklist.
     The blocklist entry expires when the token itself would have expired,
@@ -306,7 +309,13 @@ async def logout(payload: LogoutRequest):
     from datetime import datetime, timezone
     from jwt import PyJWTError
     try:
-        token_data = decode_token(payload.refresh_token)
+        token = payload.refresh_token or session_cookie.read(request, payload.user_id)
+        if token and not payload.refresh_token:
+            session_cookie.forget(request, response)
+        if not token and request is not None:
+            # Someone else signed in from another tab and the cookie is theirs: end this page's own session by its access token.
+            token = request.headers.get("authorization", "").removeprefix("Bearer ")
+        token_data = decode_token(token or "")
     except PyJWTError:
         # Already invalid — treat as successfully logged out
         return
@@ -336,6 +345,8 @@ async def change_password(
     payload: ChangePasswordRequest,
     session: AsyncSession = Depends(get_session),
     current_user: dict = Depends(get_current_user),
+    request: Request = None,
+    response: Response = None,
 ):
     """Allow any authenticated user to change their own password and return refreshed tokens."""
     user_id: str = current_user.get("sub")
@@ -390,4 +401,5 @@ async def change_password(
 
     access_token = create_access_token(subject=str(user.id), extra_claims=extra_claims)
     refresh_token = create_refresh_token(subject=str(user.id), extra_claims=_refresh_token_claims(extra_claims))
-    return TokenResponse(access_token=access_token, refresh_token=refresh_token, must_change_password=False)
+    tokens = TokenResponse(access_token=access_token, refresh_token=refresh_token, must_change_password=False)
+    return session_cookie.deliver(tokens, request, response) if session_cookie.asked(request) else tokens

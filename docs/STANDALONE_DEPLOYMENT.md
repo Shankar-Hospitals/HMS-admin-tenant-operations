@@ -60,7 +60,7 @@ Steps:
    ```
 8. **nginx and HTTPS.** Replace `HMS_DOMAIN` in `infra/nginx/hms-site.conf.example`. Then:
    ```bash
-   sudo cp infra/nginx/hms-proxy.conf /etc/nginx/hms-proxy.conf
+   sudo cp infra/nginx/hms-proxy.conf infra/nginx/hms-headers.conf /etc/nginx/
    sudo cp infra/nginx/hms-site.conf.example /etc/nginx/sites-available/hms
    sudo ln -s /etc/nginx/sites-available/hms /etc/nginx/sites-enabled/hms
    ```
@@ -74,6 +74,10 @@ Steps:
    then ten a second. Guessing one person's password is stopped by HMS itself, which locks the account
    (`LOGIN_MAX_FAILED_ATTEMPTS`). A server that already runs HMS needs the new file copied and nginx reloaded. If staff
    see "Too many sign-ins from this hospital", raise `burst` of `hms_auth`. `scripts/ci/signin-burst.sh` checks the file.
+
+   **What pages may load (HMS-R055).** `hms-headers.conf` lets a page run HMS's own scripts and Razorpay's, nothing else.
+   After installing it, take one Razorpay test payment: that window could not be tried without a real account. If
+   something is refused, the browser's console says what; the file says how to only report instead of refuse.
 9. **Backup and alert configuration.** First make the backup key **on another computer, not on this server**. The
    copies can be read only with the private key, so keep that file and its passphrase with the master key (step 4),
    in two places. If it is lost, no backup can be read.

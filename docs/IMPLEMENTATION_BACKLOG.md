@@ -1156,6 +1156,12 @@ report by link (`docs/API.md`, "Lab report, corrections and sample label"). Migr
 time, then the hospital's, then 30 minutes. An administrator sets them on Logo & Colors (`docs/API.md`, "Waiting time by
 department"). Migration 0151. Patients already sent keep the time they were given; "did not come" still cancels nothing.
 
+### [x] HMS-R055 Harden the browser session
+**Done:** the refresh token of the web app is in an HTTP-only, same-site cookie (`docs/API.md`, "Staying signed in"); only the
+access token, one hour long, can be read by a script. The nginx site sends a content policy that refuses inline scripts
+(`infra/nginx/hms-headers.conf`). No migration. Everyone signs in once more within an hour of the update.
+**Open:** a Razorpay payment with the policy switched on.
+
 ## Track A — Billing (weeks 3–6)
 
 ### [ ] A-13 Service/tariff master and rate plans — week 3

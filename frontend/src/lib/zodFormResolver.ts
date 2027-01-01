@@ -1,5 +1,8 @@
 import { zodResolver } from '@hookform/resolvers/zod'
-import { ZodError, type ZodType } from 'zod'
+import { config, ZodError, type ZodType } from 'zod'
+
+// zod tries to compile its checks with eval; the site's content policy refuses that (HMS-R055), so do not try.
+config({ jitless: true })
 
 /**
  * zodResolver for zod 4 schemas.

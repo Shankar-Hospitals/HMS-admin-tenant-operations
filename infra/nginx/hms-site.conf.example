@@ -43,10 +43,7 @@ server {
     ssl_prefer_server_ciphers off;
     ssl_session_cache shared:hms_ssl:10m;
 
-    add_header Strict-Transport-Security "max-age=31536000" always;
-    add_header X-Content-Type-Options nosniff always;
-    add_header X-Frame-Options SAMEORIGIN always;
-    add_header Referrer-Policy strict-origin-when-cross-origin always;
+    include /etc/nginx/hms-headers.conf;
 
     client_max_body_size 20M;
     access_log /var/log/nginx/hms.access.log hms_noquery;
@@ -106,12 +103,14 @@ server {
 
     location /assets/ {
         expires 1y;
+        include /etc/nginx/hms-headers.conf;
         add_header Cache-Control "public, immutable";
         try_files $uri =404;
     }
 
     location / {
         add_header Cache-Control "no-cache";
+        include /etc/nginx/hms-headers.conf;
         try_files $uri /index.html;
     }
 }

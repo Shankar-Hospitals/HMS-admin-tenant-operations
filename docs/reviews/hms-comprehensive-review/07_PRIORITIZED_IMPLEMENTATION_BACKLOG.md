@@ -1454,7 +1454,7 @@ Priority: P0 must be fixed before the stage it blocks, P1 next, P2 useful, P3 la
 | Risks | Signs everyone out once |
 | Rollback | Revert |
 | Business approval required | No |
-| Status | Proposed, not started |
+| Status | Done, waiting for review. The policy is enforced at once, after the whole browser suite ran with it; a Razorpay payment is still to be tried |
 
 ### HMS-R056
 
