@@ -25,6 +25,7 @@ from contextlib import asynccontextmanager
 from datetime import datetime, timedelta, timezone
 from typing import Any, Awaitable, Callable, Optional
 
+from fastapi import HTTPException
 from sqlalchemy import func, select, text, update
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
@@ -32,6 +33,7 @@ from app.core.config import settings
 from app.integrations.messaging import MessagingTimeoutError
 from app.models.public.user import Tenant
 from app.models.tenant.appointment import Appointment
+from app.models.tenant.lab_order import LabOrder
 from app.models.tenant.notification import Notification, NotificationChannel, NotificationStatus, NotificationTemplate
 from app.models.tenant.patient import Patient
 from app.services import consent
@@ -41,7 +43,7 @@ from app.services.document_links import DocumentLinkError, document_link_url
 from app.services.notifications import DOCUMENT_LINK_VARIABLE, FEEDBACK_LINK_VARIABLE
 from app.models.tenant.outbox_event import OutboxEvent, OutboxStatus
 from app.services.outbox import EventType, emit_event
-from app.services.prescription_document import ensure_patient_copy_document
+from app.services.prescription_document import PrescriptionDocumentError, ensure_patient_copy_document
 from app.worker.outbox_consumer import HandlerRegistry, OutboxMessage, quoted_schema
 
 logger = logging.getLogger(__name__)
@@ -260,7 +262,8 @@ class NotificationDelivery:
             return await client.send_template(
                 channel=channel, to=phone, template_ref=ref, language=language, values=values,
                 button_payloads=buttons, document_url=document,
-                document_filename="prescription.pdf" if document else None,
+                document_filename=(
+                    "lab-report.pdf" if (n.attachment or {}).get("type") == "lab_report" else "prescription.pdf") if document else None,
             )
         return client, send
 
@@ -287,12 +290,31 @@ class NotificationDelivery:
 
     async def _document_link(self, s: AsyncSession, schema: str, n: Notification) -> str:
         attachment = n.attachment or {}
+        if attachment.get("type") == "lab_report":
+            return await self._lab_report_link(s, schema, uuid.UUID(str(attachment["lab_order_id"])))
         if attachment.get("type") != "prescription":
             raise _Unsendable("template needs a document but the notification has none")
         rx = await s.get(Prescription, uuid.UUID(str(attachment["prescription_id"])))
         if rx is None:
             raise _Unsendable("prescription not found")
         document = await ensure_patient_copy_document(s, rx)   # PrescriptionDocumentError → outbox retry
+        try:
+            return document_link_url(schema, document.id)
+        except DocumentLinkError as exc:
+            raise _Unsendable(str(exc)) from None
+
+    async def _lab_report_link(self, s: AsyncSession, schema: str, order_id: uuid.UUID) -> str:
+        """HMS-R050: the report as it is when the message goes out."""
+        from app.services import lab_report_document
+        order = await s.scalar(select(LabOrder).where(LabOrder.id == order_id).with_for_update())
+        if order is None:
+            raise _Unsendable("lab order not found")
+        try:
+            document = await lab_report_document.ensure(s, order, None, schema)
+        except HTTPException as exc:
+            if exc.status_code == 503:
+                raise PrescriptionDocumentError("lab report generation failed") from exc     # outbox retry
+            raise _Unsendable(str(exc.detail)) from None
         try:
             return document_link_url(schema, document.id)
         except DocumentLinkError as exc:

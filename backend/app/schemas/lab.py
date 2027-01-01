@@ -3,7 +3,7 @@ from datetime import datetime
 from decimal import Decimal
 from typing import Any, Dict, List, Optional
 
-from pydantic import BaseModel, StringConstraints, model_validator
+from pydantic import BaseModel, Field, StringConstraints, model_validator
 from typing_extensions import Annotated
 
 from app.schemas.lab_critical import CriticalAlertSummary
@@ -40,6 +40,7 @@ class LabOrderRead(PatientIdentity):
     patient_arrival: Optional["LabPatientArrival"] = None
     # HMS-R070: waiting (the lab may not start), billed, paid, or null, not billed
     payment: Optional[str] = None
+    corrections: List["LabCorrectionRead"] = []     # HMS-R050: verified ones and the waiting one, first to last
 
     model_config = {"from_attributes": True}
 
@@ -60,6 +61,36 @@ class LabSampleRead(BaseModel):
 class LabPatientArrival(BaseModel):
     status: str
     presented_at: Optional[datetime] = None
+
+    model_config = {"from_attributes": True}
+
+
+class LabCorrectionCreate(BaseModel):
+    """HMS-R050: all values of the order as they should be, not only the changed ones."""
+    results: Dict[str, Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=200)]] = Field(min_length=1)
+    notes: Optional[Annotated[str, StringConstraints(strip_whitespace=True, max_length=4000)]] = None
+    critical_flags: Optional[Dict[str, bool]] = None
+    reason: Annotated[str, StringConstraints(strip_whitespace=True, min_length=3, max_length=500)]
+
+    model_config = {"extra": "forbid"}
+
+
+class LabCorrectionRead(BaseModel):
+    id: uuid.UUID
+    results: Dict[str, Any]
+    notes: Optional[str] = None
+    reason: str
+    entered_by_user_id: uuid.UUID
+    entered_at: datetime
+    verified_at: Optional[datetime] = None      # null while it waits
+
+    model_config = {"from_attributes": True}
+
+
+class LabReportVersion(BaseModel):
+    version: int
+    created_at: datetime
+    is_current: bool
 
     model_config = {"from_attributes": True}
 
@@ -155,5 +186,7 @@ class LabResultRead(BaseModel):
     reported_at: datetime
     verified_by_user_id: Optional[uuid.UUID] = None
     verified_at: Optional[datetime] = None
+    revision: int = 1                                    # HMS-R050: one more for every correction
+    corrected_at: Optional[datetime] = None
 
     model_config = {"from_attributes": True}

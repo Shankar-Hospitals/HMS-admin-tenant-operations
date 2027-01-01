@@ -311,6 +311,7 @@ export interface PatientHistoryLabOrder {
     results?: Record<string, string>
     reported_at: string
     report_url?: string
+    corrected_at?: string | null
   }
 }
 
@@ -423,6 +424,8 @@ export interface LabOrder {
   } | null
   /** HMS-R018: first to last. */
   samples?: LabSample[]
+  /** HMS-R050: verified corrections and the waiting one (no verified_at), first to last. */
+  corrections?: { id: UUID; results: Record<string, string>; notes?: string | null; reason: string; entered_at: string; verified_at?: string | null }[]
   /** HMS-R070: waiting means the lab may not start yet; null, not billed. */
   payment?: 'waiting' | 'billed' | 'paid' | null
   /** HMS-R018: null while the patient has not been sent to the lab yet. */
@@ -477,6 +480,8 @@ export interface LabResult {
   reported_at: string
   verified_by_user_id?: UUID
   verified_at?: string
+  revision?: number
+  corrected_at?: string | null
 }
 
 export interface PharmacyQueueItem {

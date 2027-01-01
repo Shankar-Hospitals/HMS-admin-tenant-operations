@@ -2,7 +2,7 @@ from typing import Optional
 import uuid
 from datetime import datetime
 
-from sqlalchemy import DateTime, ForeignKey, String, Text, func
+from sqlalchemy import DateTime, ForeignKey, Integer, String, Text, func
 from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import Mapped, mapped_column
 
@@ -69,3 +69,6 @@ class LabResult(Base):
     )
     verified_by_user_id: Mapped[Optional[uuid.UUID]] = mapped_column()
     verified_at: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True), nullable=True)
+    # HMS-R050: 1, and one more for every correction after verification (LabResultCorrection)
+    revision: Mapped[int] = mapped_column(Integer, nullable=False, default=1, server_default="1")
+    corrected_at: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True), nullable=True)

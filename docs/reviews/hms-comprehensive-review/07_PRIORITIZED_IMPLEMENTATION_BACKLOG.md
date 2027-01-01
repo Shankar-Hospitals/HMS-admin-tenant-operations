@@ -1334,7 +1334,7 @@ Priority: P0 must be fixed before the stage it blocks, P1 next, P2 useful, P3 la
 | Risks | Layout needs lab sign-off |
 | Rollback | Keep upload |
 | Business approval required | Yes, BD-04 |
-| Status | Proposed, not started |
+| Status | Done, waiting for review; the layout needs the lab head's yes. BD-04 default used (a second person verifies, when the hospital turns it on) |
 
 ### HMS-R051
 

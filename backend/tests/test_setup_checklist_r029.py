@@ -147,7 +147,7 @@ def test_every_item_is_red_until_it_is_ready(tenant):
                          " VALUES (gen_random_uuid(), :t, 'SMS', 'msg91', 'LIVE')", t=tenant_id))
     assert state("messages") == ("missing", "No live SMS or WhatsApp account is chosen for patient messages.")
     _run(_exec("public", "UPDATE public.tenant_provider_connections SET status = 'LIVE' WHERE tenant_id = :t", t=tenant_id))
-    needed = [k for k in TEMPLATE_KEYS if k not in (TemplateKey.OTP, TemplateKey.FEEDBACK_REQUEST)]     # feedback is off
+    needed = [k for k in TEMPLATE_KEYS if k not in (TemplateKey.OTP, TemplateKey.FEEDBACK_REQUEST, TemplateKey.LAB_REPORT_READY)]   # feedback is off
     assert state("messages") == ("missing", f"{len(needed)} messages have no template registered with the vendor.")
     for n, key in enumerate(needed):   # the last one first at another vendor, which does not count
         run("INSERT INTO notification_templates (id, template_key, channel, language, provider, provider_template_ref)"

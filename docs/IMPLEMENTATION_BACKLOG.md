@@ -1145,6 +1145,12 @@ Reports, Patient Feedback. Off until the hospital admin turns it on. No migratio
 and registered texts.
 - **Messages (1 January 2027):** the hospital chose MSG91 (BD-20). The texts to register follow India's tagged-variable rules (`docs/MSG91_TEMPLATES_SHANKAR_HOSPITAL.md`), prescription links are short enough for an SMS, and Integrations shows the address for MSG91's delivery reports. Left: the proof on a real phone.
 
+### [x] HMS-R050 Issue proper lab reports and sample labels
+**Done:** the lab prints the hospital's own report of verified results, with marks and the names of who tested and verified. A
+correction makes a new version and keeps the earlier one. Labels with a barcode, finding an order by scanning it, and sending the
+report by link (`docs/API.md`, "Lab report, corrections and sample label"). Migration 0150. Uploading a file works as before.
+**Open:** the lab head's yes to the layout; an uploaded file cannot be replaced after verification.
+
 ## Track A — Billing (weeks 3–6)
 
 ### [ ] A-13 Service/tariff master and rate plans — week 3

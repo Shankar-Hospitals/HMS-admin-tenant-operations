@@ -60,6 +60,19 @@ stateDiagram-v2
 HMS-R070: an order on a bill cannot be declined. An emergency token, a sample taken again, and a hospital with
 `lab_payment` `later` or without billing need no payment first.
 
+### Correction of verified lab results (HMS-R050)
+
+```mermaid
+stateDiagram-v2
+    [*] --> Waiting: right values entered with a reason
+    Waiting --> InForce: verified (by another person where the hospital asks for one)
+    Waiting --> Withdrawn: dropped
+    InForce --> [*]: results changed, next version of the report
+    Withdrawn --> [*]: nothing changed
+```
+
+The lab order keeps its status (`verified` or `completed`). One correction waits at a time.
+
 ### Critical lab result alert (HMS-R017)
 
 ```mermaid

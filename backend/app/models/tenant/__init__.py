@@ -10,6 +10,7 @@ from app.models.tenant.prescription import Prescription, PrescriptionItem, Presc
 from app.models.tenant.lab_critical_alert import LabCriticalAlert
 from app.models.tenant.lab_order import LabOrder, LabResult
 from app.models.tenant.lab_report_file import LabReportFile
+from app.models.tenant.lab_result_correction import LabResultCorrection
 from app.models.tenant.lab_sample import LabSample
 from app.models.tenant.prescription_draft import PrescriptionDraft
 from app.models.tenant.lab_test_master import LabTestMaster
@@ -110,6 +111,7 @@ __all__ = [
     "LabCriticalAlert",
     "LabOrder",
     "LabReportFile",
+    "LabResultCorrection",
     "LabResult",
     "LabSample",
     "PrescriptionDraft",

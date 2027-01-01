@@ -422,6 +422,7 @@ async def get_patient_history(
                         results=lab_result.results,
                         reported_at=lab_result.reported_at,
                         report_url=lab_result.report_url,
+                        corrected_at=lab_result.corrected_at,
                     ) if lab_result else None,
                 )
             )

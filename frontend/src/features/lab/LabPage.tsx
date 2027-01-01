@@ -18,6 +18,7 @@ import { criticalText, flagLabel } from './criticalText'
 import ListState from '@/components/shared/ListState'
 import LabReportButton from '@/components/shared/LabReportButton'
 import RejectSampleDialog from './RejectSampleDialog'
+import LabReportActions, { SampleLabelButton } from './LabReportActions'
 import PatientHeader, { PatientIdentityLine } from '@/components/shared/PatientHeader'
 import StatusBadge from '@/components/shared/StatusBadge'
 import Dialog from '@/components/shared/Dialog'
@@ -40,12 +41,17 @@ export default function LabPage() {
   const [testResults, setTestResults] = useState<Record<string, string>>({})
   const [markedCritical, setMarkedCritical] = useState<Record<string, boolean>>({})
   // HMS-R017: the order whose critical values the lab must confirm before they are verified.
-  const [toConfirm, setToConfirm] = useState<{ order: LabOrder; critical: CriticalValue[] } | null>(null)
+  const [toConfirm, setToConfirm] = useState<{ order: LabOrder; critical: CriticalValue[]; correction: boolean } | null>(null)
   const [labNotes, setLabNotes] = useState('')
   const [reportFile, setReportFile] = useState<File | null>(null)
   const fileRef = useRef<HTMLInputElement>(null)
 
-  const worklist = useWorklist(['lab-orders'], labService.listOrders, { refetchInterval: 30_000 })
+  // HMS-R050: a scanned label or a typed number finds the order also when it is old or finished.
+  const [typed, setTyped] = useState('')
+  const [search, setSearch] = useState('')
+  const scan = useRef<HTMLInputElement>(null)
+  const worklist = useWorklist(search ? ['lab-orders', 'search', search] : ['lab-orders'],
+    paging => labService.listOrders(search ? { ...paging, search } : paging), { refetchInterval: 30_000 })
   const { items: orders, refetch } = worklist
 
   const refreshSoon = useRefreshSoon(refetch)
@@ -66,15 +72,16 @@ export default function LabPage() {
   }
 
   const { mutate: verify, isPending: verifying, error: verifyError, reset: resetVerify } = useMutation({
-    mutationFn: ({ order, confirmed }: { order: LabOrder; confirmed: boolean }) => labService.verifyResults(order.id, confirmed),
+    mutationFn: ({ order, confirmed, correction }: { order: LabOrder; confirmed: boolean; correction: boolean }) =>
+      correction ? labService.verifyCorrection(order.id, confirmed) : labService.verifyResults(order.id, confirmed),
     onSuccess: () => {
       setToConfirm(null)
       qc.invalidateQueries({ queryKey: ['lab-orders'] })
       qc.invalidateQueries({ queryKey: ['lab-critical-alerts'] })
     },
-    onError: (error, { order }) => {
+    onError: (error, { order, correction }) => {
       const critical = criticalToConfirm(error)
-      if (critical) setToConfirm({ order, critical })
+      if (critical) setToConfirm({ order, critical, correction })
     },
   })
 
@@ -97,7 +104,11 @@ export default function LabPage() {
     const order = orders.find(o => o.id === id)
     if (status !== 'verified' || !order) return advance({ id, status })
     resetVerify()
-    verify({ order, confirmed: false })
+    verify({ order, confirmed: false, correction: false })
+  }
+  const verifyCorrection = (order: LabOrder) => {
+    resetVerify()
+    verify({ order, confirmed: false, correction: true })
   }
 
   const [rejecting, setRejecting] = useState<LabOrder | null>(null)
@@ -130,10 +141,22 @@ export default function LabPage() {
   const resulted = orders.filter(o => ['result_ready', 'verified', 'completed'].includes(o.status))
   const rejected = orders.filter(o => o.status === 'rejected')
   const unpaid = active.filter(o => o.payment === 'waiting')
+  const card = { onAdvance: advanceOrder, onReject: setRejecting, onVerifyCorrection: verifyCorrection, verifying }
 
   return (
     <div className="p-6 space-y-6">
       <PageHeader title="Laboratory Orders" note={<>{active.length - rejected.length - unpaid.length} active · {unpaid.length} waiting for payment · {resulted.length} resulted · {rejected.length} to take again</>} />
+
+      <form role="search" className="flex flex-wrap items-center gap-2" onSubmit={e => {
+        e.preventDefault()
+        setSearch(typed.trim())
+        scan.current?.select()          // the next scan replaces this one
+      }}>
+        <input ref={scan} aria-label="Scan a label, or type a sample number or UHID" placeholder="Scan a label, or type a sample number or UHID" maxLength={40}
+          value={typed} onChange={e => setTyped(e.target.value)} className="w-full max-w-md rounded-lg border border-gray-300 px-3 py-2 text-sm" />
+        <button type="submit" disabled={!typed.trim()} className="rounded-lg border border-gray-300 bg-white px-4 py-2 text-sm font-medium text-gray-700 hover:bg-gray-50 disabled:opacity-50">Find</button>
+        {search && <button type="button" onClick={() => { setTyped(''); setSearch('') }} className="px-2 py-2 text-sm text-blue-600 hover:underline">Show all orders</button>}
+      </form>
 
       {verifyError && !toConfirm && (
         <p role="alert" className="text-sm text-red-700">{errorMessage(verifyError, 'The results could not be verified. Try again.')}</p>
@@ -141,21 +164,29 @@ export default function LabPage() {
 
       {reportError && <p role="alert" className="text-sm text-red-700">{reportError}</p>}
 
-      <ListState list={worklist} isEmpty={active.length === 0} empty={
+      {search && (
+        <ListState list={worklist} isEmpty={orders.length === 0} empty={
+          <div className="bg-white rounded-xl border border-gray-200 p-10 text-center text-gray-500">No order found for {search}. Type the whole sample number or UHID.</div>
+        }>
+          <div className="space-y-3">{orders.map(order => <LabOrderCard key={order.id} {...card} order={order} />)}</div>
+        </ListState>
+      )}
+
+      {!search && <ListState list={worklist} isEmpty={active.length === 0} empty={
         <div className="bg-white rounded-xl border border-gray-200 p-10 text-center text-gray-400">
           No pending lab orders
         </div>
       }>
         <div className="space-y-3">
           {[...active.filter(o => o.payment !== 'waiting'), ...unpaid].map(order => (
-            <LabOrderCard key={order.id} order={order} onAdvance={advanceOrder} onReject={setRejecting} />
+            <LabOrderCard key={order.id} {...card} order={order} />
           ))}
         </div>
-      </ListState>
+      </ListState>}
 
       <LoadMore list={worklist} label="Load older orders" />
 
-      {resulted.length > 0 && (
+      {!search && resulted.length > 0 && (
         <details className="group">
           <summary className="cursor-pointer text-sm text-gray-500 hover:text-gray-700 list-none flex items-center gap-1">
             <svg className="w-4 h-4 transition-transform group-open:rotate-90" fill="none" stroke="currentColor" viewBox="0 0 24 24">
@@ -165,7 +196,7 @@ export default function LabPage() {
           </summary>
           <div className="mt-2 space-y-2">
             {resulted.map(order => (
-              <LabOrderCard key={order.id} order={order} onAdvance={advanceOrder} onReject={setRejecting} />
+              <LabOrderCard key={order.id} {...card} order={order} />
             ))}
           </div>
         </details>
@@ -186,7 +217,7 @@ export default function LabPage() {
             )}
             <div className="flex gap-3">
               <button type="button" onClick={() => setToConfirm(null)} className="flex-1 border border-gray-300 text-gray-700 py-2.5 rounded-lg text-sm font-medium hover:bg-gray-50">Go back</button>
-              <button type="button" disabled={verifying} onClick={() => verify({ order: toConfirm.order, confirmed: true })}
+              <button type="button" disabled={verifying} onClick={() => verify({ order: toConfirm.order, confirmed: true, correction: toConfirm.correction })}
                 className="flex-1 bg-red-700 text-white py-2.5 rounded-lg text-sm font-medium hover:bg-red-800 disabled:opacity-50">
                 {verifying ? 'Saving…' : 'Values are correct, verify'}
               </button>
@@ -384,10 +415,14 @@ function LabOrderCard({
   order,
   onAdvance,
   onReject,
+  onVerifyCorrection,
+  verifying,
 }: {
   order: LabOrder
   onAdvance: (args: { id: string; status: string }) => void
   onReject: (order: LabOrder) => void
+  onVerifyCorrection: (order: LabOrder) => void
+  verifying: boolean
 }) {
   const next = STATUS_FLOW[order.status]
   const btnColor: Record<string, string> = {
@@ -410,6 +445,7 @@ function LabOrderCard({
             {order.doctor_name ? `Dr. ${order.doctor_name}` : ''} · {new Date(order.ordered_at).toLocaleTimeString()}
           </p>
           <SampleLine order={order} />
+          <SampleLabelButton order={order} />
           <ReportLine order={order} />
           <div className="mt-3">
             <p className="text-xs font-medium text-gray-500 mb-1.5">Tests ordered:</p>
@@ -422,6 +458,7 @@ function LabOrderCard({
             </div>
           </div>
           <ResultFlags order={order} />
+          <LabReportActions order={order} onVerifyCorrection={onVerifyCorrection} verifying={verifying} />
         </div>
 
         <div className="flex flex-col gap-2 shrink-0">

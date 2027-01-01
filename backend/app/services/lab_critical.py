@@ -161,6 +161,13 @@ async def get_settings(session: AsyncSession) -> dict[str, Any]:
 
 # ── Alerts ───────────────────────────────────────────────────────────────────
 
+def _require_confirmed(values: list[dict], confirmed: bool) -> None:
+    if not confirmed:
+        raise HTTPException(status_code=409, detail={
+            "code": CONFIRMATION_REQUIRED, "critical": values,
+            "message": "These results are critical. Check them and confirm before verifying."})
+
+
 async def confirm_before_verification(session: AsyncSession, order: LabOrder, result: LabResult, patient: Patient | None,
                                       *, confirmed: bool, current_user: dict) -> bool:
     """Check the (locked) order's results again and open an alert if needed. Returns whether one was opened.
@@ -173,16 +180,50 @@ async def confirm_before_verification(session: AsyncSession, order: LabOrder, re
     values = critical_values(order, result)
     if not values or not (await get_settings(session))["enabled"]:
         return False
-    if not confirmed:
-        raise HTTPException(status_code=409, detail={
-            "code": CONFIRMATION_REQUIRED, "critical": values,
-            "message": "These results are critical. Check them and confirm before verifying."})
+    _require_confirmed(values, confirmed)
     alert = LabCriticalAlert(id=uuid.uuid4(), lab_order_id=order.id, visit_id=order.visit_id, values=values,
                              created_at=datetime.now(timezone.utc),
                              confirmed_by_user_id=uuid.UUID(str(current_user["sub"])))
     session.add(alert)
     record_audit(session, current_user=current_user, action="CREATE", resource_type="lab_critical_alert",
                  resource_id=alert.id, visit_id=order.visit_id, new_value={"values": values})
+    return True
+
+
+async def alert_after_correction(session: AsyncSession, order: LabOrder, result: LabResult, alert: LabCriticalAlert | None,
+                                 before: dict, *, reason: str, confirmed: bool, current_user: dict) -> bool:
+    """HMS-R050: a corrected critical value alerts the doctor, again if it differs from the one already seen. An alert
+    about a value that turned out wrong is closed. Returns whether a doctor is alerted."""
+    values = critical_values(order, result)
+    if not values:
+        if alert is not None and alert.acknowledged_at is None:
+            user = await session.get(User, uuid.UUID(str(current_user["sub"])))
+            alert.acknowledged_at, alert.acknowledged_by_user_id = datetime.now(timezone.utc), uuid.UUID(str(current_user["sub"]))
+            alert.acknowledged_by_name = f"{user.full_name if user else 'Laboratory'} (laboratory)"
+            alert.acknowledgement_note = f"The result was corrected: {reason}"[:500]
+            record_audit(session, current_user=current_user, action="CLOSE", resource_type="lab_critical_alert",
+                         resource_id=alert.id, visit_id=alert.visit_id, old_value={"values": alert.values},
+                         new_value={"note": alert.acknowledgement_note})
+        return False
+    if not (await get_settings(session))["enabled"]:
+        return False
+    if alert is not None and [(v["key"], v["value"]) for v in alert.values] == [(v["key"], v["value"]) for v in values]:
+        return False
+    _require_confirmed(values, confirmed)
+    old = None
+    if alert is None:
+        alert = LabCriticalAlert(id=uuid.uuid4(), lab_order_id=order.id, visit_id=order.visit_id)
+        session.add(alert)
+    else:
+        old = {"values": alert.values, "acknowledged_by_name": alert.acknowledged_by_name, "informed_name": alert.informed_name,
+               "acknowledged_at": alert.acknowledged_at.isoformat() if alert.acknowledged_at else None,
+               "note": alert.acknowledgement_note}
+    alert.values, alert.created_at = values, datetime.now(timezone.utc)
+    alert.confirmed_by_user_id = uuid.UUID(str(current_user["sub"]))
+    alert.acknowledged_at = alert.acknowledged_by_user_id = alert.acknowledged_by_name = alert.acknowledgement_note = None
+    alert.informed_name = alert.informed_at = alert.informed_by_user_id = None
+    record_audit(session, current_user=current_user, action="UPDATE" if old else "CREATE", resource_type="lab_critical_alert",
+                 resource_id=alert.id, visit_id=order.visit_id, old_value=old, new_value={"values": values}, reason=reason)
     return True
 
 

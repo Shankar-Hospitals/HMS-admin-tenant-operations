@@ -1223,6 +1223,24 @@ An alert is escalated when it has waited `escalation_minutes`, or at once when t
 visit's current doctor after a hand-over. When sex or age is unknown, every limit that cannot be ruled out applies.
 `GET /api/v1/lab` adds `critical_alert` (who was told, who acknowledged, when) to the order.
 
+## Lab report, corrections and sample label (HMS-R050)
+
+Migration 0150: table `lab_result_corrections`, columns `lab_results.revision` and `corrected_at`. Roles: lab_technician and
+hospital_admin; the two `GET` of the report also for the patient's doctor.
+
+| Method | Path | Notes |
+| --- | --- | --- |
+| GET | `/api/v1/lab/{order_id}/report.pdf?version=` | The hospital's own report of verified values: logo, patient, sample, usual range, LOW, HIGH or CRITICAL mark, who tested and who verified. Made when first opened and never changed. Without `version` the present one. 409 before verification, 404 when no values were typed (only a file) or the version does not exist. |
+| GET | `/api/v1/lab/{order_id}/report/versions` | `[{version, created_at, is_current}]` |
+| POST | `/api/v1/lab/{order_id}/report/send` | Queues the message `lab_report_ready` (`patient_name`, `hospital_name`, `document_link`), 202. 409 while a critical result was not seen by a doctor, a correction waits, the patient has no phone number, or no text is registered. Audited. |
+| GET | `/api/v1/lab/{order_id}/label.pdf?copies=` | Labels of 50 by 25 mm with name, UHID, age, sex, tests and the sample number as Code 128. 409 without a sample. |
+| POST | `/api/v1/lab/{order_id}/correction` | `{results, notes?, critical_flags?, reason}`: **all** values as they should be. Only for verified or completed orders, one at a time (409). The earlier results count until it is verified. Audited. |
+| POST | `/api/v1/lab/{order_id}/correction/verify` | Optional `{critical_confirmed}`. 403 and 409 as for `/verify`. Changes the results, keeps the earlier ones, makes the next version of the report. A new critical value alerts the doctor again; an open alert about a value that was wrong is closed. |
+| POST | `/api/v1/lab/{order_id}/correction/withdraw` | Drops the waiting correction. |
+
+`GET /api/v1/lab?search=` finds orders by a whole sample number (`S-000123`, as the label's barcode gives it) or UHID, also old and
+finished ones. Orders have `corrections`, results `revision` and `corrected_at`. A patient's link always opens the present version.
+
 ## Lab report files, samples and verification (HMS-R016, HMS-R018)
 
 | Method | Path | Roles | Notes |

@@ -170,7 +170,8 @@ async def _messages(session, tenant_id: uuid.UUID):
         select(NotificationTemplate).where(NotificationTemplate.is_active.is_(True)))
         if (t.channel, t.provider) in routes}
     # The sign-in code is for the patient app only, and some vendors send it without a template.
-    unused = {TemplateKey.OTP}
+    # The lab report message is sent only when the lab presses Send, which says so when the text is missing (HMS-R050).
+    unused = {TemplateKey.OTP, TemplateKey.LAB_REPORT_READY}
     if not await hospital_settings.get_setting(session, hospital_settings.FEEDBACK_REQUESTS):
         unused.add(TemplateKey.FEEDBACK_REQUEST)
     lacking = [description for key, (description, _, _) in TEMPLATE_KEYS.items()
