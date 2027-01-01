@@ -1406,7 +1406,7 @@ Priority: P0 must be fixed before the stage it blocks, P1 next, P2 useful, P3 la
 | Risks | None yet |
 | Rollback | Per task |
 | Business approval required | Yes, BD-21 |
-| Status | Packages (A-31, with health cards) and doctor share (A-32) done, waiting for review. Tally (A-33) and pharmacy barcodes (A-34) not started |
+| Status | Packages (A-31, with health cards) and doctor share (A-32) and the Tally file (A-33) done, waiting for review; a trial import in a real Tally is open. Pharmacy barcodes (A-34) not started |
 
 ### HMS-R054
 

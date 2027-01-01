@@ -1696,3 +1696,16 @@ The full fee counts: without GST, before any discount, also of a health card. A 
 work is done and the patient has paid what was asked. Free follow-ups, fees waived in full, lab tests and medicines never count (code of
 medical ethics 6.4). A charge credited in full later is taken back in that month, by what it had brought in its own; a partial
 refund does not change the share.
+
+## File for Tally (HMS-R053: A-33; billing_officer, hospital_admin)
+
+- `GET /api/v1/tally`: `last_day` in a file, `yesterday`, and `changed`: days that are different since they were in a file (400 days back).
+- `GET`/`PUT /api/v1/tally/names`: `ledgers` and `voucher_types` as they are called in Tally. The keys are fixed and all needed.
+- `POST /api/v1/tally/file`: `first`, `last` (1 to 62 days, all over; 409 for today). Answers the XML file and records the days; days that
+  changed since they were in a file are added to it.
+
+A day has up to four vouchers with totals only, no patient: bills (by the bill's day and kind, with GST, as the revenue report), credit
+notes and returns, money received by way of payment (money paid while booking on the day it was paid), money given back. All go
+through one ledger, what patients owe. `REMOTEID` is the same for the same hospital, day and kind, so that a second import changes the
+voucher instead of adding one; a voucher that became empty is sent with `ACTION="Delete"`. Counter sales keep their GST as one sum: it is
+split in halves, and returns at the counter are posted as cash. The file follows Tally's published examples; it was not imported into a real Tally yet.

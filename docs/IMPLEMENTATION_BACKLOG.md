@@ -1292,7 +1292,10 @@ Website team integrates; API docs and test tenant provided. Done when online boo
   per procedure; the full fee counts, once the work is done and paid; nothing for lab tests or medicines;
   a closed month never changes and later refunds count in their own month; a doctor sees only the own statement.
   Migration 0154; `backend/tests/test_doctor_share_r053.py`.
-- [ ] **A-33** Accounting export to Tally (day book, sales, receipts).
+- [x] **A-33** Accounting export to Tally (HMS-R053). Acceptance criteria: bills, credit notes, money received and given back per day, in
+  balance and equal to the revenue and collection reports; the hospital's own ledger names; no patient in the file; a day imported twice
+  counts once, and days that changed later come again. Migration 0155; `backend/tests/test_tally_r053.py`. Open: a trial import in the
+  accountant's Tally.
 - [ ] **A-34** Barcode scanning at GRN and dispensing; reorder level → suggested purchase order.
 - [ ] **A-35** ABDM: ABHA creation/linking and Scan & Share registration (sandbox first).
 - [ ] **A-36** Zoho CRM sync consumer on the outbox + backfill (after contract).

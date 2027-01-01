@@ -40,6 +40,7 @@ from app.models.tenant.invoice import (
 )
 from app.models.tenant.prepayment import AppointmentPrepayment
 from app.models.tenant.doctor_share import DoctorShareEntry, DoctorShareMonth, DoctorShareTerms, ProcedureShare
+from app.models.tenant.tally import TallyDay
 from app.models.tenant.health_card import CardTerms, PatientCard, PatientCardVisit
 from app.models.tenant.package import PackagePart, PatientPackage, PatientPackagePart
 from app.models.tenant.document import DocumentVersion, DocumentVersionCounter
@@ -130,6 +131,7 @@ __all__ = [
     "PatientRouteStep",
     "Payment",
     "AppointmentPrepayment",
+    "TallyDay",
     "DoctorShareEntry",
     "DoctorShareMonth",
     "DoctorShareTerms",

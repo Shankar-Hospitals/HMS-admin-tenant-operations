@@ -94,3 +94,14 @@ test('a doctor opens only the own statement', async ({ page }) => {
   await expect(page.getByText(/No share in this month|before tax/).first()).toBeVisible()
   await expect(page.getByRole('button', { name: 'Doctors' })).toHaveCount(0)
 })
+
+test('the admin downloads the file for Tally', async ({ page }) => {
+  await signIn(page, 'e2e_admin_task7', 'E2eAdmin@123')
+  await page.goto('/reports/tally')
+  await expect(page.getByLabel('What patients owe')).toHaveValue('OPD Patients')
+  const waiting = page.waitForEvent('download')
+  await page.getByRole('button', { name: 'Download the file' }).click()
+  expect((await waiting).suggestedFilename()).toMatch(/^tally-.*\.xml$/)
+  await expect(page.getByText(/The last day in a file is/)).toBeVisible()
+  if (process.env.SHOT) await page.screenshot({ path: `${process.env.SHOT}/tally.png`, fullPage: true })
+})
