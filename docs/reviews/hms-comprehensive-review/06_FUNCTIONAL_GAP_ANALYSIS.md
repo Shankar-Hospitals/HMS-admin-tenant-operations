@@ -96,5 +96,5 @@ This is a stated business requirement. Pharmacy, lab and hospital may each need 
 | HL7 and analysers | Release 5, earlier if the lab depends on it today | Per machine |
 | FHIR | With ABDM | Only the records ABDM needs |
 | DICOM | With radiology | Link before building |
-| AI notes, summaries, coding | After cutover | Doctor confirms every result; notes should stay in the hospital or under a signed agreement |
+| AI notes, summaries, coding | In backlog order (Release 5), not tied to cutover | Doctor confirms every result; notes should stay in the hospital or under a signed agreement |
 | Movement tracking | Last | Tags before cameras; legal advice before any face recognition |
