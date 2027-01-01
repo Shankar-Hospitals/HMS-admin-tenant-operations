@@ -5,7 +5,7 @@ import ConfirmDialog from '@/components/shared/ConfirmDialog'
 import { serverMessage } from '@/lib/serverMessage'
 import type { BookingApi, BookingInfo, MyAppointment } from '@/services/bookingService'
 import { CallHospital, Problem } from './BookingShell'
-import { CARD, QUIET } from './look'
+import { CARD, QUIET, rupees } from './look'
 import TimePicker from './TimePicker'
 import { dayIn, timeIn } from './when'
 
@@ -35,6 +35,9 @@ export default function AppointmentCard({ api, info, appointment: a, move, cance
         <span className="rounded-full bg-gray-100 px-2.5 py-1 text-xs font-medium text-gray-700">{WORDS[a.status] ?? a.status}</span>
       </div>
       {open && a.expected_time && <p className="text-sm text-amber-900">The doctor is running late. Expected at {timeIn(info.timezone, a.expected_time)}.</p>}
+      {a.paid_online && (
+        <p className="text-sm text-gray-700">{rupees(a.paid_online)} paid online.{a.to_return && (a.returned ? ` ${rupees(a.to_return)} was returned to you; your bank may need some days to show it.` : ` ${rupees(a.to_return)} will be returned to you.`)}</p>
+      )}
       {a.doctor_unavailable && <p role="alert" className="rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-sm text-amber-900">The doctor is not available at this time. Please choose another time, or cancel.</p>}
       {moved.isSuccess && !moving && <p role="status" className="text-sm text-green-700">Moved. This is your new time.</p>}
       {a.can_change ? (
@@ -48,7 +51,7 @@ export default function AppointmentCard({ api, info, appointment: a, move, cance
       {asking && (
         <ConfirmDialog danger title="Cancel this appointment?" confirmLabel="Cancel appointment" cancelLabel="Keep it" pending={cancelled.isPending}
           error={cancelled.isError ? serverMessage(cancelled.error, 'The appointment was not cancelled.') : undefined}
-          onConfirm={() => cancelled.mutate()} onClose={() => setAsking(false)}>{a.doctor_name}, {when}</ConfirmDialog>
+          onConfirm={() => cancelled.mutate()} onClose={() => setAsking(false)}>{a.doctor_name}, {when}{a.paid_online && `. The ${rupees(a.paid_online)} you paid will be returned.`}</ConfirmDialog>
       )}
     </article>
   )

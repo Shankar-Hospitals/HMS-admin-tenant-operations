@@ -8,6 +8,7 @@ from app.api.v1.cash_shifts import router as cash_shifts_router
 from app.api.v1.audit_logs import router as audit_logs_router
 from app.api.v1.mis_reports import router as mis_reports_router
 from app.api.v1.clinical_reports import router as clinical_reports_router
+from app.api.v1.online_payments import router as online_payments_router
 from app.api.v1.online_booking_settings import router as online_booking_settings_router
 from app.api.v1.uhid_settings import router as uhid_settings_router
 from app.api.v1.patient_clinical import allergies_router, follow_ups_router, settings_router
@@ -94,6 +95,7 @@ api_router.include_router(notifications_router, prefix="/notifications", tags=["
 api_router.include_router(notification_templates_router, prefix="/notification-templates", tags=["notifications"], **_tenant_guard)
 api_router.include_router(facilities_router, prefix="/facilities", tags=["facilities"], **_tenant_guard)
 api_router.include_router(tariff_router, prefix="/tariff", tags=["tariff"], **_tenant_guard)
+api_router.include_router(online_payments_router, prefix="/billing", tags=["billing"], **_tenant_guard)  # HMS-R047; before /billing/{id}
 api_router.include_router(billing_router, prefix="/billing", tags=["billing"], **_tenant_guard)
 api_router.include_router(billing_webhook_router, prefix="/billing", tags=["billing"])  # no guard — Razorpay webhook
 api_router.include_router(cash_shifts_router, prefix="/cash-shifts", tags=["cash-shifts"], **_tenant_guard)  # A-16

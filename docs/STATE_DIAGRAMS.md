@@ -100,7 +100,7 @@ stateDiagram-v2
     [*] --> held: POST /appointments/holds (A-11), or the patient online (HMS-R047)
     [*] --> scheduled: book
     [*] --> checked_in: walk-in (A-09)
-    held --> scheduled: POST /appointments/{id}/confirm (A-11), or the patient online
+    held --> scheduled: POST /appointments/{id}/confirm (A-11), or the patient online, or the fee was paid online
     held --> confirmed: allowed by the rules, not used yet
     held --> cancelled: cancel / hold expired (worker, A-11)
     scheduled --> confirmed
@@ -186,6 +186,26 @@ stateDiagram-v2
     completed --> failed: Razorpay reports refund.failed
     failed --> pending: sent again
     failed --> completed: returned another way (note)
+```
+
+### Payment while booking (HMS-R047)
+
+One per appointment (`appointment_prepayments`).
+
+```mermaid
+stateDiagram-v2
+    [*] --> created: Razorpay order for a held time
+    created --> paid: Razorpay confirms the money (webhook, check or worker)
+    created --> to_return: paid, but the time was released or cancelled meanwhile
+    paid --> used: check-in, all of it on the visit's bill
+    paid --> to_return: cancelled, or the bill took only a part
+    paid --> returning: missed appointment, billing returns it
+    paid --> returned: missed appointment, returned another way (note)
+    to_return --> returning: automatic refunds, or billing
+    to_return --> returned: returned another way (note)
+    returning --> returned: Razorpay took the refund
+    returning --> to_return: refused, or no answer after all attempts
+    returned --> to_return: Razorpay reports refund.failed
 ```
 
 ### Cashier shift (A-16)
@@ -346,6 +366,7 @@ Aadhaar and UHID are rejected by `emit_event()`):
 | `schedule.disruption_created` | schedule_disruption | `POST /api/v1/schedule-disruptions` (A-12) |
 | `schedule.disruption_cancelled` | schedule_disruption | `POST /api/v1/schedule-disruptions/{id}/undo` (A-12) |
 | `appointment.no_show_reverted` | appointment | `POST /api/v1/appointments/{id}/revert-no-show` (A-10a) |
+| `prepayment.return_requested` | appointment_prepayment | money paid while booking is to be returned through Razorpay (HMS-R047) |
 | `visit.closed` | visit | `VisitWorkflowService.transition(..., CLOSED)` |
 | `invoice.paid` | invoice | an invoice becomes fully `paid` by a payment (desk payment, Razorpay webhook or sync, pharmacy cash or Razorpay verify). Not emitted for ₹0 fee-waived invoices created already `paid`. |
 

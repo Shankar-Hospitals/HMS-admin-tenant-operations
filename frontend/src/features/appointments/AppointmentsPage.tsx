@@ -159,6 +159,7 @@ function CheckInConfirmModal({
             {lastVisitLabel && (
               <ConfirmRow label="Last Visit" value={lastVisitLabel} highlight={isFollowUp ? 'green' : undefined} />
             )}
+            {appt.paid_online && <ConfirmRow label="Paid online" value={`₹${Number(appt.paid_online)}, goes on the bill`} highlight="green" />}
             {fee > 0 && (
               <ConfirmRow
                 label="Consultation Fee"
@@ -1027,6 +1028,7 @@ export default function AppointmentsPage() {
                       Dr. {appt.doctor_name ?? '—'}
                       {appt.notes && <span className="text-gray-400 ml-2">· {appt.notes}</span>}
                     </p>
+                    {appt.paid_online && <p className="mt-0.5 text-xs font-medium text-green-800">₹{Number(appt.paid_online)} paid online</p>}
                   </div>
 
                   {/* Status */}

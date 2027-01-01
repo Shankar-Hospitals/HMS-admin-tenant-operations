@@ -6,10 +6,11 @@ import { useEffect, useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import PageHeader from '@/components/shared/PageHeader'
 import { serverMessage } from '@/lib/serverMessage'
-import type { BookingApi, BookingDoctor, BookingInfo, BookingPatient } from '@/services/bookingService'
+import type { BookingApi, BookingDoctor, BookingInfo, BookingPatient, MyAppointment } from '@/services/bookingService'
 import AppointmentCard from './AppointmentCard'
 import BookingShell, { CallHospital, Problem } from './BookingShell'
-import { BUTTON, CARD, FIELD, QUIET } from './look'
+import { BUTTON, CARD, FIELD, QUIET, rupees } from './look'
+import { usePayment } from './usePayment'
 import ChoosePatient from './ChoosePatient'
 import SignIn from './SignIn'
 import TimePicker from './TimePicker'
@@ -17,10 +18,10 @@ import { dayIn, timeIn } from './when'
 
 interface Props { api: BookingApi; info: BookingInfo; signedIn: boolean; onSignedIn: () => void }
 
-const fee = (d: BookingDoctor) => Number(d.consultation_fee) > 0
-  ? `Consultation ${new Intl.NumberFormat('en-IN', { style: 'currency', currency: 'INR', maximumFractionDigits: 0 }).format(Number(d.consultation_fee))}, paid at the hospital` : ''
+const WHERE = { off: ', paid at the hospital', optional: ', paid now or at the hospital', required: ', paid while booking' }
+const fee = (info: BookingInfo, d: BookingDoctor) => Number(d.consultation_fee) > 0 ? `Consultation ${rupees(d.consultation_fee)}${WHERE[info.pay_online]}` : ''
 
-function DoctorList({ api, onPick }: { api: BookingApi; onPick: (doctor: BookingDoctor) => void }) {
+function DoctorList({ api, info, onPick }: { api: BookingApi; info: BookingInfo; onPick: (doctor: BookingDoctor) => void }) {
   const { data, isError, refetch } = useQuery({ queryKey: ['booking-doctors'], queryFn: api.doctors })
   const [department, setDepartment] = useState('')
   if (isError) return <Problem>The doctors could not be loaded. <button type="button" className="font-medium underline" onClick={() => { void refetch() }}>Try again</button></Problem>
@@ -41,7 +42,7 @@ function DoctorList({ api, onPick }: { api: BookingApi; onPick: (doctor: Booking
           <div className="min-w-0">
             <h2 className="font-semibold text-gray-900">{d.full_name}</h2>
             <p className="text-sm text-gray-700">{[d.specialization, d.qualification, d.department_name !== d.specialization && d.department_name].filter(Boolean).join(', ')}</p>
-            {fee(d) && <p className="text-sm text-gray-700">{fee(d)}</p>}
+            {fee(info, d) && <p className="text-sm text-gray-700">{fee(info, d)}</p>}
           </div>
           <button type="button" className={BUTTON} aria-label={`See free times of ${d.full_name}`} onClick={() => onPick(d)}>See free times</button>
         </article>
@@ -58,13 +59,17 @@ function Review({ api, info, doctor, slot, patient, onBack, onDone }: Pick<Props
   const qc = useQueryClient()
   const freshTimes = () => qc.invalidateQueries({ queryKey: ['booking-slots'] })
   // A query, so that the time is held once however often the page draws itself.
+  const key = ['booking-hold', patient.id, doctor.id, slot]
   const held = useQuery({
-    queryKey: ['booking-hold', patient.id, doctor.id, slot], queryFn: () => api.hold(patient.id, doctor.id, slot).finally(freshTimes),
+    queryKey: key, queryFn: () => api.hold(patient.id, doctor.id, slot).finally(freshTimes),
     retry: false, staleTime: Infinity, gcTime: 0, refetchOnWindowFocus: false, refetchOnReconnect: false })
   const book = useMutation({ mutationFn: (id: string) => api.confirm(id), onSuccess: onDone })
   useEffect(() => { const t = setInterval(() => setNow(Date.now()), 1000); return () => clearInterval(t) }, [])
   // Counted from the answer, because the clock of the phone may be wrong.
   const left = held.data ? Math.max(0, (held.data.hold_seconds_left ?? 0) - Math.max(0, Math.floor((now - held.dataUpdatedAt) / 1000))) : 0
+  const payment = usePayment(api, info, order => qc.setQueryData<MyAppointment>(key, a => a && { ...a, hold_seconds_left: order.hold_seconds_left }), onDone)
+  const due = held.data?.to_pay
+  const busy = book.isPending || payment.busy
   const back = () => { if (held.data) void api.cancel(held.data.id).catch(() => undefined).finally(freshTimes); onBack() }
   return (
     <section aria-label="Check and confirm" className={CARD}>
@@ -73,16 +78,21 @@ function Review({ api, info, doctor, slot, patient, onBack, onDone }: Pick<Props
         <dt className="text-gray-600">Doctor</dt><dd>{doctor.full_name}</dd>
         <dt className="text-gray-600">When</dt><dd>{dayIn(info.timezone, slot)}, {timeIn(info.timezone, slot)}</dd>
         <dt className="text-gray-600">For</dt><dd>{patient.first_name}</dd>
-        {fee(doctor) && <><dt className="text-gray-600">Fee</dt><dd>{fee(doctor)}</dd></>}
+        {held.data && (due ? <><dt className="text-gray-600">To pay</dt><dd>{rupees(due)}</dd></>
+          : info.pay_online === 'off' && fee(info, doctor) && <><dt className="text-gray-600">Fee</dt><dd>{fee(info, doctor)}</dd></>)}
       </dl>
       {held.isError ? <Problem>{serverMessage(held.error, 'This time could not be kept.')}</Problem>
         : !held.data ? <p role="status" className="text-sm text-gray-600">Keeping this time for you…</p>
           : left > 0 ? <p className="text-sm text-gray-700">This time is kept for you for {Math.floor(left / 60)}:{String(left % 60).padStart(2, '0')} minutes.</p>
-            : !book.isPending && <Problem>The time was not confirmed and is free for others again. Please choose a time.</Problem>}
+            : !busy && !payment.message && <Problem>The time was not confirmed and is free for others again. Please choose a time.</Problem>}
       {book.isError && <Problem>{serverMessage(book.error, 'The appointment was not booked.')}</Problem>}
+      {payment.message && <Problem>{payment.message}</Problem>}
       <div className="flex flex-wrap gap-2">
-        <button type="button" className={BUTTON} disabled={!held.data || left === 0 || book.isPending} onClick={() => book.mutate(held.data!.id)}>{book.isPending ? 'Booking…' : 'Book this appointment'}</button>
-        <button type="button" className={QUIET} disabled={book.isPending} onClick={back}>Choose another time</button>
+        {due && <button type="button" className={BUTTON} disabled={left === 0 || busy} onClick={() => payment.pay(held.data!.id)}>{payment.busy ? 'Waiting for the payment…' : `Pay ${rupees(due)} and book`}</button>}
+        {!(due && info.pay_online === 'required') && (
+          <button type="button" className={due ? QUIET : BUTTON} disabled={!held.data || left === 0 || busy} onClick={() => book.mutate(held.data!.id)}>{book.isPending ? 'Booking…' : due ? 'Book and pay at the hospital' : 'Book this appointment'}</button>
+        )}
+        <button type="button" className={QUIET} disabled={busy} onClick={back}>Choose another time</button>
       </div>
     </section>
   )
@@ -93,7 +103,7 @@ function Book({ api, info, signedIn, onSignedIn, onBooked }: Props & { onBooked:
   const [slot, setSlot] = useState<string | null>(null)
   const [patient, setPatient] = useState<BookingPatient | null>(null)
   if (!info.open) return <p className={`${CARD} text-sm text-gray-800`}>Online booking is not open. <CallHospital info={info} /></p>
-  if (!doctor) return <DoctorList api={api} onPick={setDoctor} />
+  if (!doctor) return <DoctorList api={api} info={info} onPick={setDoctor} />
   const chosen = slot && `${dayIn(info.timezone, slot)}, ${timeIn(info.timezone, slot)}`
   return (
     <div className="space-y-4">

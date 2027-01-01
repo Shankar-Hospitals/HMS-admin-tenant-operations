@@ -34,6 +34,7 @@ from app.models.tenant.doctor_schedule import DoctorSchedule
 from app.models.tenant.doctor_schedule_exception import DoctorScheduleException
 from app.models.tenant.invoice import Invoice, InvoiceLine
 from app.models.tenant.patient import Patient
+from app.models.tenant.prepayment import AppointmentPrepayment
 from app.models.tenant.tariff import RatePlan, Service, ServicePrice  # A-13
 from app.models.tenant.queue_token import QueueToken
 from app.models.tenant.token_counter import TokenCounter
@@ -58,6 +59,7 @@ _TABLES = [
     QueueToken.__table__,
     TokenCounter.__table__,
     Invoice.__table__, InvoiceLine.__table__,
+    AppointmentPrepayment.__table__,  # HMS-R047: paid while booking, goes on the bill at check-in
     AuditLog.__table__,
 ]
 

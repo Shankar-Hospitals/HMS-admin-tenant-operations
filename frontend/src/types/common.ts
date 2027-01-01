@@ -376,6 +376,7 @@ export interface Appointment {
   patient_name?: string
   patient_uhid?: string
   doctor_name?: string
+  paid_online?: string | null      // HMS-R047: goes on the bill at check-in
 }
 
 export interface NurseDepartment {

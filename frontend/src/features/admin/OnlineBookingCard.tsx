@@ -19,8 +19,8 @@ function Form({ saved }: { saved: BookingSettings }) {
   const [copied, setCopied] = useState(false)
   const { data: doctors } = useQuery({ queryKey: ['doctors'], queryFn: () => doctorService.list() })
   const save = useMutation({
-    mutationFn: ({ enabled, days_ahead, min_notice_minutes, change_until_hours, hidden_doctor_ids }: BookingSettings) =>
-      onlineBookingSettingsService.save({ enabled, days_ahead, min_notice_minutes, change_until_hours, hidden_doctor_ids }),
+    mutationFn: ({ enabled, days_ahead, min_notice_minutes, change_until_hours, hidden_doctor_ids, pay_online }: BookingSettings) =>
+      onlineBookingSettingsService.save({ enabled, days_ahead, min_notice_minutes, change_until_hours, hidden_doctor_ids, pay_online }),
     onSuccess: next => { qc.setQueryData(KEY, next); setRules(next) },
   })
   const address = saved.page_path && window.location.origin + saved.page_path
@@ -41,6 +41,16 @@ function Form({ saved }: { saved: BookingSettings }) {
           </label>
         ))}
       </div>
+      <label className="block text-gray-700">Paying the consultation fee
+        <select value={rules.pay_online} onChange={e => change({ pay_online: e.target.value as BookingSettings['pay_online'] })} className="mt-1 block w-full rounded-md border bg-white px-3 py-2 sm:w-auto">
+          <option value="off">At the hospital only</option>
+          <option value="optional">Online while booking, if the patient wants</option>
+          <option value="required">Online while booking, always</option>
+        </select>
+      </label>
+      {rules.pay_online !== 'off' && (saved.payments_ready
+        ? <p className="text-gray-700">The payment goes on the bill at check-in. When an appointment is cancelled, the money is returned as set for online refunds on the Services and Prices page.</p>
+        : <p role="alert" className="rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-amber-900">No live Razorpay account of the hospital is set up, so patients book without paying. Set it up on the Integrations page.</p>)}
       {!!doctors?.length && (
         <fieldset>
           <legend className="mb-1 text-gray-700">Doctors patients can book (a doctor also needs a schedule):</legend>

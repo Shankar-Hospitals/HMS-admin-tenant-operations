@@ -12,6 +12,7 @@
  */
 import { useEffect, useRef, useState } from 'react'
 import { useParams } from 'react-router-dom'
+import { loadRazorpayScript } from '@/lib/razorpay'
 
 import {
   clearCredential,
@@ -53,23 +54,6 @@ interface PaymentRequest {
 interface PaymentSuccess {
   razorpay_order_id: string
   payment_method: string
-}
-
-declare global {
-  interface Window {
-    Razorpay: any
-  }
-}
-
-function loadRazorpayScript(): Promise<boolean> {
-  return new Promise((resolve) => {
-    if (window.Razorpay) { resolve(true); return }
-    const script = document.createElement('script')
-    script.src = 'https://checkout.razorpay.com/v1/checkout.js'
-    script.onload = () => resolve(true)
-    script.onerror = () => resolve(false)
-    document.body.appendChild(script)
-  })
 }
 
 export default function PosScreen() {

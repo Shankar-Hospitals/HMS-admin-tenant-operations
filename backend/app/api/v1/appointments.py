@@ -45,7 +45,7 @@ from app.services.visit_workflow import VisitTransitionSource, VisitWorkflowServ
 from app.services.appointment_notifications import notify_appointment
 from app.services.appointment_status import actor_id, can_transition, occupies_capacity, set_status
 from app.services.audit_service import record_audit
-from app.services import follow_up
+from app.services import follow_up, prepayments
 from app.services.invoice_lines import registration_bill
 from app.services.doctor_availability_service import active_schedules, available_slots, tenant_timezone, validate_slot
 from app.services.notifications import TemplateKey
@@ -91,6 +91,7 @@ async def _enrich_many(appts: List[Appointment], session: AsyncSession) -> List[
     doctors = {d.id: d for d in (await session.execute(
         select(Doctor).where(Doctor.id.in_(doctor_ids)))).scalars()} if doctor_ids else {}
     today = await tariff.tenant_today(session)
+    paid = await prepayments.of(session, [a.id for a in appts])
     result: List[AppointmentRead] = []
     for appt in appts:
         read = AppointmentRead.model_validate(appt)
@@ -102,6 +103,8 @@ async def _enrich_many(appts: List[Appointment], session: AsyncSession) -> List[
         doctor = doctors.get(appt.doctor_id)
         if doctor:
             read.doctor_name = doctor.full_name
+        if appt.id in paid and paid[appt.id].status == "paid":
+            read.paid_online = paid[appt.id].amount
         result.append(read)
     return result
 
@@ -651,6 +654,7 @@ async def checkin_appointment(
     now = datetime.now(timezone.utc)
     invoice = await registration_bill(session, visit, doctor, fee, waive_fee=waive_fee,
                                       uhid=patient.uhid if patient else None, now=now)
+    needs_payment = needs_payment and invoice.balance > 0        # HMS-R047: paid while booking
 
     # Create QueueToken — numbered per department when available, via the
     # shared concurrency-safe allocation service (same one used by walk-ins).

@@ -37,6 +37,7 @@ class EventType:
     VISIT_CLOSED = "visit.closed"
     INVOICE_PAID = "invoice.paid"
     REFUND_REQUESTED = "refund.requested"                # HMS-R044: return money paid online
+    PREPAYMENT_RETURN_REQUESTED = "prepayment.return_requested"   # HMS-R047: return money paid while booking
     NOTIFICATION_REQUESTED = "notification.requested"
     NOTIFICATION_SMS_FALLBACK = "notification.sms_fallback"
     NOTIFICATION_REPLY_RECEIVED = "notification.reply_received"

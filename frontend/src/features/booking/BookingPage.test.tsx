@@ -7,7 +7,7 @@ import { afterEach, beforeEach, expect, test } from 'vitest'
 import BookingPage from './BookingPage'
 import { addDays, dayName, timeIn } from './when'
 
-const INFO = { hospital_name: 'Test Hospital', logo_url: null, contact_phone: '+911234567890', timezone: 'Asia/Kolkata', open: true, days_ahead: 30, change_until_hours: 2, today: '2030-01-01' }
+const INFO = { hospital_name: 'Test Hospital', logo_url: null, contact_phone: '+911234567890', timezone: 'Asia/Kolkata', open: true, days_ahead: 30, change_until_hours: 2, today: '2030-01-01', pay_online: 'off' }
 const DOCTOR = { id: 'd1', full_name: 'Dr Test', specialization: 'General', qualification: null, department_id: 'x', department_name: 'OPD', consultation_fee: '500.00' }
 const HELD = { id: 'a1', status: 'held', slot_time: '2030-01-02T18:45:00Z', hold_expires_at: '2001-01-01T00:00:00Z', hold_seconds_left: 300 }
 
@@ -30,7 +30,7 @@ beforeEach(() => {
     return { data, status: 200, statusText: 'OK', headers: {}, config }
   }
 })
-afterEach(() => { cleanup(); axios.defaults.adapter = original })
+afterEach(() => { cleanup(); axios.defaults.adapter = original; window.Razorpay = undefined })
 
 const open = () => render(
   <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
@@ -99,4 +99,65 @@ test('a sign-in that ran out is renewed once; when it cannot be, the phone is as
   fireEvent.click(await screen.findByRole('button', { name: 'My appointments' }))
   expect(await screen.findByLabelText('Mobile number')).toBeInTheDocument()
   expect(sessionStorage.getItem('hms-booking:test')).toBeNull()
+})
+
+/** Up to the summary, with a stand-in for Razorpay's window; gives what the window was opened with. */
+async function toPay(pay_online: 'optional' | 'required') {
+  signIn()
+  const opened: { order_id: string; amount: number; key: string; handler: () => void; modal: { ondismiss: () => void } }[] = []
+  window.Razorpay = class { constructor(private options: typeof opened[number]) {} open() { opened.push(this.options) } }
+  Object.assign(answers, { 'get /booking': { ...INFO, pay_online }, 'get /me': { patients: [{ id: 'p1', first_name: 'Asha', uhid: 'T-1' }] },
+    'post /me/appointments/holds': { ...HELD, to_pay: '500.00', paid_online: null }, 'get /me/appointments': { upcoming: [], past: [] },
+    'post /me/appointments/a1/payment': { key_id: 'rzp_test', order_id: 'order_1', amount_paise: 50000, currency: 'INR', hold_seconds_left: 900 },
+    'post /me/appointments/a1/payment/check': { ...HELD, paid_online: null } })
+  open()
+  fireEvent.click(await screen.findByRole('button', { name: /free times of Dr Test/ }))
+  fireEvent.click(await screen.findByRole('button', { name: '12:15 am' }))
+  fireEvent.click(await screen.findByRole('button', { name: /Asha/ }))
+  fireEvent.click(await screen.findByRole('button', { name: 'Pay ₹500 and book' }))
+  await waitFor(() => expect(opened).toHaveLength(1))
+  return opened[0]
+}
+
+test('a fee paid in the window books the time once HMS has word of the money', async () => {
+  const checkout = await toPay('required')
+  expect(checkout).toMatchObject({ key: 'rzp_test', order_id: 'order_1', amount: 50000 })
+  expect(screen.queryByRole('button', { name: /pay at the hospital/i })).toBeNull()
+  expect(await screen.findByText(/kept for you for 1[45]:\d\d minutes/)).toBeInTheDocument()
+  expect(screen.queryByText(/your appointment is booked/i)).toBeNull()
+  answers['post /me/appointments/a1/payment/check'] = { ...HELD, status: 'scheduled', paid_online: '500.00' }
+  checkout.handler()
+  expect(await screen.findByText(/your appointment is booked/i)).toBeInTheDocument()
+})
+
+test('a closed window books nothing; paying again or at the hospital stays possible', async () => {
+  const checkout = await toPay('optional')
+  checkout.modal.ondismiss()
+  expect(await screen.findByText(/the fee was not paid/i)).toBeInTheDocument()
+  expect(sent('post /me/appointments/a1/payment/check')).toHaveLength(1)
+  expect(screen.getByRole('button', { name: 'Pay ₹500 and book' })).toBeEnabled()
+  answers['post /me/appointments/a1/confirm'] = { ...HELD, status: 'scheduled' }
+  fireEvent.click(screen.getByRole('button', { name: 'Book and pay at the hospital' }))
+  expect(await screen.findByText(/your appointment is booked/i)).toBeInTheDocument()
+})
+
+test('no answer after paying: the patient is told not to pay twice', async () => {
+  const checkout = await toPay('optional')
+  answers['post /me/appointments/a1/payment/check'] = refuse(503)
+  checkout.modal.ondismiss()
+  expect(await screen.findByText(/do not pay again/i)).toBeInTheDocument()
+})
+
+test('my appointments say what was paid and what comes back', async () => {
+  signIn()
+  const mine = { ...HELD, hold_seconds_left: null, doctor_name: 'Dr Test', patient_first_name: 'Asha', paid_online: '500.00' }
+  answers['get /me/appointments'] = { upcoming: [{ ...mine, status: 'scheduled', can_change: true }], past: [
+    { ...mine, id: 'a2', status: 'cancelled', to_return: '500.00', returned: false }, { ...mine, id: 'a3', status: 'cancelled', to_return: '500.00', returned: true }] }
+  open()
+  fireEvent.click(await screen.findByRole('button', { name: 'My appointments' }))
+  expect(await screen.findByText('₹500 paid online.')).toBeInTheDocument()
+  expect(screen.getByText(/₹500 will be returned to you/)).toBeInTheDocument()
+  expect(screen.getByText(/₹500 was returned to you/)).toBeInTheDocument()
+  fireEvent.click(screen.getByRole('button', { name: 'Cancel appointment' }))
+  expect(await screen.findByText(/the ₹500 you paid will be returned/i)).toBeInTheDocument()
 })

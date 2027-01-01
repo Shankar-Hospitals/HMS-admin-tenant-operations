@@ -24,7 +24,7 @@ from app.models.tenant.facility import Facility
 from app.models.tenant.patient import Patient
 from app.models.tenant.schedule_disruption import ScheduleDisruption
 from app.schemas.online_booking import BookingDoctor, BookingRules, DaySlots, MyAppointment
-from app.services import booking_cache, disruptions, hospital_settings, tariff, worklist
+from app.services import booking_cache, disruptions, hospital_settings, prepayments, tariff, worklist
 from app.services.appointment_holds import HOLD_EXPIRED_REASON
 from app.services.appointment_status import set_status
 from app.services.audit_service import record_audit
@@ -48,6 +48,10 @@ def _now() -> datetime:
     return datetime.now(timezone.utc)
 
 
+def seconds_left(until: datetime) -> int:
+    return max(0, int((until - _now()).total_seconds()))
+
+
 def acting_patient(tenant: Tenant) -> dict:
     """Who the desk's functions and the audit log see: a patient, not a user of the hospital."""
     return {"role": "patient", "tenant_id": str(tenant.id), "tenant_schema": tenant.schema_name}
@@ -65,6 +69,8 @@ async def current_rules(session: AsyncSession, tenant: Tenant) -> BookingRules:
             await ensure_feature_enabled("appointments", acting_patient(tenant), session)
         except HTTPException:
             rules.enabled = False
+    if rules.pay_online != "off" and not await prepayments.possible(session, tenant.schema_name):
+        rules.pay_online = "off"
     return rules
 
 
@@ -221,24 +227,32 @@ def audit(session: AsyncSession, tenant: Tenant, appt: Appointment, action: str,
 
 # ── what the patient sees ────────────────────────────────────────────────────
 
-async def describe(session: AsyncSession, appts: list[Appointment], rules: BookingRules) -> list[MyAppointment]:
+async def describe(session: AsyncSession, schema: str, appts: list[Appointment], rules: BookingRules) -> list[MyAppointment]:
     patients = await worklist.load(session, Patient, (a.patient_id for a in appts))
     doctors = await worklist.load(session, Doctor, (a.doctor_id for a in appts))
     departments = await worklist.load(session, Department, (a.department_id for a in appts))
     places = await worklist.load(session, Facility, (a.facility_id for a in appts))
     away, now = await unavailable_doctor(session, appts), _now()
+    payments = await prepayments.of(session, (a.id for a in appts))
     result = []
     for a in appts:
         until = _change_until(a, rules, a.id in away)
         changeable = rules.enabled and a.status in CHANGEABLE and now <= until
         department, place, doctor = departments.get(a.department_id), places.get(a.facility_id), doctors.get(a.doctor_id)
+        money = payments.get(a.id)
+        paid = money is not None and money.paid_at is not None
+        back = paid and money.status in ("to_return", "returning", "returned")
+        to_pay = (await prepayments.fee_to_pay(session, schema, a)
+                  if a.status == "held" and not paid and rules.pay_online != "off" else None)
         result.append(MyAppointment(
             id=a.id, status=a.status, slot_time=_utc(a.slot_time), expected_time=a.expected_time, hold_expires_at=a.hold_expires_at,
-            hold_seconds_left=max(0, int((a.hold_expires_at - now).total_seconds())) if a.status == "held" and a.hold_expires_at else None,
+            hold_seconds_left=seconds_left(a.hold_expires_at) if a.status == "held" and a.hold_expires_at else None,
             patient_id=a.patient_id, patient_first_name=patients[a.patient_id].first_name,
             doctor_id=a.doctor_id, doctor_name=doctor.full_name if doctor else "",
             department_name=department.name if department else None, place=place.name if place else None,
-            doctor_unavailable=a.id in away, can_change=changeable, change_until=until if changeable else None))
+            doctor_unavailable=a.id in away, can_change=changeable, change_until=until if changeable else None,
+            to_pay=to_pay or None, paid_online=money.amount if paid else None, to_return=prepayments.left(money) if back else None,
+            returned=paid and money.status == "returned"))
     return result
 
 
