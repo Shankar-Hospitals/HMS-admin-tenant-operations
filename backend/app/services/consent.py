@@ -26,7 +26,7 @@ from app.services.notifications import TemplateKey
 MESSAGING = "messaging"
 # Messages that need messaging consent. Everything else (booking confirmations and changes, doctor delays,
 # prescription links, sign-in codes) is part of the care or service the patient asked for.
-NON_ESSENTIAL_TEMPLATES = frozenset({TemplateKey.APPT_REMINDER, TemplateKey.PATIENT_WELCOME})
+NON_ESSENTIAL_TEMPLATES = frozenset({TemplateKey.APPT_REMINDER, TemplateKey.PATIENT_WELCOME, TemplateKey.FEEDBACK_REQUEST})
 
 
 def _user_uuid(current_user: Optional[dict]) -> Optional[uuid.UUID]:

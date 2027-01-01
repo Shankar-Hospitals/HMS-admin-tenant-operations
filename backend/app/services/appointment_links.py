@@ -23,21 +23,22 @@ class AppointmentLinkError(ValueError):
     """The link is wrong, expired, or cannot be made."""
 
 
-def _sign(schema: str, body: bytes) -> bytes:
-    return hmac.new(settings.SECRET_KEY.encode(), _PURPOSE + schema.encode() + b":" + body, hashlib.sha256).digest()[:16]
+def _sign(schema: str, body: bytes, purpose: bytes) -> bytes:
+    return hmac.new(settings.SECRET_KEY.encode(), purpose + schema.encode() + b":" + body, hashlib.sha256).digest()[:16]
 
 
-def make_token(schema: str, appointment_id: uuid.UUID, expires_at: datetime) -> str:
-    body = appointment_id.bytes + struct.pack(">I", int(expires_at.timestamp()))
-    return base64.urlsafe_b64encode(body + _sign(schema, body)).decode()
+def make_token(schema: str, record_id: uuid.UUID, expires_at: datetime, purpose: bytes = _PURPOSE) -> str:
+    """A token made for one purpose does not open another (HMS-R049 uses it for feedback)."""
+    body = record_id.bytes + struct.pack(">I", int(expires_at.timestamp()))
+    return base64.urlsafe_b64encode(body + _sign(schema, body, purpose)).decode()
 
 
-def read_token(schema: str, token: str) -> uuid.UUID:
+def read_token(schema: str, token: str, purpose: bytes = _PURPOSE) -> uuid.UUID:
     try:
         raw = base64.b64decode(token.encode(), altchars=b"-_", validate=True)
     except (ValueError, UnicodeError):
         raise AppointmentLinkError("The link is not valid") from None
-    if len(raw) != 36 or not hmac.compare_digest(raw[20:], _sign(schema, raw[:20])):
+    if len(raw) != 36 or not hmac.compare_digest(raw[20:], _sign(schema, raw[:20], purpose)):
         raise AppointmentLinkError("The link is not valid")
     if struct.unpack(">I", raw[16:20])[0] < datetime.now(timezone.utc).timestamp():
         raise AppointmentLinkError("The link has expired")

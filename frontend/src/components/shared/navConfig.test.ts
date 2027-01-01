@@ -69,7 +69,7 @@ describe('navConfig RBAC filtering', () => {
       'Dashboard', 'Patients', 'Appointments', 'Doctor Disruptions', 'OPD Queue', 'Patient Routing',
       'Stock Quarantine', 'Recall & Transfers', 'Inventory Counts',
       'Indents', 'Purchase Orders', 'Goods Receipts',
-      'MIS Reports', 'Schedules & Slots', 'Nurse Roster (manage)',
+      'MIS Reports', 'Patient Feedback', 'Schedules & Slots', 'Nurse Roster (manage)',
     ])
   })
 

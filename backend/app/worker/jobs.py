@@ -7,6 +7,7 @@ from app.services.appointment_holds import HOLD_EXPIRY_INTERVAL_SECONDS, HoldExp
 from app.services.appointment_lifecycle import NO_SHOW_INTERVAL_SECONDS, AppointmentNoShowJob
 from app.services.appointment_reminders import REMINDER_INTERVAL_SECONDS, AppointmentReminderJob
 from app.services.prepayments import CHECK_INTERVAL_SECONDS, Prepayments
+from app.services.feedback import INTERVAL_SECONDS as FEEDBACK_INTERVAL_SECONDS, FeedbackRequestJob
 from app.services.routing_expiry_worker import EXPIRY_INTERVAL_SECONDS, expire_all_tenant_routes
 from app.services.stock_hold_expiry import STOCK_HOLD_EXPIRY_INTERVAL_SECONDS, StockHoldExpiryJob
 from app.worker.scheduler import PeriodicJob
@@ -47,6 +48,9 @@ def default_jobs(delivery: Optional["NotificationDelivery"] = None,
         # HMS-R015: stock held for a pharmacy order nobody finished goes back on the shelf.
         PeriodicJob(name="pharmacy_stock_hold_expiry", interval_seconds=STOCK_HOLD_EXPIRY_INTERVAL_SECONDS,
                     func=StockHoldExpiryJob(session_factory=session_factory).run, per_tenant=True),
+        # HMS-R049: asks patients how the visit was, for hospitals that want it.
+        PeriodicJob(name="feedback_requests", interval_seconds=FEEDBACK_INTERVAL_SECONDS,
+                    func=FeedbackRequestJob(session_factory=session_factory).run, per_tenant=True),
         # HMS-R047: paid while booking, but no webhook said so.
         PeriodicJob(name="online_prepayment_check", interval_seconds=CHECK_INTERVAL_SECONDS,
                     func=Prepayments(session_factory=session_factory).check_orders, per_tenant=True),

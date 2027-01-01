@@ -38,7 +38,7 @@ from app.services import consent
 from app.models.tenant.prescription import Prescription
 from app.services.appointment_links import LINK_VARIABLE, AppointmentLinkError, link_url
 from app.services.document_links import DocumentLinkError, document_link_url
-from app.services.notifications import DOCUMENT_LINK_VARIABLE
+from app.services.notifications import DOCUMENT_LINK_VARIABLE, FEEDBACK_LINK_VARIABLE
 from app.models.tenant.outbox_event import OutboxEvent, OutboxStatus
 from app.services.outbox import EventType, emit_event
 from app.services.prescription_document import ensure_patient_copy_document
@@ -245,6 +245,8 @@ class NotificationDelivery:
                 values.append(link)
             elif name == LINK_VARIABLE:
                 values.append(await self._appointment_link(s, schema, n))
+            elif name == FEEDBACK_LINK_VARIABLE:
+                values.append(await self._feedback_link(s, schema, n))
             elif name in (n.variables or {}):
                 values.append(str(n.variables[name]))
             else:
@@ -261,6 +263,17 @@ class NotificationDelivery:
                 document_filename="prescription.pdf" if document else None,
             )
         return client, send
+
+    async def _feedback_link(self, s: AsyncSession, schema: str, n: Notification) -> str:
+        """HMS-R049: made here and not stored, like the others."""
+        from app.services.feedback import link_url as feedback_url
+        visit_id = (n.variables or {}).get("visit_id")
+        if not visit_id:
+            raise _Unsendable("template needs a visit but the notification has none")
+        try:
+            return feedback_url(schema, await s.scalar(select(Tenant.slug).where(Tenant.schema_name == schema)), uuid.UUID(visit_id))
+        except AppointmentLinkError as exc:
+            raise _Unsendable(str(exc)) from None
 
     async def _appointment_link(self, s: AsyncSession, schema: str, n: Notification) -> str:
         """HMS-R047: made here and not stored, like the document link."""

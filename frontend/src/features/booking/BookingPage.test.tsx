@@ -5,6 +5,7 @@ import { MemoryRouter, Route, Routes } from 'react-router-dom'
 import axios, { AxiosError, type InternalAxiosRequestConfig } from 'axios'
 import { afterEach, beforeEach, expect, test } from 'vitest'
 import BookingPage from './BookingPage'
+import VisitFeedbackPage from './VisitFeedbackPage'
 import { addDays, dayName, timeIn } from './when'
 
 const INFO = { hospital_name: 'Test Hospital', logo_url: null, contact_phone: '+911234567890', timezone: 'Asia/Kolkata', open: true, days_ahead: 30, change_until_hours: 2, today: '2030-01-01', pay_online: 'off' }
@@ -160,4 +161,21 @@ test('my appointments say what was paid and what comes back', async () => {
   expect(screen.getByText(/₹500 was returned to you/)).toBeInTheDocument()
   fireEvent.click(screen.getByRole('button', { name: 'Cancel appointment' }))
   expect(await screen.findByText(/the ₹500 you paid will be returned/i)).toBeInTheDocument()
+})
+
+test('a feedback link asks once how the visit was', async () => {
+  answers['get /visit-feedback/tok'] = { doctor_name: 'Dr Test', day: '2030-01-03', answered: false }
+  answers['post /visit-feedback/tok'] = ''
+  render(
+    <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
+      <MemoryRouter initialEntries={['/book/test/feedback/tok']}><Routes><Route path="/book/:slug/feedback/:token" element={<VisitFeedbackPage />} /></Routes></MemoryRouter>
+    </QueryClientProvider>)
+  expect(await screen.findByText(/your visit on thu, 3 jan.* with dr test/i)).toBeInTheDocument()
+  expect(screen.getByRole('button', { name: 'Send' })).toBeDisabled()
+  fireEvent.click(screen.getByLabelText('Poor'))
+  fireEvent.change(screen.getByLabelText(/anything you want to tell us/i), { target: { value: ' Long wait ' } })
+  fireEvent.click(screen.getByRole('button', { name: 'Send' }))
+  expect(await screen.findByText(/your answer reached the hospital/i)).toBeInTheDocument()
+  expect(screen.getByRole('link', { name: INFO.contact_phone })).toBeInTheDocument()
+  expect(JSON.parse(sent('post /visit-feedback/tok')[0].data as string)).toEqual({ rating: 2, comments: 'Long wait' })
 })
