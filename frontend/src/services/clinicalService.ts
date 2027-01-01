@@ -180,6 +180,11 @@ export interface BillingDues { today_total: string; today_count: number; older_t
 
 export type QueueBill = Pick<Invoice, 'visit_id' | 'id' | 'status'> & { total: string; razorpay_order_id?: string | null }
 
+export interface OnlinePaymentToReturn {
+  id: string; patient_id: string; patient_name: string; uhid: string | null; doctor_name: string; slot_time: string; paid_at: string
+  paid: string; to_return: string; no_show: boolean; reason: string | null; failure: string | null
+}
+
 export const billingService = {
   listApprovals: (status = 'PENDING', invoice_id?: string) =>
     apiClient.get<BillingApprovalRequest[]>('/billing/approval-requests', { params: { status, invoice_id } }).then(r => r.data),
@@ -260,6 +265,12 @@ export const billingService = {
 
   refundReturnedByHand: (refundId: string, note: string) =>
     apiClient.post<RefundPart>(`/billing/refunds/${refundId}/returned-by-hand`, { note }).then(r => r.data),
+
+  /** HMS-R047: paid while booking, and on no bill. */
+  onlinePaymentsToReturn: () => apiClient.get<OnlinePaymentToReturn[]>('/billing/online-payments').then(r => r.data),
+  returnOnlinePayment: (id: string) => apiClient.post<void>(`/billing/online-payments/${id}/return`).then(() => undefined),
+  onlinePaymentReturnedByHand: (id: string, note: string) =>
+    apiClient.post<void>(`/billing/online-payments/${id}/returned-by-hand`, { note }).then(() => undefined),
 
   admitPatient: (invoiceId: string) =>
     apiClient.post<Invoice>(`/billing/${invoiceId}/admit-patient`).then(r => r.data),

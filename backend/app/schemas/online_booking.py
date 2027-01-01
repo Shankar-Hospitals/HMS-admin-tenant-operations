@@ -11,6 +11,9 @@ from pydantic import BaseModel, ConfigDict, Field, field_validator, model_valida
 from app.schemas.consent import ConsentCapture
 
 
+PayOnline = Literal["off", "optional", "required"]
+
+
 class BookingRules(BaseModel):
     """Set by the hospital admin. Off until someone turns it on."""
     model_config = ConfigDict(extra="forbid")
@@ -19,12 +22,14 @@ class BookingRules(BaseModel):
     min_notice_minutes: int = Field(60, ge=0, le=2880)        # no booking closer to the slot than this
     change_until_hours: int = Field(2, ge=0, le=72)           # no change or cancellation online closer than this
     hidden_doctor_ids: list[uuid.UUID] = Field(default_factory=list, max_length=500)   # bookable at the desk only
+    pay_online: PayOnline = "off"                             # the fee while booking: no, if the patient wants, always
 
 
 class BookingSettingsRead(BookingRules):
     page_path: Optional[str] = None       # null: the hospital has no public address (slug)
     sms_ready: bool                       # without a live SMS account no sign-in code arrives
     notice_ready: bool                    # a privacy notice is published
+    payments_ready: bool                  # without a live Razorpay account nobody can pay while booking
 
 
 class BookingInfo(BaseModel):
@@ -36,6 +41,7 @@ class BookingInfo(BaseModel):
     days_ahead: int
     change_until_hours: int
     today: date
+    pay_online: PayOnline                 # "off" also when the hospital has no working payment account
 
 
 class BookingDoctor(BaseModel):
@@ -126,6 +132,19 @@ class MyAppointment(BaseModel):
     doctor_unavailable: bool = False              # the patient is asked to choose another time or cancel
     can_change: bool = False
     change_until: Optional[datetime] = None
+    to_pay: Optional[Decimal] = None              # while the time is held and the fee can be paid now
+    paid_online: Optional[Decimal] = None
+    to_return: Optional[Decimal] = None           # the part that the hospital returns; see ``returned``
+    returned: bool = False
+
+
+class PaymentOrder(BaseModel):
+    """What Razorpay's payment window needs."""
+    key_id: str
+    order_id: str
+    amount_paise: int
+    currency: Literal["INR"] = "INR"
+    hold_seconds_left: int
 
 
 class MyAppointments(BaseModel):

@@ -1,4 +1,5 @@
 import uuid
+from decimal import Decimal
 from datetime import datetime
 from typing import Literal, Optional
 
@@ -93,6 +94,7 @@ class AppointmentRead(PatientIdentity):
     patient_name: Optional[str] = None
     patient_uhid: Optional[str] = None
     doctor_name: Optional[str] = None
+    paid_online: Optional[Decimal] = None      # HMS-R047: goes on the bill at check-in
 
     model_config = {"from_attributes": True}
 

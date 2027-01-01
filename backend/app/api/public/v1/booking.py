@@ -1,7 +1,8 @@
 """HMS-R047 (A-24): online booking under ``/api/public/v1/{tenant_slug}/...``.
 
 Open to all (rate limited per address): ``booking``, ``doctors``, ``doctors/{id}/slots``.
-Signed in with a phone code: ``me/patients``, ``me/appointments`` and below it ``holds``, ``{id}/confirm``, ``move``, ``cancel``.
+Signed in with a phone code: ``me/patients``, ``me/appointments`` and below it ``holds``, ``{id}/confirm``, ``move``, ``cancel``,
+``payment`` and ``payment/check``.
 With the link from a message, without signing in: ``appointment-links/{token}`` and below it ``move`` and ``cancel``.
 
 A time is held for a signed-in phone only, so nobody can block a doctor's day without a phone that receives codes.
@@ -28,9 +29,10 @@ from app.models.tenant.appointment import Appointment
 from app.schemas.appointment import AppointmentCancel, AppointmentCreate, AppointmentReschedule
 from app.schemas.online_booking import (
     BookingDoctor, BookingInfo, CancelRequest, DaySlots, HoldRequest, MoveRequest, MyAppointment, MyAppointments, OnlinePatientCreate,
+    PaymentOrder,
 )
 from app.schemas.patient import PatientCreate
-from app.services import booking_cache, consent, disruptions, online_booking as booking, tariff
+from app.services import booking_cache, consent, disruptions, online_booking as booking, prepayments, tariff
 from app.services.appointment_links import AppointmentLinkError, read_token
 from app.services.patient_auth import active_session, phone_key
 from app.websocket.manager import ws_manager
@@ -68,7 +70,7 @@ async def _limit(tenant: Tenant, request: Request, identity: str) -> None:
 async def _answer(session: AsyncSession, tenant: Tenant, appt_id: uuid.UUID, *doctors: uuid.UUID) -> MyAppointment:
     appt = await session.scalar(select(Appointment).where(Appointment.id == appt_id).execution_options(populate_existing=True))
     await booking_cache.drop(*(booking_cache.slots_key(tenant.schema_name, d) for d in {appt.doctor_id, *doctors}))
-    return (await booking.describe(session, [appt], await booking.current_rules(session, tenant)))[0]
+    return (await booking.describe(session, tenant.schema_name, [appt], await booking.current_rules(session, tenant)))[0]
 
 
 # ── open to all ──────────────────────────────────────────────────────────────
@@ -78,7 +80,7 @@ async def booking_info(tenant: TenantDep, session: SessionDep):
     rules = await booking.current_rules(session, tenant)
     return BookingInfo(hospital_name=tenant.hospital_name, logo_url=tenant.logo_url, contact_phone=tenant.contact_phone,
                        timezone=tenant.timezone, open=rules.enabled, days_ahead=rules.days_ahead,
-                       change_until_hours=rules.change_until_hours, today=await tariff.tenant_today(session))
+                       change_until_hours=rules.change_until_hours, today=await tariff.tenant_today(session), pay_online=rules.pay_online)
 
 
 @router.get("/doctors", response_model=list[BookingDoctor])
@@ -125,7 +127,7 @@ async def add_patient(body: OnlinePatientCreate, request: Request, tenant: Tenan
 async def my_appointments(tenant: TenantDep, session: SessionDep, who: VisitorDep):
     rules = await booking.current_rules(session, tenant)
     upcoming, past = await booking.my_appointments(session, tenant.schema_name, who.phone)
-    return MyAppointments(upcoming=await booking.describe(session, upcoming, rules), past=await booking.describe(session, past, rules))
+    return MyAppointments(upcoming=await booking.describe(session, tenant.schema_name, upcoming, rules), past=await booking.describe(session, tenant.schema_name, past, rules))
 
 
 @router.post("/me/appointments/holds", response_model=MyAppointment, status_code=status.HTTP_201_CREATED)
@@ -146,14 +148,43 @@ async def hold(body: HoldRequest, request: Request, tenant: TenantDep, session: 
 @router.post("/me/appointments/{appointment_id}/confirm", response_model=MyAppointment)
 async def confirm(appointment_id: uuid.UUID, tenant: TenantDep, session: SessionDep, who: VisitorDep):
     """Books the held time; the confirmation message goes out. Asking twice books once."""
-    booking.require_open(await booking.current_rules(session, tenant))
+    rules = await booking.current_rules(session, tenant)
+    booking.require_open(rules)
     appt = await booking.my_appointment(session, who.phone, appointment_id)
     if appt.status in booking.CHANGEABLE:
         return await _answer(session, tenant, appt.id)
     if appt.status != "held":
         raise HTTPException(status_code=409, detail="This time is no longer held. Please choose a time again.")
+    if rules.pay_online == "required" and await prepayments.fee_to_pay(session, tenant.schema_name, appt) > 0:
+        raise HTTPException(status_code=409, detail="Please pay the fee to book this appointment.")
     booking.audit(session, tenant, appt, "BOOKED_ONLINE", slot_time=appt.slot_time, channel=appt.channel)
     await confirm_hold(appt.id, session, booking.acting_patient(tenant))
+    return await _answer(session, tenant, appt.id)
+
+
+@router.post("/me/appointments/{appointment_id}/payment", response_model=PaymentOrder)
+async def pay(appointment_id: uuid.UUID, request: Request, tenant: TenantDep, session: SessionDep, who: VisitorDep):
+    """Start paying the fee of a held time; the time stays held for a quarter of an hour more. Asking again gives the same order."""
+    rules = await booking.current_rules(session, tenant)
+    booking.require_open(rules)
+    await _limit(tenant, request, phone_key(who.phone))
+    if rules.pay_online == "off":
+        raise HTTPException(status_code=409, detail="Paying online is not possible now. Please pay at the hospital.")
+    appt = await booking.my_appointment(session, who.phone, appointment_id)
+    order = await prepayments.start(session, tenant.schema_name, appt.id)
+    return PaymentOrder(key_id=order.key_id, order_id=order.order_id, amount_paise=int(order.amount * 100),
+                        hold_seconds_left=booking.seconds_left(order.held_until))
+
+
+@router.post("/me/appointments/{appointment_id}/payment/check", response_model=MyAppointment)
+async def check_payment(appointment_id: uuid.UUID, request: Request, tenant: TenantDep, session: SessionDep, who: VisitorDep):
+    """After the payment window: HMS asks Razorpay whether the money arrived, and books the time. What the page says is not believed."""
+    await enforce_limit("booking_pay_ip", f"{tenant.id}:{client_ip(request)}", settings.BOOKING_LIMIT_PER_IP * 4, HOUR, fail_open=False)
+    await enforce_limit("booking_pay_who", f"{tenant.id}:{phone_key(who.phone)}", settings.BOOKING_LIMIT_PER_PHONE * 4, HOUR, fail_open=False)
+    appt = await booking.my_appointment(session, who.phone, appointment_id)
+    money = (await prepayments.of(session, [appt.id])).get(appt.id)
+    if money is not None:
+        await prepayments.ask_razorpay(session, tenant.schema_name, money)
     return await _answer(session, tenant, appt.id)
 
 
@@ -187,7 +218,7 @@ async def _linked(session: AsyncSession, tenant: Tenant, token: str, *, lock: bo
 @router.get("/appointment-links/{token}", response_model=MyAppointment)
 async def linked_appointment(token: str, tenant: TenantDep, session: SessionDep):
     appt = await _linked(session, tenant, token)
-    return (await booking.describe(session, [appt], await booking.current_rules(session, tenant)))[0]
+    return (await booking.describe(session, tenant.schema_name, [appt], await booking.current_rules(session, tenant)))[0]
 
 
 @router.post("/appointment-links/{token}/move", response_model=MyAppointment)

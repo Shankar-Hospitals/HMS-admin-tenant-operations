@@ -28,7 +28,7 @@ from app.db.engine import tenant_schema_var
 from app.models.tenant.cashier_shift import CashierShift
 from app.models.tenant.invoice import Invoice, Payment, Refund
 from app.models.tenant.visit import Visit
-from app.services import billing_worklist
+from app.services import billing_worklist, prepayments
 from app.services.doctor_availability_service import tenant_timezone
 from app.services.invoice_lines import ZERO, d, q
 
@@ -199,6 +199,12 @@ async def _by_account(session: AsyncSession, facility_id: uuid.UUID | None, star
             row = rows.setdefault(name, {})
             for field in (key, f"{key}_online") if is_online else (key,):
                 row[field] = row.get(field, ZERO) + d(amount)
+    taken, returned = await prepayments.taken_and_returned(session, start, end, facility_id)       # HMS-R047: on no bill
+    for key, parts in (("collected", [(a, t) for a, _, t, _ in taken]), ("refunded", returned)):
+        for name, amount in parts:
+            row = rows.setdefault(name, {})
+            for field in (key, f"{key}_online"):
+                row[field] = row.get(field, ZERO) + amount
     return [{"account": name, **{f: row.get(f, ZERO) for f in ("collected", "collected_online", "refunded", "refunded_online")},
              "net": row.get("collected", ZERO) - row.get("refunded", ZERO)} for name, row in sorted(rows.items())]
 
@@ -236,6 +242,8 @@ async def day_end_report(session: AsyncSession, facility_id: uuid.UUID | None, d
         outside = outside.join(Invoice, Invoice.id == Payment.invoice_id).join(Visit, Visit.id == Invoice.visit_id) \
             .where(Visit.facility_id == facility_id)
     not_in_shift = {m: d(t) for m, t in (await session.execute(outside.group_by(Payment.payment_method))).all()}
+    for _, mode, amount, _ in (await prepayments.taken_and_returned(session, start, end, facility_id))[0]:
+        not_in_shift[mode] = not_in_shift.get(mode, ZERO) + amount
     accounts = await _by_account(session, facility_id, start, end)
     dues_total, dues_count = await billing_worklist.dues(session, facility_id, start=start, end=end)
     return {

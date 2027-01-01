@@ -291,9 +291,12 @@ async def registration_bill(session: AsyncSession, visit: Visit, doctor, fee: De
 
     A fee to collect leaves the bill ``draft`` for payment; a waived follow-up records the fee as a full discount
     and the ₹0 bill as paid (``payment_method = 'follow_up'``). No fee and no waiver: no bill yet.
+    What the patient paid while booking goes on it (HMS-R047); what it does not take is returned.
     """
+    from app.services.prepayments import use_for_visit
     fee = q(d(fee))
     if doctor is None or fee <= 0:
+        await use_for_visit(session, visit, None)
         return None
     bill = await open_visit_bill(session, visit, uhid=uhid)
     await add_lines(session, bill, [await consultation_line(session, doctor, fee, waived=waive_fee)])
@@ -303,6 +306,7 @@ async def registration_bill(session: AsyncSession, visit: Visit, doctor, fee: De
         bill.payment_method = "follow_up"
         bill.paid_at = now
         visit.billing_completed_at = now
+    await use_for_visit(session, visit, bill)
     return bill
 
 

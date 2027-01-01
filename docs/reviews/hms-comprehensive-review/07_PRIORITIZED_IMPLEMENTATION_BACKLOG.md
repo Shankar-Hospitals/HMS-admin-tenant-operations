@@ -1241,7 +1241,7 @@ Priority: P0 must be fixed before the stage it blocks, P1 next, P2 useful, P3 la
 | Risks | Abuse; one-time codes and limits |
 | Rollback | Turn off per hospital |
 | Business approval required | No |
-| Status | Done, waiting for review; paying while booking comes in a second pull request |
+| Status | Done; paying while booking is in a second pull request, waiting for review |
 
 ### HMS-R070
 

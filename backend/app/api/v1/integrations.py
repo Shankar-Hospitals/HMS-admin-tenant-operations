@@ -24,6 +24,7 @@ from app.integrations.providers import public_provider_catalogue
 from app.models.public.tenant_integration import TenantProviderAuditEvent, TenantProviderConnection, TenantProviderCredentialVersion, TenantProviderWebhookRoute
 from app.models.public.user import Tenant
 from app.models.tenant.invoice import Invoice, Payment
+from app.services import prepayments
 from app.services.invoice_payments import apply_payment
 from app.integrations.twilio import twilio_signature
 from app.services.notification_webhooks import apply_msg91_reports, apply_status_report, apply_twilio_reply
@@ -289,12 +290,17 @@ async def razorpay_webhook(integration_endpoint_id: str, request: Request):
             account = ACCOUNT_OF_PROVIDER[route.provider]       # HMS-R044
             if event_name == "refund.failed":
                 refund = event_data.get("payload", {}).get("refund", {}).get("entity", {})
-                changed = await refund_failed_later(tenant_session, account, refund)
+                changed = (await refund_failed_later(tenant_session, account, refund)
+                           or await prepayments.return_failed_later(tenant_session, account, refund))
                 await tenant_session.commit()
                 return {"status": "processed" if changed else "ignored"}
             invoice = await tenant_session.scalar(select(Invoice).where(Invoice.razorpay_order_id == order_id).with_for_update())
             if invoice is None and await tenant_session.scalar(select(Payment.id).where(Payment.transaction_reference == payment_id)):
                 return {"status": "idempotent"}     # the bill has a newer order by now
+            if invoice is None:                         # HMS-R047: paid while booking, there is no bill yet
+                known = await prepayments.from_webhook(tenant_session, tenant.schema_name, account, order_id, payment)
+                if known is not None:
+                    return {"status": known}
             if invoice is None or (invoice.payment_account or HOSPITAL) != account:
                 raise HTTPException(status_code=400, detail="Webhook order is not linked to an invoice")
             if invoice.razorpay_payment_id == payment_id:

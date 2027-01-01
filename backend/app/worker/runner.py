@@ -14,6 +14,7 @@ from app.services import booking_cache
 from app.services.notification_delivery import NotificationDelivery
 from app.services.disruptions import DisruptionReplyHandler
 from app.services.payment_refunds import OnlineRefunds
+from app.services.prepayments import Prepayments
 from app.services.patient_otp_delivery import PatientOtpDelivery
 from app.services.picture_suggestions import PictureSuggester
 from app.worker.outbox_consumer import HandlerRegistry, OutboxConsumer
@@ -35,6 +36,7 @@ class Worker:
         DisruptionReplyHandler(session_factory=session_factory).register(registry)  # notification.reply_received (A-12)
         OnlineRefunds(session_factory=session_factory).register(registry)   # refund.requested (HMS-R044)
         booking_cache.register(registry)     # appointment and disruption events: free slots changed (HMS-R047)
+        Prepayments(session_factory=session_factory).register(registry)     # money paid while booking goes back (HMS-R047)
         self.suggester = PictureSuggester(session_factory=session_factory)
         self.suggester.register(registry)    # picture.suggestion_requested (A-60)
         self.consumer = OutboxConsumer(session_factory=session_factory, registry=registry)

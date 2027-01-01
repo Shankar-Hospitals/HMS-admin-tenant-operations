@@ -82,6 +82,19 @@ class HandlerRegistry:
             return func
         return decorator
 
+    def also(self, event_type: str) -> Callable[[Handler], Handler]:
+        """One more handler, after those already there. When one fails, all run again: each must bear that."""
+        def decorator(func: Handler) -> Handler:
+            first = self._handlers.get(event_type)
+
+            async def both(message: "OutboxMessage") -> None:
+                if first is not None:
+                    await first(message)
+                await func(message)
+            self._handlers[event_type] = both
+            return func
+        return decorator
+
     def get(self, event_type: str) -> Optional[Handler]:
         return self._handlers.get(event_type)
 

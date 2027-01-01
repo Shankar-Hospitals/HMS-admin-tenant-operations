@@ -37,6 +37,7 @@ from app.models.tenant.invoice import (
     Payment,
     Refund,
 )
+from app.models.tenant.prepayment import AppointmentPrepayment
 from app.models.tenant.document import DocumentVersion, DocumentVersionCounter
 from app.models.tenant.document_request import PrescriptionDocumentRequest
 from app.models.tenant.patient_route import PatientRoute, PatientRouteConfiguration, PatientRouteEvent, PatientRouteStep
@@ -123,6 +124,7 @@ __all__ = [
     "PatientRouteEvent",
     "PatientRouteStep",
     "Payment",
+    "AppointmentPrepayment",
     "InvoiceLine",
     "CashierShift",
     "PatientAllergy",

@@ -1119,19 +1119,23 @@ in `docs/API.md`, "Audit log (HMS-R046)". Migration 0147: two indexes on `audit_
 clinical and other patient records, only who, when and which fields.
 **Out of scope:** ordinary sign-ins are not recorded; locks, unlocks and resets by the platform are in the platform's own log.
 
-### [x] HMS-R047 Open online booking (A-24 without prepayment, A-25)
+### [x] HMS-R047 Open online booking (A-24, A-25)
 Patients choose a doctor and a free time, sign in with a code by SMS, and book, move or cancel (`/book/{slug}`, linked from the
 website). Messages can carry a link that opens one appointment. Off until the hospital admin turns it on. Rules are in
 `docs/API.md`, "Online booking (HMS-R047, A-24, A-25)". No migration. To go back, turn it off.
 **Different from A-24:** the patient signs in before a time is held, not after. Otherwise anyone could block a doctor's day.
-**Open:** paying while booking (Razorpay) comes next. Needs a live SMS account with the code template, and `PUBLIC_BASE_URL`.
+**Paying while booking** (second pull request, migration 0149 `appointment_prepayments`): off, if the patient wants, or always. The
+money waits without a bill, goes on the visit's bill at check-in, and is returned when no bill takes it. To go back, set it to off;
+the migration cannot be undone once money was paid.
+**Needs:** a live SMS account with the code template, `PUBLIC_BASE_URL`, and for paying a live Razorpay account with the events
+`payment.captured` and `refund.failed`. Not tried with a real Razorpay account yet.
 
 ### [x] HMS-R070 Lab tests are paid at the billing desk before the lab starts
 Hospital's decision of 1 Jan 2027: every OPD lab test is billed, on a separate bill, and the lab starts after the payment.
 Reception and billing have a list "Lab tests to bill"; a patient may decline with a reason. The lab list shows "Waiting for
 payment". Rules are in `docs/API.md`, "Lab tests are paid before the lab starts (HMS-R070)". Migration 0148: three columns on
 `lab_orders`. To go back, set "When the lab may start" to "At once" on Services and Prices; the separate lab bill stays.
-**My choice:** emergency patients are not held back, and their tests are billed later.
+**Confirmed 1 Jan 2027:** emergency patients are not held back, and their tests are billed later.
 **Out of scope:** medicines stay at the pharmacy (confirmed 1 Jan); no message to the patient about the lab bill.
 
 ## Track A — Billing (weeks 3–6)
@@ -1217,7 +1221,7 @@ and rollback.
 ## Track A — Website (weeks 8–9)
 
 ### [ ] A-24 Public booking API — weeks 8–9 — depends A-08, A-11
-**Done in HMS-R047, except the Razorpay prepaid option.**
+**Done in HMS-R047.**
 **Scope:** departments/doctors list, cached availability (short TTL, invalidated by outbox events), hold,
 confirm, my appointments, reschedule/cancel within policy, self-service link for disruption messages,
 Razorpay prepaid option using existing webhook flow.

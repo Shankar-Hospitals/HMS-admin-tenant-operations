@@ -17,6 +17,7 @@ import StatusBadge from '@/components/shared/StatusBadge'
 import PageHeader from '@/components/shared/PageHeader'
 import { useHasRole } from '@/lib/roles'
 import { billName, REFUND_ROLES, rupees } from './money'
+import OnlinePaymentsToReturn from './OnlinePaymentsToReturn'
 
 const TABS: { id: BillState; label: string; empty: string }[] = [
   { id: 'unpaid', label: 'Unpaid', empty: 'No unpaid bills.' },
@@ -124,7 +125,7 @@ export default function BillingHome() {
       </ListState>
       <LoadMore list={list} label="Show more bills" />
 
-      <div className="space-y-6"><LabTestsToBill /><ProceduresToBill /><OpinionDesk /></div>
+      <div className="space-y-6"><OnlinePaymentsToReturn /><LabTestsToBill /><ProceduresToBill /><OpinionDesk /></div>
     </div>
   )
 }

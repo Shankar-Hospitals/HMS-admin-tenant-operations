@@ -1463,7 +1463,8 @@ returned with an offset; show them in `timezone` from `GET booking`.
 
 Without a sign-in:
 
-- `GET booking` → `hospital_name`, `logo_url`, `contact_phone`, `timezone`, `open`, `days_ahead`, `change_until_hours`, `today`.
+- `GET booking` → `hospital_name`, `logo_url`, `contact_phone`, `timezone`, `open`, `days_ahead`, `change_until_hours`, `today`,
+  `pay_online`.
   While `open` is false every other booking call answers `409`.
 - `GET doctors` → doctors with a schedule that the admin has not hidden.
 - `GET doctors/{doctor_id}/slots?from=&days=` → `[{day, slots}]`, only free times. Answers may be up to 30 seconds old;
@@ -1492,7 +1493,31 @@ desk with `channel` `web` or `app`.
 `min_notice_minutes`, `change_until_hours`, `hidden_doctor_ids`. The answer adds `page_path`, `sms_ready` (false: no live SMS
 account, so no codes) and `notice_ready` (false: no privacy notice, so no consent is asked).
 
-Paying while booking is not part of this yet.
+### Paying while booking
+
+`pay_online` in the settings is `off` (at first), `optional` or `required`. It counts as `off` while the hospital has no live
+Razorpay account, or no billing or Razorpay feature (`payments_ready` in the settings), so bookings never stop because of it.
+
+- A held appointment has `to_pay`: the fee that check-in would bill, GST included; `null` when there is nothing to pay (a free
+  follow-up, no fee) or `pay_online` is `off`. With `required`, `confirm` answers `409` while a fee is due.
+- `POST me/appointments/{id}/payment` → `{key_id, order_id, amount_paise, currency, hold_seconds_left}` for Razorpay Checkout. The
+  time is kept for 15 minutes more. Asking again gives the same order, so nobody pays twice. `409`: not held, nothing to pay, or paid.
+- `POST me/appointments/{id}/payment/check` → the appointment. Call it when Checkout closes. HMS asks Razorpay; it does not
+  believe what the page says. The appointment is booked when `status` is `scheduled` and `paid_online` is set. Own limits: four times those above.
+- The webhook of the hospital's Razorpay account (`payment.captured`, `refund.failed`) does the same without the page, and the
+  worker asks every 3 minutes about orders of the last 3 hours that nobody reported.
+- The patient's appointments show `paid_online`, `to_return` and `returned`. The desk's appointment list shows `paid_online`.
+
+At check-in the payment goes on the visit's bill with the day it was paid. A higher fee by then leaves a balance at the counter.
+Money that no bill takes goes back: the appointment was cancelled by anyone, the payment came after the time was released, or the fee
+was lower. With `online_refunds` `automatic` the worker sends it; with `manual` billing does. For a missed appointment billing always
+decides. Day-end and MIS reports count the money on the day it was paid, before and after check-in, and its return on the day of the return.
+
+| Method | Path | Who | Notes |
+| --- | --- | --- | --- |
+| GET | `/billing/online-payments` | billing_officer, hospital_admin | What is to be returned, and what patients who did not come have paid. Oldest first, at most 200. |
+| POST | `/billing/online-payments/{id}/return` | billing_officer, hospital_admin | Through Razorpay. 204; `409` when it is being returned already. A refusal comes back to the list with `failure`. |
+| POST | `/billing/online-payments/{id}/returned-by-hand` | billing_officer, hospital_admin | `{note}`: how. 204. |
 
 ## Abnormal vitals flags (A-49)
 

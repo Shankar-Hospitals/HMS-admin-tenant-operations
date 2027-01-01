@@ -9,6 +9,7 @@ import type { ConsentAnswers, PrivacyNotice } from './consentService'
 export interface BookingInfo {
   hospital_name: string; logo_url: string | null; contact_phone: string | null; timezone: string
   open: boolean; days_ahead: number; change_until_hours: number; today: string
+  pay_online: 'off' | 'optional' | 'required'
 }
 export interface BookingDoctor {
   id: string; full_name: string; specialization: string; qualification: string | null
@@ -21,7 +22,9 @@ export interface MyAppointment {
   patient_id: string; patient_first_name: string; doctor_id: string; doctor_name: string
   department_name: string | null; place: string | null
   doctor_unavailable: boolean; can_change: boolean; change_until: string | null
+  to_pay: string | null; paid_online: string | null; to_return: string | null; returned: boolean
 }
+export interface PaymentOrder { key_id: string; order_id: string; amount_paise: number; currency: string; hold_seconds_left: number }
 export interface NewPatient { first_name: string; last_name: string; gender: string; dob?: string; age?: number; consent?: ConsentAnswers }
 interface Tokens { access_token: string; refresh_token: string; patients: BookingPatient[] }
 
@@ -78,6 +81,8 @@ export function bookingApi(slug: string) {
     appointments: () => mine<{ upcoming: MyAppointment[]; past: MyAppointment[] }>({ url: '/me/appointments' }),
     hold: (patient_id: string, doctor_id: string, slot_time: string) => post<MyAppointment>('/me/appointments/holds', { patient_id, doctor_id, slot_time }),
     confirm: (id: string) => post<MyAppointment>(`/me/appointments/${id}/confirm`),
+    pay: (id: string) => post<PaymentOrder>(`/me/appointments/${id}/payment`),
+    checkPayment: (id: string) => post<MyAppointment>(`/me/appointments/${id}/payment/check`),
     move: (id: string, slot_time: string) => post<MyAppointment>(`/me/appointments/${id}/move`, { slot_time }),
     cancel: (id: string, reason?: string) => post<MyAppointment>(`/me/appointments/${id}/cancel`, { reason }),
 

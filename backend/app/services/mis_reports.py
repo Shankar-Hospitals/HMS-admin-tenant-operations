@@ -40,6 +40,7 @@ from app.models.tenant.pharmacy_retail_sale import PharmacyRetailInvoice, Pharma
 from app.models.tenant.tariff import Service
 from app.models.tenant.visit import Visit, VisitStatus
 from app.models.tenant.vitals import Vitals
+from app.services import prepayments
 from app.services.vitals_skip import REASONS
 
 ZERO = Decimal("0.00")
@@ -222,6 +223,11 @@ async def collections(session: AsyncSession, *, start: datetime, end: datetime,
                                                       "pharmacy_counter": ZERO, "count": 0})
             entry[source] += _money(amount)
             entry["count"] += count
+    taken, returned = await prepayments.taken_and_returned(session, start, end, facility_id)   # HMS-R047: on no bill
+    for _, method, amount, count in taken:
+        entry = modes.setdefault(method.lower(), {"mode": method.lower(), "hospital": ZERO, "pharmacy_counter": ZERO, "count": 0})
+        entry["hospital"] += _money(amount)
+        entry["count"] += count
     by_mode = []
     for entry in modes.values():
         entry["total"] = entry["hospital"] + entry["pharmacy_counter"]
@@ -230,7 +236,7 @@ async def collections(session: AsyncSession, *, start: datetime, end: datetime,
 
     collected_hospital = sum((e["hospital"] for e in by_mode), ZERO)
     collected_counter = sum((e["pharmacy_counter"] for e in by_mode), ZERO)
-    refunded_hospital = _money(await session.scalar(refunds))
+    refunded_hospital = _money(await session.scalar(refunds)) + sum((_money(amount) for _, amount in returned), ZERO)
     refunded_counter = _money(await session.scalar(retail_refunds))
     collected = collected_hospital + collected_counter
     refunded = refunded_hospital + refunded_counter
