@@ -23,11 +23,14 @@ from app.schemas.notification import (
     NotificationTemplateUpdate,
     TemplateKeyRead,
 )
-from app.services.notifications import TEMPLATE_KEYS
+from app.services.notifications import TEMPLATE_KEYS, TemplateKey
 from app.services.audit_service import record_audit
 
 router = APIRouter()
 require_template_admin = require_role("hospital_admin")
+# HMS-R047: not listed as a variable, because a template does not have to use it.
+_MAY_LINK = {TemplateKey.APPT_CONFIRMED, TemplateKey.APPT_RESCHEDULED, TemplateKey.APPT_REMINDER, TemplateKey.DOCTOR_UNAVAILABLE}
+_LINK_NOTE = "; may also use appointment_link, where the patient moves or cancels it"
 
 _FIELDS = ("language", "provider", "provider_template_ref", "dlt_template_id", "variables", "buttons",
            "has_document", "is_active")
@@ -54,7 +57,7 @@ async def _exists(session: AsyncSession, key: str, channel: str, language: str, 
 @router.get("/keys", response_model=list[TemplateKeyRead])
 async def list_template_keys(current_user: dict = Depends(require_template_admin)):
     """The template keys HMS sends and the variables a registered template must list."""
-    return [TemplateKeyRead(template_key=str(key), description=description, variables=list(variables),
+    return [TemplateKeyRead(template_key=str(key), description=description + (_LINK_NOTE if key in _MAY_LINK else ""), variables=list(variables),
                             channels=list(channels))
             for key, (description, variables, channels) in TEMPLATE_KEYS.items()]
 

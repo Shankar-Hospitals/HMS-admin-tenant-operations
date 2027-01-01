@@ -443,6 +443,9 @@ def test_the_admin_sets_the_rules(h):
         admin, desk = [_bearer(await _staff_login(client, h[r])) for r in ("admin", "desk")]
         url = "/api/v1/settings/online-booking"
         seen = await _ok(await client.get(url, headers=admin))
+        keys = await _ok(await client.get("/api/v1/notification-templates/keys", headers=admin))
+        assert {k["template_key"] for k in keys if "appointment_link" in k["description"]} == {
+            "appt_confirmed", "appt_rescheduled", "appt_reminder", "doctor_unavailable"}
         assert seen["enabled"] is True and seen["page_path"] == f"/book/{h['slug']}" and seen["sms_ready"] is False
         for call in (client.get(url, headers=desk), client.put(url, headers=desk, json={})):
             assert (await call).status_code == 403
