@@ -511,7 +511,7 @@ exported).
 
 ## Track A — Review follow-ups, later (after A-16 / A-24)
 
-### [ ] A-42 Presentation window per department — after A-17
+### [x] A-42 Presentation window per department (done in HMS-R051) — after A-17
 **Scope:** `patient_route_configurations` is per tenant and facility; add optional `destination`
 (PHARMACY|LAB|BILLING) so each department can have its own window; lookup order department+facility →
 facility → tenant → 30 min. Expiry keeps the current "did not present" status (never "refused").
@@ -1150,6 +1150,11 @@ and registered texts.
 correction makes a new version and keeps the earlier one. Labels with a barcode, finding an order by scanning it, and sending the
 report by link (`docs/API.md`, "Lab report, corrections and sample label"). Migration 0150. Uploading a file works as before.
 **Open:** the lab head's yes to the layout; an uploaded file cannot be replaced after verification.
+
+### [x] HMS-R051 Set waiting time by department (A-42)
+**Done:** pharmacy, lab and billing can each have their own waiting time in a branch; an empty one uses the branch's general
+time, then the hospital's, then 30 minutes. An administrator sets them on Logo & Colors (`docs/API.md`, "Waiting time by
+department"). Migration 0151. Patients already sent keep the time they were given; "did not come" still cancels nothing.
 
 ## Track A — Billing (weeks 3–6)
 

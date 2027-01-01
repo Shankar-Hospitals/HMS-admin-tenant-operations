@@ -1633,3 +1633,10 @@ must not be in the future. A purchase order or goods receipt without a date gets
 - `POST /api/v1/setup-checklist/icd10` adds the standard diagnosis list and returns `{added}`. Codes the hospital already has
   keep their wording and stay switched off if they were. A new hospital gets the list when it is created.
 - `GET /api/v1/master-data/icd10?q=` now puts codes and descriptions that start with `q` first, then the shortest wording.
+
+## Waiting time by department (HMS-R051, hospital_admin only)
+
+- `GET /api/v1/routing/waiting-times` returns `{minutes, pharmacy, lab, billing}` for the branch of the signed-in user. `null`
+  means that the department uses `minutes`. Without any setting `minutes` is the hospital's general time, or 30.
+- `PUT /api/v1/routing/waiting-times` takes the same four fields, 1 to 1440 minutes each; 422 otherwise. A department sent as
+  `null` or left out goes back to `minutes`. Changes are audited and count for patients sent afterwards.

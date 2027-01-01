@@ -18,11 +18,16 @@ DESTINATIONS = {"PHARMACY", "LAB", "BILLING", "EXIT"}
 
 class PatientRouteConfiguration(Base, TimestampMixin):
     __tablename__ = "patient_route_configurations"
-    __table_args__ = (CheckConstraint("presentation_window_minutes > 0", name="ck_patient_route_config_positive_window"),)
+    __table_args__ = (
+        CheckConstraint("presentation_window_minutes > 0", name="ck_patient_route_config_positive_window"),
+        CheckConstraint("destination IS NULL OR (destination IN ('PHARMACY', 'LAB', 'BILLING') AND facility_id IS NOT NULL)",
+                        name="ck_patient_route_config_destination"),
+    )
 
     id: Mapped[uuid.UUID] = mapped_column(primary_key=True, default=uuid.uuid4)
     tenant_id: Mapped[uuid.UUID] = mapped_column(nullable=False, index=True)
     facility_id: Mapped[Optional[uuid.UUID]] = mapped_column(nullable=True, index=True)
+    destination: Mapped[Optional[str]] = mapped_column(String(20), nullable=True)     # HMS-R051: empty = every department without its own time
     presentation_window_minutes: Mapped[int] = mapped_column(Integer, nullable=False, default=30)
 
 

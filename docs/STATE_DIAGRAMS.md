@@ -291,7 +291,7 @@ batches in id order.
 stateDiagram-v2
     [*] --> AWAITING_PATIENT: consultation completed
     AWAITING_PATIENT --> PRESENTED: arrival confirmed, or the department starts work
-    AWAITING_PATIENT --> NOT_PRESENTED: time limit passed
+    AWAITING_PATIENT --> NOT_PRESENTED: the waiting time of the department passed (HMS-R051)
     NOT_PRESENTED --> PRESENTED_LATE: patient comes after all
     PRESENTED --> IN_SERVICE
     PRESENTED_LATE --> IN_SERVICE

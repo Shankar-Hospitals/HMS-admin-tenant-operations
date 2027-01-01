@@ -33,6 +33,14 @@ export interface RouteWorkItem extends PatientRouteStep {
   actions: RouteAction[]
 }
 
+/** HMS-R051: minutes to wait for a patient. Null: that department uses `minutes`. */
+export interface WaitingTimes {
+  minutes: number
+  pharmacy: number | null
+  lab: number | null
+  billing: number | null
+}
+
 export interface PatientRoute {
   id: string
   visit_id: string
@@ -60,6 +68,8 @@ export const routingService = {
   start: (stepId: string) => apiClient.post<PatientRouteStep>(`/routing/steps/${stepId}/start`).then(r => r.data),
   complete: (stepId: string) => apiClient.post<PatientRouteStep>(`/routing/steps/${stepId}/complete`).then(r => r.data),
   expire: () => apiClient.post<{ expired: number }>('/routing/expire').then(r => r.data),
+  waitingTimes: () => apiClient.get<WaitingTimes>('/routing/waiting-times').then(r => r.data),
+  saveWaitingTimes: (data: WaitingTimes) => apiClient.put<WaitingTimes>('/routing/waiting-times', data).then(r => r.data),
   listPrescriptionDocuments: (visitId: string) => apiClient.get<PrescriptionDocument[]>(`/prescriptions/${visitId}/documents`).then(r => r.data),
   downloadPrescription: (visitId: string, version: number) => apiClient.get<Blob>(`/prescriptions/${visitId}/documents/${version}/download`, { responseType: 'blob' }).then(r => r.data),
 }

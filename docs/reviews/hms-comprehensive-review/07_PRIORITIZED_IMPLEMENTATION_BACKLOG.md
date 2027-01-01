@@ -1358,7 +1358,7 @@ Priority: P0 must be fixed before the stage it blocks, P1 next, P2 useful, P3 la
 | Risks | None |
 | Rollback | Fall back to the hospital value |
 | Business approval required | Yes, BD-05 |
-| Status | Proposed, not started |
+| Status | Done, waiting for review. BD-05 default used (HMS-R007); no department has its own time until an administrator sets one |
 
 ### HMS-R052
 

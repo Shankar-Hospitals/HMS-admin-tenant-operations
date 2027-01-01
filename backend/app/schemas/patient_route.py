@@ -51,6 +51,16 @@ class PatientRouteRead(BaseModel):
     model_config = {"from_attributes": True}
 
 
+class WaitingTimes(BaseModel):
+    """HMS-R051: minutes a department waits for a patient before "did not come". An empty department uses ``minutes``."""
+    minutes: int = Field(ge=1, le=1440)
+    pharmacy: Optional[int] = Field(default=None, ge=1, le=1440)
+    lab: Optional[int] = Field(default=None, ge=1, le=1440)
+    billing: Optional[int] = Field(default=None, ge=1, le=1440)
+
+    model_config = {"extra": "forbid"}
+
+
 class RoutePresentationRequest(BaseModel):
     channel: str = Field(default="RECEPTION", min_length=1, max_length=30)
 
