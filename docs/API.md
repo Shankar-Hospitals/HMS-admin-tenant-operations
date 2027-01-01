@@ -938,7 +938,7 @@ Variables used by the built-in call sites (the registry entry must list the name
 patient opens it to move or cancel. It is filled at send time and never stored.
 
 `document_link` is filled at send time with a signed link to the in-house prescription PDF (built from the OPD
-snapshot). SMS templates receive the values as `var1..varN` in the listed order.
+snapshot). The link is at most 120 characters for a usual address, the limit of India's SMS rules (HMS-R049). SMS templates receive the values as `var1..varN` in the listed order.
 
 Public document link (no login; rate limited per IP, `PUBLIC_DOCUMENT_RATE_LIMIT_PER_MINUTE`):
 
