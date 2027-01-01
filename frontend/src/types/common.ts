@@ -37,7 +37,7 @@ export type AppointmentStatus =
 
 export type InvoiceStatus = 'draft' | 'pending' | 'partially_paid' | 'paid' | 'cancelled' | 'refunded'
 
-export type PaymentMethod = 'cash' | 'upi' | 'card' | 'insurance' | 'razorpay' | 'follow_up'
+export type PaymentMethod = 'cash' | 'upi' | 'card' | 'insurance' | 'razorpay' | 'follow_up' | 'package' | 'card'
 
 // Entities
 export interface Patient {

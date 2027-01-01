@@ -1651,3 +1651,48 @@ The web app sends `X-Session-Cookie: 1` with `POST /api/v1/auth/login` and `/aut
   page is signed in as; 401 when the cookie belongs to someone who signed in from another tab since.
 - `POST /api/v1/auth/logout` takes the same. It removes the cookie when it is that person's. When it is someone else's, the
   access token in the `Authorization` header ends the page's own session and the cookie stays.
+
+## Check-up packages, health cards and doctor share (HMS-R053: A-31, A-32)
+
+**Packages.** A price-list entry of category `package` with parts is sold as one charge on the visit's bill.
+
+- `GET /api/v1/tariff/services/{id}/package`; `PUT` (hospital_admin): `valid_days` (1 to 730), `parts` (`service_id` of a lab test,
+  a procedure or a doctor's consultation, or `department_id` for a consultation with any of its doctors; `qty`), `doctor_amount`
+  (what a consultant gets per consultation, default 0). Counts for new sales; packages sold keep what they were sold with. Without
+  parts the entry stays a plain charge.
+- Billing it (`source: "package"` line) orders the lab tests and procedures. Nothing of it starts before the bill is paid in full.
+  Consultations are free at check-in until `valid_until`; afterwards they cost the normal fee, tests and procedures still go on.
+- A package that is cancelled or fully credited ends: its unfinished tests and procedures go back to the desk as ordinary ones.
+- `GET /api/v1/patient-packages?patient_id=` (receptionist, billing_officer, hospital_admin): packages with the state of each part.
+- `POST /api/v1/patient-packages/{id}/valid-until` (billing_officer, hospital_admin): `valid_until`, `reason`; audited.
+
+**Health cards.** A price-list entry of category `card`, for one person.
+
+- `GET /api/v1/tariff/services/{id}/card` (`null` = not set); `PUT` (hospital_admin): `months`, `consultation_percent`, `lab_percent`,
+  `free_consultations`. A card without terms cannot be sold.
+- It counts once its bill is paid, on that bill too. A renewal starts the day after the old card ends. The discount is put on
+  consultations and lab tests by HMS and needs no approval; procedures, packages and medicines get none.
+- `GET /api/v1/patient-packages/cards?patient_id=`.
+
+What covers a consultation is decided in this order: free follow-up, package, health card.
+`GET /api/v1/follow-ups/eligibility` also returns `covered_by` and `to_pay` for the screen.
+
+**Doctor share.** Finance is billing_officer and hospital_admin. `month` is always the first day of a month.
+
+- `GET /api/v1/doctor-share/terms` (finance). `PUT /api/v1/doctor-share/terms/{doctor_id}` (hospital_admin): `effective_from` (first day
+  of a month), `is_consultant`, `monthly_amount`, `guaranteed`, `hospital_kind` (`amount` per consultation or `percent` of the fee),
+  `hospital_part`. 422 when a resident is given anything, 409 when the month is closed. A doctor without terms gets no share.
+- `GET /api/v1/doctor-share/procedures` (finance). `PUT /api/v1/doctor-share/procedures/{service_id}` (hospital_admin):
+  `effective_from`, `doctor_kind` (`amount` each or `percent` of the price), `doctor_part`.
+- `GET /api/v1/doctor-share/statement?month=&doctor_id=` (finance): totals per doctor; with `doctor_id` also each charge (UHID, no name).
+- `GET /api/v1/doctor-share/mine?month=` (doctor): the own statement.
+- `POST /api/v1/doctor-share/close` (finance): `month`, `expected_total` (409 when the amounts changed since). Months are closed in
+  order, after they are over, once, for good.
+
+The full consultation fees go to the doctor until they reach `monthly_amount`; of every fee after that the hospital keeps its part.
+With `guaranteed`, a month that is over and did not reach the amount is filled up to it. Example: 50,000 a month, fee 1,000, hospital
+250: 50 patients in full, then 750 each. Procedures the doctor did and consultations inside packages come on top.
+The full fee counts: without GST, before any discount, also of a health card. A charge counts in the month in which both the
+work is done and the patient has paid what was asked. Free follow-ups, fees waived in full, lab tests and medicines never count (code of
+medical ethics 6.4). A charge credited in full later is taken back in that month, by what it had brought in its own; a partial
+refund does not change the share.

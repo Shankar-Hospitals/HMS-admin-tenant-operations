@@ -39,6 +39,9 @@ from app.models.tenant.invoice import (
     Refund,
 )
 from app.models.tenant.prepayment import AppointmentPrepayment
+from app.models.tenant.doctor_share import DoctorShareEntry, DoctorShareMonth, DoctorShareTerms, ProcedureShare
+from app.models.tenant.health_card import CardTerms, PatientCard, PatientCardVisit
+from app.models.tenant.package import PackagePart, PatientPackage, PatientPackagePart
 from app.models.tenant.document import DocumentVersion, DocumentVersionCounter
 from app.models.tenant.document_request import PrescriptionDocumentRequest
 from app.models.tenant.patient_route import PatientRoute, PatientRouteConfiguration, PatientRouteEvent, PatientRouteStep
@@ -127,6 +130,16 @@ __all__ = [
     "PatientRouteStep",
     "Payment",
     "AppointmentPrepayment",
+    "DoctorShareEntry",
+    "DoctorShareMonth",
+    "DoctorShareTerms",
+    "ProcedureShare",
+    "CardTerms",
+    "PatientCard",
+    "PatientCardVisit",
+    "PackagePart",
+    "PatientPackage",
+    "PatientPackagePart",
     "InvoiceLine",
     "CashierShift",
     "PatientAllergy",

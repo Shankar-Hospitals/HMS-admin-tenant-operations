@@ -1382,7 +1382,7 @@ Priority: P0 must be fixed before the stage it blocks, P1 next, P2 useful, P3 la
 | Risks | Payer rules vary |
 | Rollback | Keep the button hidden |
 | Business approval required | Yes, BD-21 |
-| Status | Proposed, not started |
+| Status | Left out: the hospital has no insurance in OPD (BD-21, 1 January 2027) |
 
 ### HMS-R053
 
@@ -1406,7 +1406,7 @@ Priority: P0 must be fixed before the stage it blocks, P1 next, P2 useful, P3 la
 | Risks | None yet |
 | Rollback | Per task |
 | Business approval required | Yes, BD-21 |
-| Status | Proposed, not started |
+| Status | Packages (A-31, with health cards) and doctor share (A-32) done, waiting for review. Tally (A-33) and pharmacy barcodes (A-34) not started |
 
 ### HMS-R054
 

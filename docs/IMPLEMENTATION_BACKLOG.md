@@ -1282,8 +1282,16 @@ Website team integrates; API docs and test tenant provided. Done when online boo
   admins (unchanged). Covered by `backend/tests/test_reception_payments_a29b.py` (role contract) and
   `frontend/src/components/shared/navConfig.test.ts`.
 - [ ] **A-30** Insurance/TPA (pre-auth, claim status, co-pay split) and corporate credit with monthly statements.
-- [ ] **A-31** Health check packages (booked and billed as one item, components tracked).
-- [ ] **A-32** Doctor revenue share rules and monthly payout report.
+- [x] **A-31** Health check packages (billed as one item, components tracked), and health cards (HMS-R053). Booking a package online
+  as one item is not part of it. Acceptance criteria: one price on the bill; its tests and procedures are ordered at the sale and wait
+  for the full payment; consultations are free until the last day; refund or cancellation ends it; a card's discount and free
+  consultations are applied by HMS, once paid; two desks at once cannot sell or use the same thing twice.
+  Migrations 0152, 0153; `backend/tests/test_packages_r053.py`, `test_health_cards_r053.py`.
+- [x] **A-32** Doctor revenue share rules and monthly payout report (HMS-R053). Acceptance criteria: consultants only, never residents;
+  a fixed amount a month that the first full fees go towards, then a part of each fee for the hospital, set per doctor; a share set
+  per procedure; the full fee counts, once the work is done and paid; nothing for lab tests or medicines;
+  a closed month never changes and later refunds count in their own month; a doctor sees only the own statement.
+  Migration 0154; `backend/tests/test_doctor_share_r053.py`.
 - [ ] **A-33** Accounting export to Tally (day book, sales, receipts).
 - [ ] **A-34** Barcode scanning at GRN and dispensing; reorder level → suggested purchase order.
 - [ ] **A-35** ABDM: ABHA creation/linking and Scan & Share registration (sandbox first).

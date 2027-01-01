@@ -14,13 +14,13 @@ from datetime import date
 from decimal import Decimal
 from typing import Optional
 
-from sqlalchemy import Boolean, CheckConstraint, Date, ForeignKey, Index, Numeric, String, Text, text
+from sqlalchemy import Boolean, CheckConstraint, Date, ForeignKey, Index, Integer, Numeric, String, Text, text
 from sqlalchemy.orm import Mapped, mapped_column
 
 from app.db.base import Base, TimestampMixin
 
 RATE_PLAN_TYPES = ("general", "corporate", "staff", "senior", "insurance", "other")
-SERVICE_CATEGORIES = ("consultation", "lab", "procedure", "package", "pharmacy")
+SERVICE_CATEGORIES = ("consultation", "lab", "procedure", "package", "pharmacy", "card")
 
 
 def _in(column: str, values: tuple[str, ...]) -> str:
@@ -64,6 +64,8 @@ class Service(Base, TimestampMixin):
     is_active: Mapped[bool] = mapped_column(Boolean, nullable=False, default=True, server_default=text("true"))
     doctor_id: Mapped[Optional[uuid.UUID]] = mapped_column(ForeignKey("doctors.id"), unique=True)
     lab_test_id: Mapped[Optional[uuid.UUID]] = mapped_column(ForeignKey("lab_test_master.id"), unique=True)
+    package_valid_days: Mapped[Optional[int]] = mapped_column(Integer)      # A-31: packages only; NULL = 30
+    package_doctor_amount: Mapped[Optional[Decimal]] = mapped_column(Numeric(12, 2))    # A-32: per consultation in the package; NULL = 0
 
 
 class ServicePrice(Base, TimestampMixin):

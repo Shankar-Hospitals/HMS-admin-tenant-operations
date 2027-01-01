@@ -36,6 +36,9 @@ export interface FollowUpEligibility {
   index_visit_id?: string | null
   index_visit_date?: string | null
   days_since?: number | null
+  /** HMS-R053: the package or health card that pays for it, or for part of it, and what is left before GST. */
+  covered_by?: string | null
+  to_pay?: string | null
 }
 
 export interface PatientScreenSetting {

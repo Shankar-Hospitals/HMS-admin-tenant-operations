@@ -33,7 +33,7 @@ from app.models.tenant.invoice import CLOSED_INVOICE_STATUSES, Invoice
 from app.models.tenant.patient import Patient
 from app.models.tenant.queue_token import QueueToken
 from app.models.tenant.visit import Visit, VisitStatus
-from app.services import billing_controls, follow_up, tariff
+from app.services import billing_controls, covers, follow_up, tariff
 from app.services.appointment_status import actor_id, can_transition, set_status
 from app.services.audit_service import record_audit
 from app.services.invoice_lines import (
@@ -172,6 +172,7 @@ async def _reprice(session: AsyncSession, visit: Visit, doctor: Doctor, patient:
     follow = await follow_up.apply_at_check_in(session, visit.patient_id, doctor, requested=False, now=now)
     waived = follow.eligible and fee > 0
     visit.follow_up_of_visit_id = follow.index_visit_id if waived else None
+    await covers.release(session, visit)
 
     bills = [b for b in await _live_bills(session, visit) if b.source == VISIT_BILL_SOURCE]
     for bill in bills:
@@ -186,17 +187,19 @@ async def _reprice(session: AsyncSession, visit: Visit, doctor: Doctor, patient:
         bill.razorpay_order_id = None
         settled_free = bill.status == "paid" and d(bill.paid_amount) == 0
         paid, others = d(bill.paid_amount), sum((d(li.total) for li in lines if li is not line), ZERO)
-        new = await consultation_line(session, doctor, fee, waived=waived and paid == 0)
-        if not waived and not settled_free:       # an approved discount stays with the patient
+        cover = None if waived or fee <= 0 else await covers.use(session, visit, doctor, fee)
+        free = waived or (cover is not None and cover.discount >= fee)
+        new = await consultation_line(session, doctor, fee, waived=waived and paid == 0, cover=None if free and paid > 0 else cover)
+        if not waived and cover is None and not settled_free and not (line.details or {}).get("cover"):       # an approved discount stays with the patient
             new.discount = min(d(line.discount), d(new.rate))
-        charge = ZERO if waived else compute_line(new).total
+        charge = ZERO if free else compute_line(new).total
         refund = max(paid - others - charge, ZERO)
         if refund > 0:      # keep the bill at what was collected, so that a credit note can return the difference
             keep = paid - others if d(new.gst_rate) == 0 else d(line.rate)
             new.rate, new.discount = keep, ZERO
         await replace_line(session, bill, line, new)
         if paid == 0 and d(bill.total) == 0:
-            bill.status, bill.payment_method, bill.paid_at = "paid", "follow_up" if waived else None, now
+            bill.status, bill.payment_method, bill.paid_at = "paid", "follow_up" if waived else cover.method if cover else None, now
             visit.billing_completed_at = now
         elif settled_free or d(bill.total) > paid:
             bill.paid_at = visit.billing_completed_at = None

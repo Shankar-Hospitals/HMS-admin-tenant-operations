@@ -20,6 +20,7 @@ import { useAuthStore } from '@/features/auth/authStore'
 import BillingHome from './BillingHome'
 import { ProceduresToBill } from '@/features/procedures/ProcedurePanels'
 import LabTestsToBill from '@/features/lab/LabTestsToBill'
+import PatientPackages from './PatientPackages'
 import OpinionDesk from '@/features/opinions/OpinionDesk'
 import PatientHeader from '@/components/shared/PatientHeader'
 import StatusBadge from '@/components/shared/StatusBadge'
@@ -202,6 +203,7 @@ function VisitBilling({ visitId }: { visitId: string }) {
           <p className="text-green-700 text-sm mb-1">
             {invoice.payment_method === 'follow_up'
               ? <span className="font-semibold">Free follow-up — consultation fee waived</span>
+              : (invoice.payment_method === 'package' || invoice.payment_method === 'card') ? <span className="font-semibold">{invoice.payment_method === 'package' ? 'Part of a check-up package' : 'Free with the health card'}: nothing to pay</span>
               : <>₹{invoice.total.toFixed(2)} paid</>
             }
           </p>
@@ -225,6 +227,7 @@ function VisitBilling({ visitId }: { visitId: string }) {
       {(step === 'paid' || step === 'closed') && invoice && <BillSummary invoice={invoice} />}
 
       <LabTestsToBill visitId={visitId} />
+      {visit?.patient_id && <PatientPackages patientId={visit.patient_id} />}
       {step === 'build' && <ProceduresToBill visitId={visitId} />}
       {step === 'build' && <OpinionDesk visitId={visitId} />}
 

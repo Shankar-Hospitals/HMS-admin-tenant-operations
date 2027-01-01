@@ -48,6 +48,9 @@ class LabOrder(Base):
     cancelled_at: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True), nullable=True)
     cancelled_by: Mapped[Optional[uuid.UUID]] = mapped_column(nullable=True)
     cancel_reason: Mapped[Optional[str]] = mapped_column(String(500), nullable=True)
+    # A-31: the tests of a check-up package, paid with the package's bill
+    patient_package_id: Mapped[Optional[uuid.UUID]] = mapped_column(
+        ForeignKey("patient_packages.id", name="fk_lab_orders_patient_package", use_alter=True), nullable=True)
 
 
 class LabResult(Base):

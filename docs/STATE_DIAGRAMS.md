@@ -333,6 +333,33 @@ stateDiagram-v2
     }
 ```
 
+## Packages, health cards and months of doctor share (HMS-R053)
+
+The state of a package or card a patient bought is not stored: it follows from its bill.
+
+```mermaid
+stateDiagram-v2
+    state "check-up package" as P {
+        [*] --> unpaid: sold on a bill
+        unpaid --> paid: bill paid in full, its parts can start
+        unpaid --> ended: bill cancelled
+        paid --> ended: charge credited in full
+    }
+    state "health card" as C {
+        [*] --> c_unpaid: sold on a bill
+        c_unpaid --> later: paid, an older card still runs
+        c_unpaid --> active: paid
+        later --> active: first day
+        active --> expired: last day passed
+    }
+    state "month of doctor share" as M {
+        [*] --> open
+        open --> closed: finance closes it, the month is over and the one before is closed
+    }
+```
+
+A package past `valid_until` stays `paid`: only its consultations stop being free. A closed month is never opened again.
+
 ## Patient merge state (A-52)
 
 ```mermaid
