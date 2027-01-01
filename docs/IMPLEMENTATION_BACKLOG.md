@@ -551,9 +551,9 @@ Review document: https://claude.ai/artifact/HqTKTn9bQqjFWprGanEZfw
 | 13 | A-52 Patient merge | before ER |
 | 14 | A-53 Follow-up recall list | before ER |
 | 15 | A-54 Clinical reports (top diagnoses, chronic-disease registers) | before ER |
-| 16 | A-55 AI ambient scribe pilot | after cutover |
-| 17 | A-56 AI patient-friendly visit summary | after cutover |
-| 18 | A-57 AI ICD-10 code suggestion | after cutover |
+| 16 | A-55 AI ambient scribe pilot | in backlog order (HMS-R066, Release 5) |
+| 17 | A-56 AI patient-friendly visit summary | in backlog order (HMS-R066, Release 5) |
+| 18 | A-57 AI ICD-10 code suggestion | in backlog order (HMS-R066, Release 5) |
 | 19 | A-58 Patient screen in OPD rooms: name, timer and prescription | requested 24 Dec |
 | 20 | A-59 Approved picture library for the patient screen | after A-58 |
 | 21 | A-60 Local model that suggests a picture from the notes | after A-59 |
@@ -754,19 +754,21 @@ Done (no migration). Acceptance criteria, covered by `backend/tests/test_clinica
   (start → completion) as median, mean and 90th percentile minutes with the number measured; return within
   72 hours = visits whose patient had a completed consultation in the 72 hours before, as a count and rate.
 
-### [ ] A-55 AI ambient scribe pilot — after cutover
+### [ ] A-55 AI ambient scribe pilot — in backlog order (HMS-R066)
+**Timing (decision 1 Jan 2027):** the AI items A-55 to A-57 are built when their turn comes in the backlog
+(HMS-R066, Release 5). They do not wait for the MocDoc cutover.
 **Decision needed before start:** vendor or model, data processing agreement, data residency, and the doctors
 in the pilot. Needs acceptance criteria written first. Direction: with recorded patient consent (A-48), audio of
 the consultation is transcribed and drafted into complaint, history, examination, diagnosis and advice through
 the outbox and worker; the doctor edits and completes as today; the record marks AI-drafted fields; audio is
 deleted after drafting. Pilot with 2–3 doctors for 4 weeks, measuring time per consult and edit rate.
 
-### [ ] A-56 AI patient-friendly visit summary — after cutover
+### [ ] A-56 AI patient-friendly visit summary — in backlog order (HMS-R066)
 Needs acceptance criteria written first. Direction: worker drafts a plain-language summary (English and the
 second language) from the completed consultation; the doctor approves before it is sent; delivery through the
 template registry as a document link, never as a free-text message body.
 
-### [ ] A-57 AI ICD-10 code suggestion — after cutover
+### [ ] A-57 AI ICD-10 code suggestion — in backlog order (HMS-R066)
 Needs acceptance criteria written first. Direction: suggest up to 3 ICD-10 codes from the diagnosis text,
 shown beside the existing ICD-10 search; the doctor must pick; accepted vs ignored suggestions are logged
 for quality review.

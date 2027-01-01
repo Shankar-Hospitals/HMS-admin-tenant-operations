@@ -1690,7 +1690,7 @@ Priority: P0 must be fixed before the stage it blocks, P1 next, P2 useful, P3 la
 | --- | --- |
 | Existing backlog ID | A-55, A-56, A-57 |
 | Module | AI |
-| Finding | Planned after cutover. |
+| Finding | Built in backlog order (Release 5); not tied to the MocDoc cutover (decision 1 Jan 2027). |
 | Evidence | Backlog items open; A-60 local model is live. |
 | Business impact | Saves typing. |
 | Priority | P3 |
