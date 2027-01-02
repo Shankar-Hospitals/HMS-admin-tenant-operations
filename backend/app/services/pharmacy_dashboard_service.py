@@ -183,17 +183,18 @@ async def dashboard_cards(
 
     expiry_counts: dict[str, int] = {}
     for label, lower, upper in (("0_30", None, 30), ("31_60", 31, 60), ("61_90", 61, 90)):
-        conditions = [*inventory_scope, InventoryBatch.available_quantity + InventoryBatch.reserved_quantity > 0, InventoryBatch.expiry_date <= business_date + timedelta(days=upper)]
+        conditions = [*inventory_scope, InventoryBatch.available_quantity > 0, InventoryBatch.expiry_date <= business_date + timedelta(days=upper)]
         if lower is not None:
             conditions.append(InventoryBatch.expiry_date >= business_date + timedelta(days=lower))
         expiry_counts[label] = await session.scalar(select(func.count()).select_from(InventoryBatch).where(*conditions)) or 0
 
+    # Held (reserved) stock is part of available_quantity: free + held = everything on the shelf.
     valuations = (await session.execute(select(
-        func.coalesce(func.sum(InventoryBatch.available_quantity * InventoryBatch.purchase_rate), 0),
+        func.coalesce(func.sum((InventoryBatch.available_quantity - InventoryBatch.reserved_quantity) * InventoryBatch.purchase_rate), 0),
         func.coalesce(func.sum(InventoryBatch.reserved_quantity * InventoryBatch.purchase_rate), 0),
-        func.coalesce(func.sum((InventoryBatch.available_quantity + InventoryBatch.reserved_quantity) * InventoryBatch.purchase_rate), 0),
+        func.coalesce(func.sum(InventoryBatch.available_quantity * InventoryBatch.purchase_rate), 0),
     ).where(*inventory_scope))).one()
-    unvalued_quantity = await session.scalar(select(func.coalesce(func.sum(InventoryBatch.available_quantity + InventoryBatch.reserved_quantity), 0)).where(
+    unvalued_quantity = await session.scalar(select(func.coalesce(func.sum(InventoryBatch.available_quantity), 0)).where(
         *inventory_scope, InventoryBatch.purchase_rate.is_(None)
     )) or 0
     outside = (await session.execute(select(
@@ -315,7 +316,7 @@ async def recalculate_alerts(
     for batch in inventory:
         stock_key = (batch.pharmacy_location_id, batch.medicine_id)
         stock_by_subject[stock_key] = stock_by_subject.get(stock_key, Decimal("0")) + _decimal(batch.available_quantity)
-        physical_quantity = _decimal(batch.available_quantity) + _decimal(batch.reserved_quantity)
+        physical_quantity = _decimal(batch.available_quantity)
         if physical_quantity > 0 and batch.expiry_date and batch.expiry_date <= business_date + timedelta(days=horizon):
             days_remaining = (batch.expiry_date - business_date).days
             key = _alert_key("EXPIRY", batch.pharmacy_location_id, str(batch.id))
@@ -484,8 +485,8 @@ async def report_rows(
             inventory_conditions.append(InventoryBatch.medicine_id == medicine_id)
         current_rows = (await session.execute(select(
             InventoryBatch.medicine_id,
-            func.coalesce(func.sum(InventoryBatch.available_quantity + InventoryBatch.reserved_quantity), 0),
-            func.coalesce(func.sum((InventoryBatch.available_quantity + InventoryBatch.reserved_quantity) * InventoryBatch.purchase_rate), 0),
+            func.coalesce(func.sum(InventoryBatch.available_quantity), 0),
+            func.coalesce(func.sum(InventoryBatch.available_quantity * InventoryBatch.purchase_rate), 0),
         ).where(*inventory_conditions).group_by(InventoryBatch.medicine_id))).all()
         movement_conditions = [
             PharmacyDispense.tenant_id == tenant_id, PharmacyDispense.facility_id == facility_id,
@@ -573,7 +574,7 @@ async def report_rows(
         if status:
             conditions.append(model.status == status)
         if report == "expiry":
-            conditions.extend((model.expiry_date <= end_date, model.available_quantity + model.reserved_quantity > 0))
+            conditions.extend((model.expiry_date <= end_date, model.available_quantity > 0))
     elif report in {"stock-ledger", "stock-adjustments"}:
         model = StockTransaction
         conditions = [model.tenant_id == tenant_id, model.facility_id == facility_id, model.created_at >= start, model.created_at < end]

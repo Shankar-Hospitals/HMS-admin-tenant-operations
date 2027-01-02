@@ -1168,6 +1168,10 @@ did it. A correction needs a reason and the approval of another person, and then
 administrator sets who may sell at the retail counter, and the limits for outside prescriptions, in Pharmacy Setup. Substitutes were
 already part of the dispensing window (HMS-R013). Migration 0156; `backend/tests/test_stock_screens_r056.py`.
 
+**Held stock counted once.** Inventory counts and the pharmacy dashboard (value, expiry, movement) added held stock to the
+balance, although `reserved_quantity` is part of `available_quantity`. A full shelf then showed a shortage. Counts that are
+open during the update are corrected when they are applied, because the variance is taken from the saved balance.
+
 ## Track A — Billing (weeks 3–6)
 
 ### [ ] A-13 Service/tariff master and rate plans — week 3

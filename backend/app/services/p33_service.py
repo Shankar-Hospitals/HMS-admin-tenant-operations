@@ -215,15 +215,14 @@ async def start_count(
     for batch in batches:
         available = _decimal(batch.available_quantity)
         reserved = _decimal(batch.reserved_quantity)
-        system = available + reserved
         session.add(CountDetail(
             count_id=count.id, inventory_batch_id=batch.id, medicine_id=batch.medicine_id,
-            batch_number=batch.batch_number, system_quantity=system, available_quantity=available,
+            batch_number=batch.batch_number, system_quantity=available, available_quantity=available,
             reserved_quantity=reserved, unit_cost=batch.purchase_rate, classifications=[],
         ))
         batch.frozen_by_count_id = count.id
         batch.frozen_at = now
-        expected += system
+        expected += available
     count.status = "IN_PROGRESS"
     count.started_by = actor
     count.started_at = now
@@ -247,8 +246,17 @@ async def _is_repeated(session: AsyncSession, count: StockCount, detail: CountDe
     return int(prior or 0) >= count.repeated_variance_trigger
 
 
+def _on_shelf(detail: CountDetail) -> Decimal:
+    """What should be on the shelf. Held stock is part of the balance, never on top of it.
+
+    Read from the balance saved at the start, not from ``system_quantity``: counts started before January 2027
+    saved the held stock twice there.
+    """
+    return _decimal(detail.available_quantity)
+
+
 async def _classify(session: AsyncSession, count: StockCount, detail: CountDetail, physical: Decimal) -> None:
-    system = _decimal(detail.system_quantity)
+    system = _on_shelf(detail)
     variance = physical - system
     percent = Decimal("0") if system == 0 else abs(variance) / system * Decimal("100")
     flags: list[str] = []
@@ -327,7 +335,7 @@ async def add_unexpected_stock(
     ).with_for_update())
     if batch is None:
         raise P33NotFoundError("Unexpected inventory batch not found")
-    if _decimal(batch.available_quantity) + _decimal(batch.reserved_quantity) != 0:
+    if _decimal(batch.available_quantity) != 0:
         raise P33ValidationError("Unexpected stock must have a zero system quantity")
     if batch.frozen_by_count_id not in {None, count.id}:
         raise P33ConflictError("The unexpected batch is frozen by another count")
@@ -489,7 +497,7 @@ async def record_recount_detail(
         raise P33ConflictError("Recount detail version conflict")
     detail = await session.get(CountDetail, detail_id)
     value.physical_quantity = physical_quantity
-    value.variance_quantity = physical_quantity - _decimal(detail.system_quantity)
+    value.variance_quantity = physical_quantity - _on_shelf(detail)
     value.variance_reason = variance_reason
     value.counted_by = actor
     value.counted_at = datetime.now(timezone.utc)
@@ -613,7 +621,7 @@ async def apply_count(
         physical = effective[detail.id]
         if physical < _decimal(detail.reserved_quantity):
             raise P33ConflictError("Adjustment would reduce physical stock below reserved quantity")
-        variance = physical - _decimal(detail.system_quantity)
+        variance = physical - _on_shelf(detail)
         if variance == 0:
             continue
         batch = batches[detail.inventory_batch_id]

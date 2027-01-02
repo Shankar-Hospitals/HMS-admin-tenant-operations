@@ -9,7 +9,7 @@ const auth = vi.hoisted(() => ({ user: { id: 'counter-1', role: 'pharmacist' } a
 vi.mock('@/features/auth/authStore', () => ({ useAuthStore: (selector: (state: { user: typeof auth.user }) => unknown) => selector({ user: auth.user }) }))
 vi.mock('@/services/p33Service', () => ({ p33Service: { locations: vi.fn(), batches: vi.fn(), counts: vi.fn(), count: vi.fn(), create: vi.fn(), start: vi.fn(), record: vi.fn(), addUnexpected: vi.fn(), submit: vi.fn(), requestRecount: vi.fn(), startRecount: vi.fn(), recordRecount: vi.fn(), resubmit: vi.fn(), approve: vi.fn(), apply: vi.fn(), cancel: vi.fn() } }))
 const service = vi.mocked(p33Service)
-const base: StockCount = { id: 'count-1', pharmacy_location_id: 'location-1', status: 'IN_PROGRESS', count_type: 'PARTIAL', reference_key: 'SC-001', selected_batch_ids: ['batch-1'], quantity_tolerance_percent: '0.500', expected_total_quantity: '11.000', physical_total_quantity: '0.000', variance_quantity: '0.000', total_items_counted: 0, total_variance_items: 0, recount_count: 0, initiated_by: 'counter-1', created_at: '2026-09-01T00:00:00Z', details: [{ id: 'detail-1', count_id: 'count-1', inventory_batch_id: 'batch-1', medicine_id: 'medicine-1', batch_number: 'P33-B1', system_quantity: '11.000', available_quantity: '10.000', reserved_quantity: '1.000', unit_cost: '20.00', classifications: [], is_unexpected: false, version: 1 }], recounts: [], history: [{ action: 'START', resource_type: 'stock_count', resource_id: 'count-1', timestamp: '2026-09-01T00:01:00Z' }] }
+const base: StockCount = { id: 'count-1', pharmacy_location_id: 'location-1', status: 'IN_PROGRESS', count_type: 'PARTIAL', reference_key: 'SC-001', selected_batch_ids: ['batch-1'], quantity_tolerance_percent: '0.500', expected_total_quantity: '10.000', physical_total_quantity: '0.000', variance_quantity: '0.000', total_items_counted: 0, total_variance_items: 0, recount_count: 0, initiated_by: 'counter-1', created_at: '2026-09-01T00:00:00Z', details: [{ id: 'detail-1', count_id: 'count-1', inventory_batch_id: 'batch-1', medicine_id: 'medicine-1', batch_number: 'P33-B1', system_quantity: '10.000', available_quantity: '10.000', reserved_quantity: '1.000', unit_cost: '20.00', classifications: [], is_unexpected: false, version: 1 }], recounts: [], history: [{ action: 'START', resource_type: 'stock_count', resource_id: 'count-1', timestamp: '2026-09-01T00:01:00Z' }] }
 const renderPage = () => render(<QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false }, mutations: { retry: false } } })}><InventoryCountPage /></QueryClientProvider>)
 
 beforeEach(() => {
@@ -37,6 +37,13 @@ describe('P33 inventory count workflow', () => {
     await userEvent.setup().click(await screen.findByLabelText(/P33-B1/))
     await userEvent.setup().click(create)
     await waitFor(() => expect(service.create).toHaveBeenCalledWith(expect.objectContaining({ count_type: 'PARTIAL', selected_batch_ids: ['batch-1'] }), expect.any(String)))
+  })
+
+  it('shows held stock as part of the system quantity, never on top of it', async () => {
+    renderPage(); await userEvent.setup().click(await screen.findByText('SC-001'))
+    const row = (await screen.findByLabelText('Physical quantity P33-B1')).closest('tr')!
+    expect(row.cells[1]).toHaveTextContent('10.000')
+    expect(row).toHaveTextContent('1 held for patients or transfers, still on the shelf')
   })
 
   it('records physical quantity with the optimistic version and suppresses duplicate clicks', async () => {

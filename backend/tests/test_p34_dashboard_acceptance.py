@@ -77,6 +77,23 @@ async def test_business_date_timezone_and_facility_isolated_dashboard(context):
 
 
 @pytest.mark.asyncio(loop_scope="module")
+async def test_held_stock_is_counted_once_in_value_and_movement(context):
+    session, batch = context["session"], context["own_batch"]
+    batch.reserved_quantity = Decimal("2")  # 2 of the 5 are held
+    await session.flush()
+    place = {"tenant_id": context["tenant"], "facility_id": context["facility"], "pharmacy_location_id": None, "timezone_name": "Asia/Kolkata"}
+    try:
+        value = (await dashboard_cards(session, **place, financial_data_visible=True))["cards"]["inventory_valuation"]
+        assert (value["available"], value["reserved"], value["total_physical"]) == (Decimal("37.02"), Decimal("24.68"), Decimal("61.70"))
+        today = date.today()
+        movement = await report_rows(session, report="inventory-movement", **place, start_date=today - timedelta(days=90), end_date=today, page=1, page_size=50)
+        assert movement["items"][0]["current_inventory_quantity"] == Decimal("5.000")
+    finally:
+        await session.rollback()
+        await session.execute(text(f'SET search_path TO "{context["schema"]}", public'))
+
+
+@pytest.mark.asyncio(loop_scope="module")
 async def test_reports_filter_isolate_validate_and_classify(context):
     today = date.today()
     stock = await report_rows(context["session"], report="current-stock", tenant_id=context["tenant"], facility_id=context["facility"], pharmacy_location_id=context["location"], timezone_name="UTC", start_date=today - timedelta(days=30), end_date=today, page=1, page_size=50, batch_number="OWN")
