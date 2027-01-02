@@ -212,7 +212,7 @@ async def test_partial_internal_fulfillment_preserves_shortage_and_reservation(v
     batch = InventoryBatch(
         tenant_id=tenant_id, facility_id=facility_id, pharmacy_location_id=location.id,
         medicine_id=prescription_item.medicine_product_id, batch_number="PARTIAL-BATCH",
-        expiry_date=date(2027, 1, 1), purchase_rate=Decimal("5"), mrp=Decimal("6"),
+        expiry_date=date(2099, 1, 1), purchase_rate=Decimal("5"), mrp=Decimal("6"),
         received_quantity=Decimal("6"), available_quantity=Decimal("6"), reserved_quantity=Decimal("6"), status="ACTIVE",
     )
     item = PharmacyDispenseItem(
@@ -399,7 +399,7 @@ async def test_resolve_billable_lines_uses_allocated_batch_mrp(validation_sessio
     )
     batch = InventoryBatch(
         tenant_id=tenant_id, facility_id=facility_id, pharmacy_location_id=location.id,
-        medicine_id=uuid.uuid4(), batch_number="PRICE-BATCH", expiry_date=date(2027, 1, 1),
+        medicine_id=uuid.uuid4(), batch_number="PRICE-BATCH", expiry_date=date(2099, 1, 1),
         purchase_rate=Decimal("40"), mrp=Decimal("55"), received_quantity=Decimal("6"),
         available_quantity=Decimal("0"), reserved_quantity=Decimal("6"), status="ACTIVE",
     )
@@ -481,7 +481,7 @@ async def test_confirm_dispense_consumes_reservation_and_is_idempotent(validatio
     )
     batch = InventoryBatch(
         tenant_id=tenant_id, facility_id=facility_id, pharmacy_location_id=location.id,
-        medicine_id=product_id, batch_number="CONFIRM-BATCH", expiry_date=date(2027, 1, 1),
+        medicine_id=product_id, batch_number="CONFIRM-BATCH", expiry_date=date(2099, 1, 1),
         purchase_rate=Decimal("5"), mrp=Decimal("6"), received_quantity=Decimal("5"),
         available_quantity=Decimal("5"), reserved_quantity=Decimal("5"), status="ACTIVE",
     )
@@ -569,7 +569,7 @@ async def test_paid_invoice_authorizes_billing_without_stock_deduction(validatio
     await validation_session.flush()
     batch = InventoryBatch(
         tenant_id=tenant_id, facility_id=facility_id, pharmacy_location_id=location.id,
-        medicine_id=uuid.uuid4(), batch_number="AUTH-BATCH", expiry_date=date(2027, 1, 1),
+        medicine_id=uuid.uuid4(), batch_number="AUTH-BATCH", expiry_date=date(2099, 1, 1),
         purchase_rate=Decimal("5"), mrp=Decimal("6"), received_quantity=Decimal("3"),
         available_quantity=Decimal("3"), reserved_quantity=Decimal("3"), status="ACTIVE",
     )
@@ -645,7 +645,7 @@ async def test_unpaid_invoice_cannot_authorize_stock_consumption(validation_sess
     await validation_session.flush()
     batch = InventoryBatch(
         tenant_id=tenant_id, facility_id=facility_id, pharmacy_location_id=location.id,
-        medicine_id=uuid.uuid4(), batch_number="UNPAID-BATCH", expiry_date=date(2027, 1, 1),
+        medicine_id=uuid.uuid4(), batch_number="UNPAID-BATCH", expiry_date=date(2099, 1, 1),
         purchase_rate=Decimal("5"), mrp=Decimal("6"), received_quantity=Decimal("2"),
         available_quantity=Decimal("2"), reserved_quantity=Decimal("2"), status="ACTIVE",
     )
@@ -724,7 +724,7 @@ async def test_cancel_dispense_releases_reservations_without_stock_deduction(val
     validation_session.add(queue)
     dispense.pharmacy_queue_id = queue.id
     await validation_session.flush()
-    batch = InventoryBatch(tenant_id=tenant_id, facility_id=facility_id, pharmacy_location_id=location.id, medicine_id=uuid.uuid4(), batch_number="CANCEL-BATCH", expiry_date=date(2027, 1, 1), purchase_rate=Decimal("5"), mrp=Decimal("6"), received_quantity=Decimal("2"), available_quantity=Decimal("0"), reserved_quantity=Decimal("2"), status="ACTIVE")
+    batch = InventoryBatch(tenant_id=tenant_id, facility_id=facility_id, pharmacy_location_id=location.id, medicine_id=uuid.uuid4(), batch_number="CANCEL-BATCH", expiry_date=date(2099, 1, 1), purchase_rate=Decimal("5"), mrp=Decimal("6"), received_quantity=Decimal("2"), available_quantity=Decimal("0"), reserved_quantity=Decimal("2"), status="ACTIVE")
     validation_session.add(batch)
     await validation_session.flush()
     item = PharmacyDispenseItem(dispense_id=dispense.id, prescription_item_id=prescription_item.id, prescribed_name_snapshot="Cancel Medicine", prescribed_quantity=Decimal("2"), internal_confirmed_quantity=Decimal("2"), status="FULFILLED")
@@ -786,7 +786,7 @@ async def test_paid_authorized_reservation_is_protected_from_expiry(validation_s
         pharmacy_location_id=location.id,
         medicine_id=uuid.uuid4(),
         batch_number="PROTECTED-BATCH",
-        expiry_date=date(2027, 1, 1),
+        expiry_date=date(2099, 1, 1),
         purchase_rate=Decimal("5"),
         mrp=Decimal("6"),
         received_quantity=Decimal("2"),
@@ -895,7 +895,7 @@ async def test_paid_pre_dispense_refund_releases_reservation_without_stock_deduc
         pharmacy_location_id=location.id,
         medicine_id=uuid.uuid4(),
         batch_number="REFUND-BATCH",
-        expiry_date=date(2027, 1, 1),
+        expiry_date=date(2099, 1, 1),
         purchase_rate=Decimal("5"),
         mrp=Decimal("6"),
         received_quantity=Decimal("2"),
@@ -1007,7 +1007,7 @@ async def test_expired_reservation_ends_the_dispense_and_reopens_the_order(valid
         pharmacy_location_id=location.id,
         medicine_id=uuid.uuid4(),
         batch_number="EXPIRE-BATCH",
-        expiry_date=date(2027, 1, 1),
+        expiry_date=date(2099, 1, 1),
         purchase_rate=Decimal("5"),
         mrp=Decimal("6"),
         received_quantity=Decimal("2"),

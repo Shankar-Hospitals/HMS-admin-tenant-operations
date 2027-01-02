@@ -65,7 +65,17 @@ export interface PharmacyLocation {
   location_code: string
 }
 
+/** In days. HMS accepts at most 30 for ordinary and 7 for controlled medicines. */
+export interface RetailLimits { non_controlled_validity_days: number; non_controlled_max_supply_days: number; controlled_validity_days: number; controlled_max_supply_days: number }
+export interface RetailSeller { user_id: string; full_name: string; pharmacy_location_ids: string[] }
+
 export const pharmacyRetailService = {
+  limits: () => apiClient.get<RetailLimits>('/pharmacy/retail/configuration').then(response => response.data),
+  saveLimits: (limits: RetailLimits) => apiClient.put<RetailLimits>('/pharmacy/retail/configuration', limits).then(response => response.data),
+  sellers: () => apiClient.get<RetailSeller[]>('/pharmacy/retail/authorizations').then(response => response.data),
+  allow: (user_id: string, pharmacy_location_id: string, allowed: boolean): Promise<unknown> => allowed
+    ? apiClient.post('/pharmacy/retail/authorizations', { user_id, pharmacy_location_id })
+    : apiClient.delete(`/pharmacy/retail/authorizations/${user_id}/${pharmacy_location_id}`),
   locations: () => apiClient.get<PharmacyLocation[]>('/pharmacy/inventory/locations').then(response => response.data),
   search: (pharmacyLocationId: string, query: string) => apiClient.get<RetailMedicine[]>('/pharmacy/retail/medicines', { params: { pharmacy_location_id: pharmacyLocationId, q: query } }).then(response => response.data),
   create: (payload: RetailSaleInput, idempotencyKey: string) => apiClient.post<RetailSale>('/pharmacy/retail/sales', payload, { headers: { 'Idempotency-Key': idempotencyKey } }).then(response => response.data),

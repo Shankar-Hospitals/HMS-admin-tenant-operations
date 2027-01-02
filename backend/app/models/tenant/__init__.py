@@ -69,6 +69,7 @@ from app.models.tenant.route import Route
 from app.models.tenant.pharmacy_location import PharmacyLocation
 from app.models.tenant.inventory_batch import InventoryBatch
 from app.models.tenant.stock_transaction import StockTransaction
+from app.models.tenant.stock_adjustment_request import StockAdjustmentRequest
 from app.models.tenant.pharmacy_dispense import PharmacyDispense, PharmacyDispenseAllocation, PharmacyDispenseItem, PharmacyStockReservation
 from app.models.tenant.pharmacy_retail_sale import PharmacistLocationAuthorization, PharmacyRetailConfiguration, PharmacyRetailInvoice, PharmacyRetailPayment, PharmacyRetailReturn, PharmacyRetailReturnAllocation, PharmacyRetailSale, PharmacyRetailSaleAllocation, PharmacyRetailSaleItem
 from app.models.tenant.requisition import Requisition
@@ -180,6 +181,7 @@ __all__ = [
     "PharmacyLocation",
     "InventoryBatch",
     "StockTransaction",
+    "StockAdjustmentRequest",
     "PharmacyDispense",
     "PharmacyDispenseItem",
     "PharmacyDispenseAllocation",

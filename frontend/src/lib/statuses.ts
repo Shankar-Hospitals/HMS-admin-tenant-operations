@@ -122,6 +122,7 @@ const KINDS = {
     not_started: ['Not started', 'neutral'],
     acknowledged: ['Acknowledged', 'active'],
   },
+  adjustment: { pending: ['Waiting for approval', 'waiting'], approved: ['Approved', 'done'], rejected: ['Refused', 'stopped'], withdrawn: ['Withdrawn', 'neutral'] },
   count: {
     submitted: ['Waiting for review', 'waiting'],
     recount_required: ['Recount needed', 'waiting'],

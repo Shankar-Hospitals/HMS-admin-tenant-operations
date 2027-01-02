@@ -17,6 +17,15 @@ def _to_decimal(value: Any) -> Decimal:
     return Decimal(str(value))
 
 
+# The stock left the balance when it was quarantined; these rows only say what became of it.
+OFF_BALANCE_TYPES = ("QUARANTINE_DISPOSAL", "RECALL_SUPPLIER_RETURN", "RECALL_DISPOSAL")
+
+
+def moves_balance():
+    """Ledger rows that add up to the balance of a batch."""
+    return StockTransaction.transaction_type.not_in(OFF_BALANCE_TYPES)
+
+
 async def create_inventory_from_grn_item(
     session: AsyncSession,
     *,
@@ -130,6 +139,7 @@ async def _sync_inventory_batch_balance(
             StockTransaction.inventory_batch_id == inventory_batch_id,
             StockTransaction.tenant_id == batch.tenant_id,
             StockTransaction.facility_id == batch.facility_id,
+            moves_balance(),
         )
     )
     batch.available_quantity = _to_decimal(result or 0)
@@ -160,6 +170,7 @@ async def reconcile_inventory_batch(
             StockTransaction.inventory_batch_id == inventory_batch_id,
             StockTransaction.tenant_id == batch.tenant_id,
             StockTransaction.facility_id == batch.facility_id,
+            moves_balance(),
         )
     )
     cached_balance = _to_decimal(batch.available_quantity or 0)
@@ -171,6 +182,22 @@ async def reconcile_inventory_batch(
         "difference": cached_balance - ledger_balance,
         "is_consistent": cached_balance == ledger_balance,
     }
+
+
+async def check_adjustable(session: AsyncSession, batch: InventoryBatch, adjustment: Decimal, as_of_date: date | None = None) -> None:
+    """Raise ValueError when this batch cannot be corrected by this signed quantity."""
+    assert_inventory_batch_not_frozen(batch)
+    if batch.status != "ACTIVE":
+        raise ValueError("Inventory batch is not active")
+    if batch.expiry_date is not None and batch.expiry_date < (as_of_date or await hospital_today(session)):
+        raise ValueError("Cannot adjust expired inventory batch")
+    if adjustment == 0:
+        raise ValueError("Adjustment quantity cannot be zero")
+    left = _to_decimal(batch.available_quantity or 0) + adjustment
+    if left < 0:
+        raise ValueError("Adjustment exceeds available stock")
+    if adjustment < 0 and left < _to_decimal(batch.reserved_quantity or 0):
+        raise ValueError("Part of this stock is held for patients or a transfer: release it first")
 
 
 async def record_stock_adjustment(
@@ -206,19 +233,10 @@ async def record_stock_adjustment(
     )
     if batch is None:
         raise ValueError("Inventory batch not found")
-    assert_inventory_batch_not_frozen(batch)
-    if batch.status != "ACTIVE":
-        raise ValueError("Inventory batch is not active")
-    if batch.expiry_date is not None and batch.expiry_date < (as_of_date or await hospital_today(session)):
-        raise ValueError("Cannot adjust expired inventory batch")
-
     adjustment = _to_decimal(quantity)
-    if adjustment == 0:
-        raise ValueError("Adjustment quantity cannot be zero")
+    await check_adjustable(session, batch, adjustment, as_of_date)
     previous_balance = _to_decimal(batch.available_quantity or 0)
     new_balance = previous_balance + adjustment
-    if new_balance < 0:
-        raise ValueError("Adjustment exceeds available stock")
 
     transaction = StockTransaction(
         tenant_id=tenant_id,
@@ -262,7 +280,7 @@ async def get_location_medicine_balance(
         filters.append(StockTransaction.facility_id == facility_id)
 
     ledger_result = await session.scalar(
-        select(func.coalesce(func.sum(StockTransaction.quantity), Decimal("0"))).where(*filters)
+        select(func.coalesce(func.sum(StockTransaction.quantity), Decimal("0"))).where(*filters, moves_balance())
     )
 
     batch_filters = [

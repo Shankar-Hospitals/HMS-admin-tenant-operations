@@ -1657,8 +1657,8 @@ The web app sends `X-Session-Cookie: 1` with `POST /api/v1/auth/login` and `/aut
 **Packages.** A price-list entry of category `package` with parts is sold as one charge on the visit's bill.
 
 - `GET /api/v1/tariff/services/{id}/package`; `PUT` (hospital_admin): `valid_days` (1 to 730), `parts` (`service_id` of a lab test,
-  a procedure or a doctor's consultation, or `department_id` for a consultation with any of its doctors; `qty`), `doctor_amount`
-  (what a consultant gets per consultation, default 0). Counts for new sales; packages sold keep what they were sold with. Without
+  a procedure or a doctor's consultation, or `department_id` for a consultation with any of its doctors; `qty`), and what a consultant
+  gets per consultation: `doctor_amount` (default 0) or `doctor_less` (the doctor's usual fee less this percentage). Counts for new sales; packages sold keep what they were sold with. Without
   parts the entry stays a plain charge.
 - Billing it (`source: "package"` line) orders the lab tests and procedures. Nothing of it starts before the bill is paid in full.
   Consultations are free at check-in until `valid_until`; afterwards they cost the normal fee, tests and procedures still go on.
@@ -1691,11 +1691,34 @@ What covers a consultation is decided in this order: free follow-up, package, he
 
 The full consultation fees go to the doctor until they reach `monthly_amount`; of every fee after that the hospital keeps its part.
 With `guaranteed`, a month that is over and did not reach the amount is filled up to it. Example: 50,000 a month, fee 1,000, hospital
-250: 50 patients in full, then 750 each. Procedures the doctor did and consultations inside packages come on top.
+250: 50 patients in full, then 750 each. A consultation inside a package brings what is set for the package; it counts towards
+`monthly_amount`, and the hospital keeps no further part of it. Procedures the doctor did come on top.
 The full fee counts: without GST, before any discount, also of a health card. A charge counts in the month in which both the
 work is done and the patient has paid what was asked. Free follow-ups, fees waived in full, lab tests and medicines never count (code of
 medical ethics 6.4). A charge credited in full later is taken back in that month, by what it had brought in its own; a partial
 refund does not change the share.
+
+## Stock, movements and corrections (HMS-R056)
+
+`facility_id` comes from the token and no longer has to be sent. All lists take `page`.
+
+- `GET /api/v1/pharmacy/inventory/batches?pharmacy_location_id=` (PHARMACY_INVENTORY_VIEW): new `q` (medicine, code or batch number). Each
+  batch also has `medicine_name`, `is_being_counted` and `ledger_difference`: the balance minus what its movements add up to; 0 is right.
+- `GET /api/v1/pharmacy/inventory/ledger?pharmacy_location_id=` (PHARMACY_STOCK_LEDGER_VIEW): new `day_from`, `day_to` (the hospital's days).
+  Each movement also has `medicine_name`, `batch_number`, `performed_by_name` and, for a correction, `approved_by_name`.
+- `POST /api/v1/pharmacy/inventory/adjustments` (PHARMACY_STOCK_ADJUST_REQUEST: pharmacist, store_manager, hospital_admin):
+  `inventory_batch_id`, `quantity` (signed), `reason` (3 to 255 letters), `reference_id`. **Changed:** it asks for a correction (`PENDING`) and
+  moves no stock. 409 when one of this batch waits already; 422 when the batch is expired, counted, not active, or would fall below
+  what is held.
+- `GET .../adjustments?pharmacy_location_id=&waiting=`: those that wait first, then the newest.
+- `POST .../adjustments/{id}/decision` (PHARMACY_STOCK_ADJUST: store_manager, hospital_admin): `approve`, `note` (needed to refuse). 403 for
+  the person who asked. Approving checks the stock again (409 when it no longer fits) and writes the movement `STOCK_ADJUSTMENT`.
+- `POST .../adjustments/{id}/withdraw`: by the person who asked.
+
+Disposal of stock that was already in quarantine no longer counts a second time in reconciliation and `GET .../balance`.
+
+**Retail counter** (hospital_admin): `GET /api/v1/pharmacy/retail/authorizations` lists the active pharmacists with the locations where they
+may sell; `DELETE .../authorizations/{user_id}/{pharmacy_location_id}` takes it back.
 
 ## File for Tally (HMS-R053: A-33; billing_officer, hospital_admin)
 

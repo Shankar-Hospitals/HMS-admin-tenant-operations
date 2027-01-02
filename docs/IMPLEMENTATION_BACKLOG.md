@@ -1162,6 +1162,12 @@ access token, one hour long, can be read by a script. The nginx site sends a con
 (`infra/nginx/hms-headers.conf`). No migration. Everyone signs in once more within an hour of the update.
 **Open:** a Razorpay payment with the policy switched on.
 
+### [x] HMS-R056 Finish stock control screens
+**Done:** the page Stock and Movements shows every batch, warns when its movements do not add up, and lists each movement with who
+did it. A correction needs a reason and the approval of another person, and then shows in the ledger with both names. An
+administrator sets who may sell at the retail counter, and the limits for outside prescriptions, in Pharmacy Setup. Substitutes were
+already part of the dispensing window (HMS-R013). Migration 0156; `backend/tests/test_stock_screens_r056.py`.
+
 ## Track A — Billing (weeks 3–6)
 
 ### [ ] A-13 Service/tariff master and rate plans — week 3
@@ -1291,6 +1297,8 @@ Website team integrates; API docs and test tenant provided. Done when online boo
   a fixed amount a month that the first full fees go towards, then a part of each fee for the hospital, set per doctor; a share set
   per procedure; the full fee counts, once the work is done and paid; nothing for lab tests or medicines;
   a closed month never changes and later refunds count in their own month; a doctor sees only the own statement.
+  Answers of 2 January 2027: a consultation inside a package counts towards the fixed amount, procedures do not; per package the doctor
+  gets an amount or the usual fee less a percentage (migration 0157).
   Migration 0154; `backend/tests/test_doctor_share_r053.py`.
 - [x] **A-33** Accounting export to Tally (HMS-R053). Acceptance criteria: bills, credit notes, money received and given back per day, in
   balance and equal to the revenue and collection reports; the hospital's own ledger names; no patient in the file; a day imported twice

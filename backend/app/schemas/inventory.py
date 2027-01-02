@@ -1,9 +1,9 @@
 import uuid
 from datetime import date, datetime
 from decimal import Decimal
-from typing import Optional
+from typing import Annotated, Optional
 
-from pydantic import BaseModel, Field, field_validator
+from pydantic import BaseModel, Field, StringConstraints, field_validator, model_validator
 
 
 class PharmacyLocationCreate(BaseModel):
@@ -51,6 +51,10 @@ class InventoryBatchRead(BaseModel):
     status: str
     created_at: datetime
     updated_at: datetime
+    # HMS-R056: for the stock screens
+    medicine_name: Optional[str] = None
+    is_being_counted: bool = False
+    ledger_difference: Optional[Decimal] = Field(None, description="Balance minus what its movements add up to; 0 is right")
 
     model_config = {"from_attributes": True}
 
@@ -71,6 +75,11 @@ class StockTransactionRead(BaseModel):
     reason: Optional[str] = None
     performed_by: Optional[uuid.UUID] = None
     created_at: datetime
+    # HMS-R056: for the stock screens
+    medicine_name: Optional[str] = None
+    batch_number: Optional[str] = None
+    performed_by_name: Optional[str] = None
+    approved_by_name: Optional[str] = Field(None, description="Who approved a stock adjustment")
 
     model_config = {"from_attributes": True}
 
@@ -94,7 +103,40 @@ class InventoryReconciliationRead(BaseModel):
 
 
 class StockAdjustmentCreate(BaseModel):
+    """HMS-R056: asks for a correction. Stock changes when another person approves it."""
+    inventory_batch_id: uuid.UUID
+    quantity: Decimal = Field(max_digits=12, decimal_places=3, description="Above 0 adds stock, below 0 takes it out")
+    reference_id: uuid.UUID = Field(description="Made by the client; sending the same one again asks once")
+    reason: Annotated[str, StringConstraints(strip_whitespace=True, min_length=3, max_length=255)]
+
+
+class StockAdjustmentDecision(BaseModel):
+    approve: bool
+    note: Optional[Annotated[str, StringConstraints(strip_whitespace=True, max_length=255)]] = None
+
+    @model_validator(mode="after")
+    def _say_why_not(self):
+        if not self.approve and not self.note:
+            raise ValueError("Say why it is refused")
+        return self
+
+
+class StockAdjustmentRead(BaseModel):
+    id: uuid.UUID
+    pharmacy_location_id: uuid.UUID
+    medicine_id: uuid.UUID
     inventory_batch_id: uuid.UUID
     quantity: Decimal
-    reference_id: uuid.UUID
+    balance_when_asked: Decimal
     reason: str
+    status: str
+    requested_by: uuid.UUID
+    requested_at: datetime
+    decided_by: Optional[uuid.UUID] = None
+    decided_at: Optional[datetime] = None
+    decision_note: Optional[str] = None
+    stock_transaction_id: Optional[uuid.UUID] = None
+    medicine_name: Optional[str] = None
+    batch_number: Optional[str] = None
+    requested_by_name: Optional[str] = None
+    decided_by_name: Optional[str] = None

@@ -142,6 +142,12 @@ class PharmacistAuthorizationRead(BaseModel):
     model_config = {"from_attributes": True}
 
 
+class RetailPharmacist(BaseModel):
+    user_id: uuid.UUID
+    full_name: str
+    pharmacy_location_ids: list[uuid.UUID]
+
+
 class RetailReturnAllocationCreate(BaseModel):
     sale_allocation_id: uuid.UUID
     quantity: Decimal = Field(gt=0)

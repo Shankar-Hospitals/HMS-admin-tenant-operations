@@ -6,8 +6,8 @@ import json
 import logging
 import uuid
 from decimal import Decimal, ROUND_HALF_UP
-from datetime import datetime, timezone
-from typing import List, Optional
+from datetime import date, datetime, timedelta, timezone
+from typing import Annotated, List, Optional
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Response, status
 from sqlalchemy import and_, func, or_, select
@@ -17,8 +17,8 @@ from sqlalchemy.orm import selectinload
 from app.api.dependencies import get_facility_id
 from app.core.dependencies import ensure_feature_enabled, require_permission, require_role, require_feature
 from app.core.razorpay_service import create_razorpay_order, fetch_order_payments
-from app.services import patient_labels, worklist
-from app.services.hospital_day import hospital_today
+from app.services import patient_labels, stock_adjustments, worklist
+from app.services.hospital_day import hospital_today, start_of_day
 from app.services.razorpay_keys import HOSPITAL, PHARMACY, account_for, department_account, tenant_razorpay_keys
 from app.db.engine import get_session
 from app.models.tenant.dosage_form import DosageForm
@@ -46,14 +46,15 @@ from app.schemas.invoice import InvoiceRead, PharmacyBillCreate
 from app.schemas.pharmacy import FormularyMedicineSearchResult, OutsidePurchaseCreate, PharmacyAllocationRequest, PharmacySupplyPlan, PharmacyCurrentDispense, PharmacyDispenseConfirm, PharmacyDispenseItemRead, PharmacyDispenseRead, PharmacyDispenseStart, PharmacyQueueRead, PharmacyReservationRead, PharmacyReservationRelease, PharmacyStatusUpdate, PharmacySubstitutionCreate, SupplierCreate, SupplierImportItem, SupplierRead, SupplierUpdate
 from app.schemas.purchase_order import PurchaseOrderCreate, PurchaseOrderRead, PurchaseOrderUpdate
 from app.schemas.goods_receipt import GoodsReceiptCreate, GoodsReceiptItemCreate, GoodsReceiptItemRead, GoodsReceiptRead
-from app.schemas.inventory import InventoryBalanceRead, InventoryBatchRead, InventoryReconciliationRead, PharmacyLocationCreate, PharmacyLocationRead, StockAdjustmentCreate, StockTransactionRead
+from app.schemas.inventory import InventoryBalanceRead, InventoryBatchRead, InventoryReconciliationRead, PharmacyLocationCreate, PharmacyLocationRead, StockAdjustmentCreate, StockAdjustmentDecision, StockAdjustmentRead, StockTransactionRead
 from app.models.tenant.inventory_batch import InventoryBatch
 from app.models.tenant.pharmacy_location import PharmacyLocation
+from app.models.tenant.stock_adjustment_request import StockAdjustmentRequest
 from app.models.tenant.stock_transaction import StockTransaction
 from app.services.inventory_service import get_fefo_batches_for_medicine, get_location_medicine_balance, reconcile_inventory_batch
 from app.services.facility_service import FacilityError, resolve_facility_id
 from app.services.notifications import TemplateKey, hospital_context, send_notification
-from app.services.inventory_service import create_inventory_from_grn_item, record_stock_adjustment
+from app.services.inventory_service import create_inventory_from_grn_item
 from app.services.visit_workflow import VisitTransitionSource, VisitWorkflowService
 from app.websocket.manager import ws_manager
 from app.services.audit_service import record_audit
@@ -796,12 +797,14 @@ async def list_inventory_batches(
     medicine_id: Optional[uuid.UUID] = None,
     dispensable_only: bool = True,
     limit: int = Query(100, ge=1, le=500),
+    q: Annotated[str | None, Query(max_length=100, description="Part of a medicine name, code or batch number")] = None,
+    page: Annotated[int, Query(ge=1)] = 1,
     session: AsyncSession = Depends(get_session),
     current_user: dict = Depends(require_permission("PHARMACY_INVENTORY_VIEW")),
 ):
     tenant_id = _current_tenant_id(current_user)
     if medicine_id is not None:
-        return await get_fefo_batches_for_medicine(
+        return await stock_adjustments.describe_batches(session, await get_fefo_batches_for_medicine(
             session,
             tenant_id=tenant_id,
             facility_id=facility_id,
@@ -809,7 +812,7 @@ async def list_inventory_batches(
             medicine_id=medicine_id,
             as_of_date=await hospital_today(session) if dispensable_only else None,
             limit=limit,
-        )
+        ))
 
     stmt = select(InventoryBatch).where(
         InventoryBatch.tenant_id == tenant_id,
@@ -822,7 +825,10 @@ async def list_inventory_batches(
             InventoryBatch.available_quantity > Decimal("0"),
             InventoryBatch.expiry_date.is_(None) | (InventoryBatch.expiry_date >= await hospital_today(session)),
         )
-    return (await session.execute(stmt.order_by(InventoryBatch.expiry_date.asc().nulls_last()).limit(limit))).scalars().all()
+    if q and q.strip():
+        stmt = stmt.where(InventoryBatch.batch_number.ilike(f"%{q.strip()}%") | InventoryBatch.medicine_id.in_(stock_adjustments.matching_medicines(q)))
+    stmt = stmt.order_by(InventoryBatch.expiry_date.asc().nulls_last(), InventoryBatch.id).offset((page - 1) * limit).limit(limit)
+    return await stock_adjustments.describe_batches(session, (await session.execute(stmt)).scalars().all())
 
 
 @router.get("/inventory/balance", response_model=InventoryBalanceRead)
@@ -844,12 +850,15 @@ async def inventory_balance(
 
 @router.get("/inventory/ledger", response_model=List[StockTransactionRead])
 async def list_inventory_ledger(
-    facility_id: uuid.UUID,
     pharmacy_location_id: uuid.UUID,
+    facility_id: uuid.UUID = Depends(get_facility_id),
     medicine_id: Optional[uuid.UUID] = None,
     inventory_batch_id: Optional[uuid.UUID] = None,
     transaction_type: Optional[str] = None,
     limit: int = Query(100, ge=1, le=500),
+    page: Annotated[int, Query(ge=1)] = 1,
+    day_from: Annotated[date | None, Query(description="First day, in the hospital's time")] = None,
+    day_to: Annotated[date | None, Query(description="Last day, in the hospital's time")] = None,
     session: AsyncSession = Depends(get_session),
     current_user: dict = Depends(require_permission("PHARMACY_STOCK_LEDGER_VIEW")),
 ):
@@ -864,8 +873,12 @@ async def list_inventory_ledger(
         filters.append(StockTransaction.inventory_batch_id == inventory_batch_id)
     if transaction_type:
         filters.append(StockTransaction.transaction_type == transaction_type.upper())
-    stmt = select(StockTransaction).where(*filters).order_by(StockTransaction.created_at.desc()).limit(limit)
-    return (await session.execute(stmt)).scalars().all()
+    if day_from:
+        filters.append(StockTransaction.created_at >= await start_of_day(session, day_from))
+    if day_to:
+        filters.append(StockTransaction.created_at < await start_of_day(session, day_to + timedelta(days=1)))
+    stmt = select(StockTransaction).where(*filters).order_by(StockTransaction.created_at.desc(), StockTransaction.id).offset((page - 1) * limit).limit(limit)
+    return await stock_adjustments.describe_ledger(session, (await session.execute(stmt)).scalars().all())
 
 
 @router.get("/inventory/batches/{inventory_batch_id}/reconciliation", response_model=InventoryReconciliationRead)
@@ -883,26 +896,72 @@ async def inventory_batch_reconciliation(
     )
 
 
-@router.post("/inventory/adjustments", response_model=StockTransactionRead, status_code=201)
-async def create_inventory_adjustment(
+@router.post("/inventory/adjustments", response_model=StockAdjustmentRead, status_code=201)
+async def ask_for_stock_adjustment(
     payload: StockAdjustmentCreate,
-    facility_id: uuid.UUID,
+    facility_id: uuid.UUID = Depends(get_facility_id),
+    session: AsyncSession = Depends(get_session),
+    current_user: dict = Depends(require_permission("PHARMACY_STOCK_ADJUST_REQUEST")),
+):
+    """HMS-R056: changes nothing yet. Another person approves it with ``/decision``."""
+    try:
+        row = await stock_adjustments.ask(session, tenant_id=_current_tenant_id(current_user), facility_id=facility_id,
+                                          current_user=current_user, **payload.model_dump())
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+    await session.commit()
+    return (await stock_adjustments.describe_requests(session, [row]))[0]
+
+
+@router.get("/inventory/adjustments", response_model=List[StockAdjustmentRead])
+async def list_stock_adjustments(
+    pharmacy_location_id: uuid.UUID,
+    facility_id: uuid.UUID = Depends(get_facility_id),
+    waiting: Annotated[bool, Query(description="Only those that wait for a decision")] = False,
+    page: Annotated[int, Query(ge=1)] = 1,
+    page_size: Annotated[int, Query(ge=1, le=200)] = 100,
+    session: AsyncSession = Depends(get_session),
+    current_user: dict = Depends(require_permission("PHARMACY_STOCK_ADJUST_REQUEST")),
+):
+    """Those that wait first, then the newest."""
+    stmt = select(StockAdjustmentRequest).where(
+        StockAdjustmentRequest.tenant_id == _current_tenant_id(current_user), StockAdjustmentRequest.facility_id == facility_id,
+        StockAdjustmentRequest.pharmacy_location_id == pharmacy_location_id)
+    if waiting:
+        stmt = stmt.where(StockAdjustmentRequest.status == "PENDING")
+    stmt = stmt.order_by((StockAdjustmentRequest.status == "PENDING").desc(), StockAdjustmentRequest.requested_at.desc(), StockAdjustmentRequest.id)
+    rows = (await session.execute(stmt.offset((page - 1) * page_size).limit(page_size))).scalars().all()
+    return await stock_adjustments.describe_requests(session, rows)
+
+
+@router.post("/inventory/adjustments/{adjustment_id}/decision", response_model=StockAdjustmentRead)
+async def decide_stock_adjustment(
+    adjustment_id: uuid.UUID,
+    payload: StockAdjustmentDecision,
+    facility_id: uuid.UUID = Depends(get_facility_id),
     session: AsyncSession = Depends(get_session),
     current_user: dict = Depends(require_permission("PHARMACY_STOCK_ADJUST")),
 ):
     try:
-        return await record_stock_adjustment(
-            session,
-            tenant_id=_current_tenant_id(current_user),
-            facility_id=facility_id,
-            inventory_batch_id=payload.inventory_batch_id,
-            quantity=payload.quantity,
-            reference_id=payload.reference_id,
-            reason=payload.reason,
-            performed_by=uuid.UUID(str(current_user["sub"])),
-        )
+        row = await stock_adjustments.decide(session, adjustment_id, tenant_id=_current_tenant_id(current_user), facility_id=facility_id,
+                                             approve=payload.approve, note=payload.note, current_user=current_user)
     except ValueError as exc:
-        raise HTTPException(status_code=422, detail=str(exc)) from exc
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
+    await session.commit()
+    return (await stock_adjustments.describe_requests(session, [row]))[0]
+
+
+@router.post("/inventory/adjustments/{adjustment_id}/withdraw", response_model=StockAdjustmentRead)
+async def withdraw_stock_adjustment(
+    adjustment_id: uuid.UUID,
+    facility_id: uuid.UUID = Depends(get_facility_id),
+    session: AsyncSession = Depends(get_session),
+    current_user: dict = Depends(require_permission("PHARMACY_STOCK_ADJUST_REQUEST")),
+):
+    row = await stock_adjustments.withdraw(session, adjustment_id, tenant_id=_current_tenant_id(current_user), facility_id=facility_id,
+                                           current_user=current_user)
+    await session.commit()
+    return (await stock_adjustments.describe_requests(session, [row]))[0]
 
 
 @router.post("/suppliers/{supplier_id}/deactivate", response_model=SupplierRead)

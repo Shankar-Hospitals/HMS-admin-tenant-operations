@@ -900,6 +900,8 @@ async def reset_p31_scenario():
         if quarantine_ids:
             await conn.execute(text("DELETE FROM audit_logs WHERE resource_type = 'stock_quarantine' AND resource_id = ANY(:ids)"), {"ids": [str(value) for value in quarantine_ids]})
             await conn.execute(text("DELETE FROM stock_quarantine WHERE id = ANY(:ids)"), {"ids": quarantine_ids})
+        if await conn.scalar(text("SELECT to_regclass('stock_adjustment_requests') IS NOT NULL")):
+            await conn.execute(text("DELETE FROM stock_adjustment_requests WHERE inventory_batch_id = ANY(:ids)"), {"ids": batch_ids})
         await conn.execute(text("DELETE FROM stock_transactions WHERE inventory_batch_id = ANY(:ids)"), {"ids": batch_ids})
         await conn.execute(text("DELETE FROM inventory_batches WHERE id = ANY(:ids)"), {"ids": batch_ids})
         await conn.execute(text("DELETE FROM pharmacy_locations WHERE id = :id"), {"id": P31_LOCATION_ID})
