@@ -28,6 +28,14 @@ class PackageDefinitionIn(BaseModel):
     parts: list[PackagePartIn] = Field(max_length=100)
     # A-32: what a consultant gets for each consultation of the package
     doctor_amount: Decimal = Field(Decimal("0"), ge=0, max_digits=12, decimal_places=2)
+    doctor_less: Optional[Decimal] = Field(None, ge=0, le=100, max_digits=5, decimal_places=2,
+                                           description="Instead of an amount: the doctor's usual fee less this percentage")
+
+    @model_validator(mode="after")
+    def one_way(self):
+        if self.doctor_less is not None and self.doctor_amount:
+            raise ValueError("Give an amount or a percentage, not both")
+        return self
 
 
 class PackagePartRead(BaseModel):
@@ -42,6 +50,7 @@ class PackageDefinition(BaseModel):
     valid_days: int
     parts: list[PackagePartRead]
     doctor_amount: Decimal = Decimal("0")
+    doctor_less: Optional[Decimal] = None
 
 
 class SoldPart(BaseModel):

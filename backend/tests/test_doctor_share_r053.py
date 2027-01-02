@@ -88,19 +88,24 @@ def _seen_and_paid(t, doctor, day, **kw):
     return token
 
 
+FEE = (D(1000), False)
+
+
 def test_the_example_of_the_hospital():
     """50,000 a month, fee 1,000, the hospital keeps 250 after it: 50 patients in full, then 750 each."""
     own = DoctorShareTerms(monthly_amount=D(50000), hospital_kind="amount", hospital_part=D(250))
-    parts = split(own, [D(1000)] * 60)
+    parts = split(own, [FEE] * 60)
     assert (parts[:50], parts[50:]) == ([D(1000)] * 50, [D(750)] * 10)
     own.guaranteed = True
-    assert (earned(own, [D(1000)] * 30), earned(own, [D(1000)] * 51)) == (D(50000), D(50750))
+    assert (earned(own, [FEE] * 30), earned(own, [FEE] * 51)) == (D(50000), D(50750))
     own.hospital_kind, own.hospital_part = "percent", D(25)
-    assert sum(split(own, [D(1000)] * 60)) == D(57500)
+    assert sum(split(own, [FEE] * 60)) == D(57500)
     own.monthly_amount = D(1500)        # the fee that crosses it is shared only for what is beyond
-    assert split(own, [D(1000), D(1000), D(1000)]) == [D(1000), D(875), D(750)]
+    assert split(own, [FEE] * 3) == [D(1000), D(875), D(750)]
     own.hospital_kind, own.hospital_part = "amount", D(700)
-    assert split(own, [D(1000), D(1000), D(1000)]) == [D(1000), D(500), D(300)]
+    assert split(own, [FEE] * 3) == [D(1000), D(500), D(300)]
+    own.monthly_amount, own.hospital_part = D(1500), D(250)         # 800 of a package count towards it, and stay whole after it
+    assert split(own, [FEE, (D(800), True), FEE, (D(800), True)]) == [D(1000), D(800), D(750), D(800)]
 
 
 def test_a_month_of_a_consultant(tenant):  # noqa: F811
@@ -253,6 +258,31 @@ def test_a_consultation_in_a_package_brings_the_packages_fixed_amount(tenant):  
     _close(tenant, JAN)
     _refund(tenant, bill.id, FEB)
     assert _share(tenant, FEB, doctor) == D("-250.00")
+
+
+def test_a_package_consultation_counts_towards_the_fixed_amount_and_can_be_the_fee_less_a_percentage(tenant):  # noqa: F811
+    from app.api.v1 import tariff as api
+    from app.schemas.tariff import PackageDefinitionIn
+    doctor, service = _doctor(tenant, 1000)
+    _agree(tenant, doctor, 1500, 250, "amount")
+    package = _package(tenant, {"service_id": service}, price=2000)
+    saved = _call(tenant, lambda s: api.save_package(package.id, PackageDefinitionIn(parts=[{"service_id": service}], doctor_less=D(20)), session=s,
+                                                     current_user=_user(tenant, "hospital_admin")))
+    assert (saved["doctor_less"], saved["doctor_amount"]) == (D(20), 0)
+    with pytest.raises(ValueError):
+        PackageDefinitionIn(parts=[], doctor_amount=D(5), doctor_less=D(5))
+    token = _visited(tenant, doctor, JAN)
+    bill = _sell(tenant, token.visit_id, package)
+    _define(tenant, package.id, {"service_id": service})            # a change counts for later sales only
+    _money(tenant, bill.id, JAN)
+    row = _row(tenant, JAN, doctor)
+    assert (row["package"], row["fixed"], row["share"]) == (D(800), D(700), D(1500))        # filled up to the fixed amount, not on top of it
+    _seen_and_paid(tenant, doctor, JAN + timedelta(days=1))
+    row = _row(tenant, JAN, doctor)
+    assert (row["package"], row["consultation"], row["fixed"], row["share"]) == (D(800), D(750), 0, D(1550))
+    _close(tenant, JAN)
+    _refund(tenant, bill.id, FEB)
+    assert _row(tenant, FEB, doctor)["package"] == D(-50)           # without it January would have brought 1,500
 
 
 def test_new_terms_count_from_their_month(tenant):  # noqa: F811

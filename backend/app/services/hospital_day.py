@@ -21,6 +21,12 @@ async def hospital_today(session: AsyncSession) -> date:
     return _now().astimezone(tz).date()
 
 
+async def start_of_day(session: AsyncSession, day: date) -> datetime:
+    """When a day of the hospital starts, in UTC."""
+    _, tz = await tenant_timezone(session, tenant_schema_var.get())
+    return datetime.combine(day, time.min, tz).astimezone(timezone.utc)
+
+
 async def today_window(session: AsyncSession) -> tuple[datetime, datetime]:
     """Start of the hospital's current day and of the next one, in UTC."""
     _, tz = await tenant_timezone(session, tenant_schema_var.get())

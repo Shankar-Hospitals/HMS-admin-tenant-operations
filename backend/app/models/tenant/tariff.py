@@ -66,6 +66,7 @@ class Service(Base, TimestampMixin):
     lab_test_id: Mapped[Optional[uuid.UUID]] = mapped_column(ForeignKey("lab_test_master.id"), unique=True)
     package_valid_days: Mapped[Optional[int]] = mapped_column(Integer)      # A-31: packages only; NULL = 30
     package_doctor_amount: Mapped[Optional[Decimal]] = mapped_column(Numeric(12, 2))    # A-32: per consultation in the package; NULL = 0
+    package_doctor_less: Mapped[Optional[Decimal]] = mapped_column(Numeric(5, 2))       # instead: the doctor's usual fee less this percentage
 
 
 class ServicePrice(Base, TimestampMixin):

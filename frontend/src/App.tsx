@@ -62,6 +62,7 @@ const GoodsReceiptPage = lazyPage(() => import('@/features/pharmacy/GoodsReceipt
 const PatientReturnsPage = lazyPage(() => import('@/features/pharmacy/PatientReturnsPage'))
 const SupplierReturnsPage = lazyPage(() => import('@/features/pharmacy/SupplierReturnsPage'))
 const QuarantinePage = lazyPage(() => import('@/features/pharmacy/QuarantinePage'))
+const StockPage = lazyPage(() => import('@/features/pharmacy/StockPage'))
 const P32OperationsPage = lazyPage(() => import('@/features/pharmacy/P32OperationsPage'))
 const InventoryCountPage = lazyPage(() => import('@/features/pharmacy/InventoryCountPage'))
 const PharmacyDashboardPage = lazyPage(() => import('@/features/pharmacy/PharmacyDashboardPage'))
@@ -163,6 +164,7 @@ function AppRoutes() {
             <Route path="/pharmacy/dashboard" element={<FeatureGuard feature="pharmacy"><PermissionGuard permission={P34_PERMISSIONS.dashboard}><PharmacyDashboardPage /></PermissionGuard></FeatureGuard>} />
             <Route path="/pharmacy/patient-returns" element={<FeatureGuard feature="pharmacy"><RoleGuard allowed={PHARMACY}><PatientReturnsPage /></RoleGuard></FeatureGuard>} />
             <Route path="/pharmacy/supplier-returns" element={<FeatureGuard feature="pharmacy"><RoleGuard allowed={PHARMACY}><SupplierReturnsPage /></RoleGuard></FeatureGuard>} />
+            <Route path="/pharmacy/stock" element={<FeatureGuard feature="pharmacy"><RoleGuard allowed={['pharmacist', 'store_manager', 'hospital_admin', ...OPS]}><StockPage /></RoleGuard></FeatureGuard>} />
             <Route path="/pharmacy/quarantine" element={<FeatureGuard feature="pharmacy"><RoleGuard allowed={['pharmacist', 'store_manager', 'hospital_admin', ...OPS]}><QuarantinePage /></RoleGuard></FeatureGuard>} />
             <Route path="/pharmacy/operations" element={<FeatureGuard feature="pharmacy"><RoleGuard allowed={['pharmacist', 'store_manager', 'hospital_admin', ...OPS]}><P32OperationsPage /></RoleGuard></FeatureGuard>} />
             <Route path="/pharmacy/inventory-counts" element={<FeatureGuard feature="pharmacy"><RoleGuard allowed={['pharmacist', 'store_manager', 'hospital_admin', 'auditor', ...OPS]}><InventoryCountPage /></RoleGuard></FeatureGuard>} />

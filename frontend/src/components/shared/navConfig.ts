@@ -28,6 +28,7 @@ import {
   Pill,
   BarChart3,
   PackageCheck,
+  Boxes,
   Undo2,
   PackageX,
   ShieldAlert,
@@ -217,6 +218,7 @@ export const NAV_TREE: NavEntry[] = [
         id: 'pharmacy-inventory',
         label: 'Stock',
         items: [
+          { kind: 'link', id: 'stock-movements', label: 'Stock and Movements', to: '/pharmacy/stock', icon: Boxes, roles: [...PHARMACY_STOCK, ...OPS], feature: 'pharmacy' },
           { kind: 'link', id: 'stock-quarantine', label: 'Stock Quarantine', to: '/pharmacy/quarantine', icon: ShieldAlert, roles: [...PHARMACY_STOCK, ...OPS], feature: 'pharmacy' },
           { kind: 'link', id: 'recall-transfers', label: 'Recall & Transfers', to: '/pharmacy/operations', icon: ArrowLeftRight, roles: [...PHARMACY_STOCK, ...OPS], feature: 'pharmacy' },
           { kind: 'link', id: 'inventory-counts', label: 'Inventory Counts', to: '/pharmacy/inventory-counts', icon: ClipboardCheck, roles: [...PHARMACY_COUNT, ...OPS], feature: 'pharmacy' },

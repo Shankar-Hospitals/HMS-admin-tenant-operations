@@ -43,6 +43,7 @@ class PatientPackage(Base, TimestampMixin):
     name: Mapped[str] = mapped_column(String(200), nullable=False)
     valid_until: Mapped[date] = mapped_column(Date, nullable=False)      # the last day to start a consultation
     doctor_amount: Mapped[Decimal] = mapped_column(Numeric(12, 2), nullable=False, default=Decimal("0"), server_default=text("0"))   # A-32
+    doctor_less: Mapped[Optional[Decimal]] = mapped_column(Numeric(5, 2))      # instead: the doctor's usual fee less this percentage
     sold_by: Mapped[uuid.UUID] = mapped_column(nullable=False)
 
 

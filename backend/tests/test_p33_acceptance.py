@@ -102,16 +102,16 @@ async def test_full_workflow_snapshot_freeze_approval_and_signed_apply(context):
     batch = await _batch(context, "P33-MAIN")
     session, count_id, detail = await _started_count(context, batch, "main")
     detail_id = detail.id
-    assert (detail.available_quantity, detail.reserved_quantity, detail.system_quantity) == (Decimal("100.000"), Decimal("10.000"), Decimal("110.000"))
+    assert (detail.available_quantity, detail.reserved_quantity, detail.system_quantity) == (Decimal("100.000"), Decimal("10.000"), Decimal("100.000"))  # held stock is part of the balance
     with pytest.raises(ValueError, match="frozen"):
         await record_stock_adjustment(session, tenant_id=context["tenant"], facility_id=context["facility"], inventory_batch_id=batch.id, quantity="1", reference_id=uuid.uuid4(), reason="blocked", commit=False)
     await session.rollback(); await session.execute(text(f'SET search_path TO "{context["schema"]}", public'))
     detail = await session.get(CountDetail, detail_id)
-    result = await record_detail(session, count_id=count_id, detail_id=detail.id, tenant_id=context["tenant"], facility_id=context["facility"], physical_quantity=Decimal("105"), version=1, variance_reason="Five units short", evidence=None, idempotency_key="main-record", current_user=_user(context, "counter"))
+    result = await record_detail(session, count_id=count_id, detail_id=detail.id, tenant_id=context["tenant"], facility_id=context["facility"], physical_quantity=Decimal("95"), version=1, variance_reason="Five units short", evidence=None, idempotency_key="main-record", current_user=_user(context, "counter"))
     await session.commit()
     assert result["variance_quantity"] == "-5.000" and result["classifications"] == ["OUTSIDE_TOLERANCE"]
     with pytest.raises(P33ConflictError, match="version"):
-        await record_detail(session, count_id=count_id, detail_id=detail.id, tenant_id=context["tenant"], facility_id=context["facility"], physical_quantity=Decimal("104"), version=1, variance_reason=None, evidence=None, idempotency_key="main-stale", current_user=_user(context, "counter"))
+        await record_detail(session, count_id=count_id, detail_id=detail.id, tenant_id=context["tenant"], facility_id=context["facility"], physical_quantity=Decimal("94"), version=1, variance_reason=None, evidence=None, idempotency_key="main-stale", current_user=_user(context, "counter"))
     await session.rollback(); await session.execute(text(f'SET search_path TO "{context["schema"]}", public'))
     await submit_count(session, count_id=count_id, tenant_id=context["tenant"], facility_id=context["facility"], idempotency_key="main-submit", current_user=_user(context, "counter")); await session.commit()
     await approve_count(session, count_id=count_id, tenant_id=context["tenant"], facility_id=context["facility"], reason="Variance reviewed", idempotency_key="main-approve", current_user=_user(context, "manager", "store_manager")); await session.commit()
@@ -166,6 +166,30 @@ async def test_recount_history_separation_and_limit(context):
     await session.commit()
     with pytest.raises(P33ConflictError, match="Maximum"):
         await request_recount(session, count_id=count_id, tenant_id=context["tenant"], facility_id=context["facility"], reason="Forbidden third attempt", assigned_to=context["recounter"], idempotency_key="recount-request-3", current_user=_user(context, "manager", "store_manager"))
+
+
+@pytest.mark.asyncio(loop_scope="module")
+@pytest.mark.parametrize("started_before_the_fix", [False, True])
+async def test_a_full_shelf_with_held_stock_is_no_shortage(context, started_before_the_fix):
+    """Held stock is part of the balance: a batch of 10 with 4 held, counted as 10, stays 10."""
+    name = f"held-{started_before_the_fix}"
+    batch = await _batch(context, f"P33-{name}", available="10", reserved="4")
+    session, count_id, detail = await _started_count(context, batch, name)
+    place = {"count_id": count_id, "tenant_id": context["tenant"], "facility_id": context["facility"]}
+    manager = _user(context, "manager", "store_manager")
+    recorded = await record_detail(session, **place, detail_id=detail.id, physical_quantity=Decimal("10"), version=1, variance_reason=None, evidence=None, idempotency_key=f"{name}-record", current_user=_user(context, "counter"))
+    assert (recorded["variance_quantity"], recorded["classifications"]) == ("0.000", ["ZERO"])
+    await submit_count(session, **place, idempotency_key=f"{name}-submit", current_user=_user(context, "counter"))
+    await approve_count(session, **place, reason=None, idempotency_key=f"{name}-approve", current_user=manager)
+    if started_before_the_fix:  # such a count saved 14 as the system's figure
+        await session.execute(text("UPDATE count_details SET system_quantity = 14, variance_quantity = -4 WHERE id = :id"), {"id": detail.id})
+        session.expire_all()
+    await session.commit()
+    await apply_count(session, **place, reason=None, idempotency_key=f"{name}-apply", current_user=manager)
+    await session.commit()
+    after = await session.get(InventoryBatch, batch.id)
+    assert (after.available_quantity, after.reserved_quantity) == (Decimal("10.000"), Decimal("4.000"))
+    assert await session.scalar(select(func.count()).select_from(StockTransaction).where(StockTransaction.inventory_batch_id == batch.id)) == 0
 
 
 @pytest.mark.asyncio(loop_scope="module")

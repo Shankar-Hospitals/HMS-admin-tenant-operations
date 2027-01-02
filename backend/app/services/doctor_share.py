@@ -4,7 +4,8 @@
   that the hospital keeps its part, an amount or a percentage. Where the fixed amount is guaranteed, a month whose fees do not
   reach it is filled up to it. Example: 50,000 a month, fee 1,000, hospital 250: 50 patients in full, then 750 each.
 * **Procedures** the doctor did: an amount or a percentage set for the procedure, on top.
-* **A consultation inside a check-up package**: the fixed amount of the package, on top.
+* **A consultation inside a check-up package**: a fixed amount, or the doctor's usual fee less a percentage, as set for the package.
+  It counts towards the fixed amount of the month, and the hospital keeps no further part of it (answers of 2 January 2027).
 * Never a lab test or medicine the doctor ordered (code of medical ethics, 6.4).
 
 The **full fee** counts: the price without GST and before any discount, also of a health card. A charge counts in the month in
@@ -36,6 +37,7 @@ from app.models.tenant.procedure_order import ProcedureOrder
 from app.models.tenant.specialist_opinion import SpecialistOpinion
 from app.models.tenant.tariff import Service
 from app.models.tenant.visit import Visit, VisitStatus
+from app.services import tariff
 from app.services.audit_service import record_audit
 from app.services.doctor_availability_service import tenant_timezone
 from app.services.hospital_day import hospital_today
@@ -45,6 +47,7 @@ DONE = (VisitStatus.CONSULTATION_COMPLETED.value, VisitStatus.CLOSED.value)
 # A payment can carry an earlier day than the one it was recorded on (paid online while booking, a late message of Razorpay).
 LATE = timedelta(days=62)
 KINDS = ("consultation", "procedure", "package", "fixed")
+TOWARDS_FIXED = ("consultation", "package")      # these count towards the fixed amount of the month; procedures come on top
 NOTHING = "none"    # counted for a doctor without a share: kept with the month, so that later terms do not pay it; shown nowhere
 
 
@@ -59,7 +62,7 @@ class Item:
     day: date
     description: str
     done_at: datetime
-    fixed: Decimal = ZERO       # package: what the doctor gets
+    brings: Decimal = ZERO      # package: what the doctor gets
 
 
 def first_of(day: date) -> date:
@@ -145,9 +148,9 @@ async def _items(session: AsyncSession, zone, start: datetime, end: datetime) ->
     completed = func.coalesce(Visit.consultation_completed_at, Visit.updated_at)
     found: list[Item] = []
 
-    def add(kind, ref, line, doctor_id, visit: Visit, description, done_at, fixed=ZERO):
+    def add(kind, ref, line, doctor_id, visit: Visit, description, done_at, brings=ZERO):
         seen = (visit.registered_at or visit.created_at).astimezone(zone).date()
-        found.append(Item(kind, ref, line, doctor_id, visit.id, seen, description, done_at, fixed))
+        found.append(Item(kind, ref, line, doctor_id, visit.id, seen, description, done_at, brings))
 
     def during(moment):
         return or_(touched, and_(moment >= start, moment < end))
@@ -171,13 +174,19 @@ async def _items(session: AsyncSession, zone, start: datetime, end: datetime) ->
             .where(InvoiceLine.source == "procedure", InvoiceLine.total > 0, InvoiceLine.service_id.is_not(None), ProcedureOrder.status == "DONE",
                    during(ProcedureOrder.performed_at)))).all():
         add("procedure", line.id, line, doctor_id, visit, line.description, order.performed_at)
-    for line, visit, part, sold, moment in (await session.execute(
-            select(InvoiceLine, Visit, PatientPackagePart, PatientPackage, completed)
+    for line, visit, part, sold, doctor, moment in (await session.execute(
+            select(InvoiceLine, Visit, PatientPackagePart, PatientPackage, Doctor, completed)
             .join(PatientPackage, PatientPackage.invoice_line_id == InvoiceLine.id)
             .join(PatientPackagePart, PatientPackagePart.patient_package_id == PatientPackage.id).join(Visit, Visit.id == PatientPackagePart.visit_id)
-            .where(PatientPackage.doctor_amount > 0, PatientPackagePart.kind == "consultation", Visit.status.in_(DONE),
-                   Visit.doctor_id.is_not(None), during(completed)))).all():
-        add("package", part.id, line, visit.doctor_id, visit, f"{sold.name}: {part.name}", moment, d(sold.doctor_amount))
+            .join(Doctor, Doctor.id == Visit.doctor_id)
+            .where(or_(PatientPackage.doctor_amount > 0, PatientPackage.doctor_less.is_not(None)), PatientPackagePart.kind == "consultation",
+                   Visit.status.in_(DONE), during(completed)))).all():
+        brings = d(sold.doctor_amount)
+        if sold.doctor_less is not None:
+            usual = await tariff.consultation_fee(session, doctor, rate_plan_id=visit.rate_plan_id, facility_id=visit.facility_id,
+                                                  on=(visit.registered_at or visit.created_at).astimezone(zone).date())
+            brings = q(d(usual) * (100 - d(sold.doctor_less)) / 100)
+        add("package", part.id, line, visit.doctor_id, visit, f"{sold.name}: {part.name}", moment, brings)
     return found
 
 
@@ -217,20 +226,27 @@ def full_fee(line: InvoiceLine) -> Decimal:
     return q(gross * 100 / (100 + d(line.gst_rate)) if line.tax_inclusive else gross)
 
 
-def split(own: DoctorShareTerms, fees: list[Decimal]) -> list[Decimal]:
-    """The doctor's part of each consultation fee of a month, in this order."""
+def split(own: DoctorShareTerms, fees: list[tuple[Decimal, bool]]) -> list[Decimal]:
+    """The doctor's part of each consultation fee of a month, in this order. True: all of it is the doctor's (from a package)."""
     so_far, parts = ZERO, []
-    for fee in fees:
+    for fee, whole in fees:
         so_far += fee
+        if whole:
+            parts.append(fee)
+            continue
         beyond = min(max(so_far - own.monthly_amount, ZERO), fee)       # of this fee, after the fixed amount
         parts.append(fee - (q(beyond * own.hospital_part / 100) if own.hospital_kind == "percent" else min(own.hospital_part, beyond)))
     return parts
 
 
-def earned(own: DoctorShareTerms, fees: list[Decimal]) -> Decimal:
+def earned(own: DoctorShareTerms, fees: list[tuple[Decimal, bool]]) -> Decimal:
     """Of all consultations of a month that is over, with what is added to reach the fixed amount."""
     found = sum(split(own, fees), ZERO)
     return max(found, own.monthly_amount) if own.guaranteed else found
+
+
+def _charge(kind: str, fee, share) -> tuple[Decimal, bool]:
+    return (d(share), True) if kind == "package" else (d(fee), False)
 
 
 # ── a month ──────────────────────────────────────────────────────────────────
@@ -239,13 +255,13 @@ async def _taken_back(session: AsyncSession, entry: DoctorShareEntry, own: Docto
     """What a consultation of a closed month brought: that month with it, less without it. ``taken``: taken back just before it."""
     later = aliased(DoctorShareEntry)
     rows = (await session.execute(
-        select(DoctorShareEntry.ref, DoctorShareEntry.fee).where(
-            DoctorShareEntry.month_id == entry.month_id, DoctorShareEntry.doctor_id == entry.doctor_id, DoctorShareEntry.kind == "consultation",
+        select(DoctorShareEntry.ref, DoctorShareEntry.kind, DoctorShareEntry.fee, DoctorShareEntry.share).where(
+            DoctorShareEntry.month_id == entry.month_id, DoctorShareEntry.doctor_id == entry.doctor_id, DoctorShareEntry.kind.in_(TOWARDS_FIXED),
             DoctorShareEntry.sign > 0, ~select(later.id).join(DoctorShareMonth, DoctorShareMonth.id == later.month_id).where(
                 later.ref == DoctorShareEntry.ref, later.sign < 0,
                 DoctorShareMonth.month > select(DoctorShareMonth.month).where(DoctorShareMonth.id == entry.month_id).scalar_subquery()).exists())
         .order_by(DoctorShareEntry.day, DoctorShareEntry.ref))).all()
-    kept = [(ref, d(fee)) for ref, fee in rows if ref not in taken]
+    kept = [(ref, _charge(kind, fee, share)) for ref, kind, fee, share in rows if ref not in taken]
     taken.add(entry.ref)
     return earned(own, [fee for _, fee in kept]) - earned(own, [fee for ref, fee in kept if ref != entry.ref])
 
@@ -282,13 +298,13 @@ async def month_entries(session: AsyncSession, month: date) -> list[DoctorShareE
         sign = int(_counts(item, ledger, end)) - int(counted)
         if sign == 0:
             continue
-        kind, doctor_id, fee, share = item.kind, item.doctor_id, ZERO if item.kind == "package" else full_fee(item.line), item.fixed
+        kind, doctor_id, fee, share = item.kind, item.doctor_id, ZERO if item.kind == "package" else full_fee(item.line), item.brings
         if item.kind == "procedure":
             part = prices.get(item.line.service_id)
             share = ZERO if part is None else q(fee * part.doctor_part / 100) if part.doctor_kind == "percent" else q(d(item.line.qty) * part.doctor_part)
         if sign < 0 and before is not None:
             kind, doctor_id, fee, share = before.kind, before.doctor_id, d(before.fee), d(before.share)
-            if kind == "consultation":
+            if kind in TOWARDS_FIXED:
                 share = await _taken_back(session, before, _in_force(own_terms[doctor_id], months[before.month_id]), taken)
         elif doctor_id not in agreed or (kind != "consultation" and share == 0):
             kind, fee, share = NOTHING, ZERO, ZERO
@@ -298,8 +314,9 @@ async def month_entries(session: AsyncSession, month: date) -> list[DoctorShareE
     over = next_month(month) <= await hospital_today(session)
     working = set(await session.scalars(select(Doctor.id).where(Doctor.id.in_(agreed), Doctor.is_active.is_(True))))
     for doctor_id, own in agreed.items():
-        entries = [e for e in made if e.doctor_id == doctor_id and e.kind == "consultation" and e.sign > 0]
-        fees = [e.fee for e in entries]
+        # The same order as in _taken_back, so that a charge taken back later brings what it brought here.
+        entries = sorted((e for e in made if e.doctor_id == doctor_id and e.kind in TOWARDS_FIXED and e.sign > 0), key=lambda e: (e.day, str(e.ref)))
+        fees = [_charge(e.kind, e.fee, e.share) for e in entries]
         for entry, share in zip(entries, split(own, fees)):
             entry.share = share
         for entry in made:      # of a month that was not closed in HMS: as after the fixed amount

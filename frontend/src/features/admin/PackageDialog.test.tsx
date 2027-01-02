@@ -15,7 +15,7 @@ describe('Parts of a package (HMS-R053)', () => {
   afterEach(cleanup)
   beforeEach(async () => {
     vi.clearAllMocks()
-    tariff.package.mockResolvedValue({ valid_days: 30, doctor_amount: '0.00', parts: [{ service_id: 'cbc', department_id: null, qty: 1, kind: 'lab', name: 'CBC' }] })
+    tariff.package.mockResolvedValue({ valid_days: 30, doctor_amount: '0.00', doctor_less: null, parts: [{ service_id: 'cbc', department_id: null, qty: 1, kind: 'lab', name: 'CBC' }] })
     tariff.savePackage.mockResolvedValue({} as never)
     tariff.services.mockResolvedValue([entry('cbc', 'CBC', 'lab', { lab_test_id: 't1' }), entry('ecg', 'ECG', 'procedure'), entry('pk2', 'Other package', 'package'), entry('con', 'Loose consultation', 'consultation')])
     vi.mocked(departmentService.list).mockResolvedValue([{ id: 'd1', name: 'Medicine', is_active: true, payment_rule: 'warn' }])
@@ -30,11 +30,21 @@ describe('Parts of a package (HMS-R053)', () => {
     fireEvent.change(screen.getByLabelText('Or a consultation with any doctor of a department'), { target: { value: 'd1' } })
     fireEvent.change(screen.getByLabelText('How many: Consultation, Medicine'), { target: { value: '2' } })
     fireEvent.change(screen.getByLabelText('Days the patient has for the consultations'), { target: { value: '60' } })
-    fireEvent.change(screen.getByLabelText('A consultant gets for each consultation (₹)'), { target: { value: '250' } })
+    fireEvent.change(screen.getByLabelText('Amount (₹)'), { target: { value: '250' } })
     fireEvent.click(screen.getByRole('button', { name: 'Save the parts' }))
     await waitFor(() => expect(close).toHaveBeenCalled())
-    expect(tariff.savePackage).toHaveBeenCalledWith('pk', { valid_days: 60, doctor_amount: '250', parts: [
+    expect(tariff.savePackage).toHaveBeenCalledWith('pk', { valid_days: 60, doctor_amount: '250', doctor_less: null, parts: [
       expect.objectContaining({ service_id: 'cbc', qty: 1 }), expect.objectContaining({ service_id: 'ecg', qty: 1 }), expect.objectContaining({ department_id: 'd1', qty: 2 })] })
+  })
+
+  it('can give the doctor the usual fee reduced by a percentage', async () => {
+    fireEvent.change(screen.getByLabelText('A consultant gets for each consultation'), { target: { value: 'less' } })
+    const less = screen.getByLabelText('Reduced by (%)')
+    fireEvent.change(less, { target: { value: '120' } })
+    expect(screen.getByText('Enter 0 to 100.')).toBeInTheDocument()
+    fireEvent.change(less, { target: { value: '20' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Save the parts' }))
+    await waitFor(() => expect(tariff.savePackage).toHaveBeenCalledWith('pk', expect.objectContaining({ doctor_amount: '0', doctor_less: '20' })))
   })
 
   it('offers only what can be a part, and refuses wrong numbers', async () => {

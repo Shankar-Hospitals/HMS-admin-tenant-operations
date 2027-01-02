@@ -67,7 +67,7 @@ describe('navConfig RBAC filtering', () => {
     expect(domainLabels(tree)).toEqual(['Front Office', 'Pharmacy', 'Inventory & Purchase', 'Reports', 'Administration'])
     expect(leafLabels(tree)).toEqual([
       'Dashboard', 'Patients', 'Appointments', 'Doctor Disruptions', 'OPD Queue', 'Patient Routing',
-      'Stock Quarantine', 'Recall & Transfers', 'Inventory Counts',
+      'Stock and Movements', 'Stock Quarantine', 'Recall & Transfers', 'Inventory Counts',
       'Indents', 'Purchase Orders', 'Goods Receipts',
       'MIS Reports', 'Patient Feedback', 'Schedules & Slots', 'Nurse Roster (manage)',
     ])

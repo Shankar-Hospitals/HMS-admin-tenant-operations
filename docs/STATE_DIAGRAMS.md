@@ -360,6 +360,18 @@ stateDiagram-v2
 
 A package past `valid_until` stays `paid`: only its consultations stop being free. A closed month is never opened again.
 
+## Correction of stock (HMS-R056)
+
+```mermaid
+stateDiagram-v2
+    [*] --> PENDING: asked with a reason
+    PENDING --> APPROVED: by another person, stock and ledger change
+    PENDING --> REJECTED: by another person, with a note
+    PENDING --> WITHDRAWN: by the person who asked
+```
+
+A batch has at most one correction that waits. If the stock no longer allows it, approving is refused and it stays `PENDING`.
+
 ## Patient merge state (A-52)
 
 ```mermaid

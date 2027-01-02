@@ -27,7 +27,7 @@ export interface ServicePrice {
 export interface CatalogueItem { id: string; code: string; name: string; category: string; gst_rate: string; doctor_id?: string | null; price?: string | null }
 export interface Catalogue { rate_plan_id?: string | null; may_type_charges: boolean; items: CatalogueItem[] }
 export interface PackagePart { service_id?: string | null; department_id?: string | null; qty: number; kind: string; name: string }
-export interface PackageDefinition { valid_days: number; doctor_amount: string; parts: PackagePart[] }
+export interface PackageDefinition { valid_days: number; doctor_amount: string; doctor_less: string | null; parts: PackagePart[] }
 export interface SoldPackage {
   id: string; name: string; sold_at: string; visit_id: string; valid_until: string; state: 'paid' | 'unpaid' | 'ended'; expired: boolean
   parts: { kind: string; name: string; state: 'open' | 'started' | 'done' | 'cancelled' }[]
@@ -54,8 +54,8 @@ export const tariffService = {
   catalogue: (visit_id: string, q: string) => apiClient.get<Catalogue>('/tariff/catalogue', { params: { visit_id, q } }).then(r => r.data),
   setVisitPlan: (visitId: string, rate_plan_id: string) => apiClient.put(`/tariff/visits/${visitId}/rate-plan`, { rate_plan_id }).then(() => undefined),
   package: (id: string) => apiClient.get<PackageDefinition>(`/tariff/services/${id}/package`).then(r => r.data),
-  savePackage: (id: string, { valid_days, doctor_amount, parts }: PackageDefinition) => apiClient.put<PackageDefinition>(`/tariff/services/${id}/package`, {
-    valid_days, doctor_amount, parts: parts.map(({ service_id, department_id, qty }) => ({ service_id, department_id, qty })) }).then(r => r.data),
+  savePackage: (id: string, { valid_days, doctor_amount, doctor_less, parts }: PackageDefinition) => apiClient.put<PackageDefinition>(`/tariff/services/${id}/package`, {
+    valid_days, doctor_amount, doctor_less, parts: parts.map(({ service_id, department_id, qty }) => ({ service_id, department_id, qty })) }).then(r => r.data),
   card: (id: string) => apiClient.get<CardTerms | null>(`/tariff/services/${id}/card`).then(r => r.data),
   saveCard: (id: string, terms: CardTerms) => apiClient.put<CardTerms>(`/tariff/services/${id}/card`, terms).then(r => r.data),
   cardsOf: (patient_id: string) => apiClient.get<SoldCard[]>('/patient-packages/cards', { params: { patient_id } }).then(r => r.data),

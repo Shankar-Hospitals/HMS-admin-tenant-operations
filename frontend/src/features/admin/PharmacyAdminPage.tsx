@@ -3,6 +3,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { masterDataService } from '@/services/masterDataService'
 import apiClient from '@/services/apiClient'
 import ListTable from '@/components/shared/ListTable'
+import RetailCounterSettings from './RetailCounterSettings'
 import PageHeader from '@/components/shared/PageHeader'
 
 type Tab = 'locations' | 'suppliers' | 'generic-medicines' | 'dosage-forms' | 'routes' | 'manufacturers' | 'medicine-products' | 'formulary'
@@ -18,6 +19,7 @@ const TABS: { id: Tab; label: string }[] = [
   { id: 'medicine-products', label: 'Products' },
   { id: 'formulary', label: 'Formulary' },
 ]
+
 
 const fields: Record<Tab, { key: string; label: string; type?: 'boolean' | 'date' }[]> = {
   locations: [{ key: 'location_code', label: 'Location code' }, { key: 'location_name', label: 'Location name' }],
@@ -93,6 +95,7 @@ function displayValue(value: unknown) {
 
 export default function PharmacyAdminPage() {
   const [tab, setTab] = useState<Tab>('locations')
+  const [retail, setRetail] = useState(false)   // HMS-R056: the settings of the retail counter, not a list of records
   const [query, setQuery] = useState('')
   const [editingId, setEditingId] = useState<string | null>(null)
   const [form, setForm] = useState<Record<string, FormValue>>({})
@@ -127,8 +130,10 @@ export default function PharmacyAdminPage() {
         </div>
       </div>
       <div className="flex gap-1 overflow-x-auto border-b border-gray-200">
-        {TABS.map(item => <button key={item.id} type="button" onClick={() => { setTab(item.id); setQuery(''); setForm({}); setEditingId(null) }} className={`px-3 py-2 text-sm whitespace-nowrap border-b-2 ${tab === item.id ? 'border-primary text-primary font-semibold' : 'border-transparent text-gray-500 hover:text-gray-800'}`}>{item.label}</button>)}
+        {TABS.map(item => <button key={item.id} type="button" onClick={() => { setRetail(false); setTab(item.id); setQuery(''); setForm({}); setEditingId(null) }} className={`px-3 py-2 text-sm whitespace-nowrap border-b-2 ${!retail && tab === item.id ? 'border-primary text-primary font-semibold' : 'border-transparent text-gray-500 hover:text-gray-800'}`}>{item.label}</button>)}
+        <button type="button" onClick={() => setRetail(true)} className={`px-3 py-2 text-sm whitespace-nowrap border-b-2 ${retail ? 'border-primary text-primary font-semibold' : 'border-transparent text-gray-500 hover:text-gray-800'}`}>Retail Counter</button>
       </div>
+      {retail ? <RetailCounterSettings /> : <>
       {setupMessage && <p role="status" className="border-l-4 border-emerald-600 bg-emerald-50 p-3 text-sm text-emerald-900">{setupMessage}</p>}
       <div className="grid grid-cols-1 xl:grid-cols-[minmax(0,1fr)_360px] gap-5 items-start">
         <section className="bg-white border border-gray-200 rounded-xl overflow-hidden">
@@ -149,6 +154,7 @@ export default function PharmacyAdminPage() {
           </form>
         </section>
       </div>
+      </>}
     </div>
   )
 }

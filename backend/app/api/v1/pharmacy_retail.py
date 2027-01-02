@@ -22,6 +22,7 @@ from app.schemas.pharmacy_retail import (
     RetailConfigurationRead,
     RetailConfigurationWrite,
     RetailMedicineRead,
+    RetailPharmacist,
     RetailReturnCreate,
     RetailReturnRead,
     RetailSaleCreate,
@@ -265,3 +266,50 @@ async def authorize_pharmacist(
     )
     await session.commit()
     return authorization
+
+
+@router.get("/authorizations", response_model=list[RetailPharmacist])
+async def list_retail_pharmacists(
+    session: AsyncSession = Depends(get_session),
+    _: dict = Depends(require_role("hospital_admin")),
+    tenant_id: uuid.UUID = Depends(get_tenant_id_from_token),
+    facility_id: uuid.UUID = Depends(get_facility_id),
+):
+    """HMS-R056: every active pharmacist, with the counters where they may sell."""
+    people = (await session.execute(select(User.id, User.full_name).where(
+        User.tenant_id == tenant_id, user_roles.user_holds_sql(User, "pharmacist"), User.is_active.is_(True),
+    ).order_by(User.full_name))).all()
+    allowed: dict[str, list[uuid.UUID]] = {}
+    for user_id, location_id in (await session.execute(select(
+        PharmacistLocationAuthorization.user_id, PharmacistLocationAuthorization.pharmacy_location_id,
+    ).where(
+        PharmacistLocationAuthorization.tenant_id == tenant_id, PharmacistLocationAuthorization.facility_id == facility_id,
+        PharmacistLocationAuthorization.is_active.is_(True),
+    ))).all():
+        allowed.setdefault(str(user_id), []).append(location_id)
+    return [RetailPharmacist(user_id=key, full_name=name, pharmacy_location_ids=allowed.get(str(key), [])) for key, name in people]
+
+
+@router.delete("/authorizations/{user_id}/{pharmacy_location_id}", status_code=204)
+async def withdraw_authorization(
+    user_id: uuid.UUID,
+    pharmacy_location_id: uuid.UUID,
+    session: AsyncSession = Depends(get_session),
+    current_user: dict = Depends(require_role("hospital_admin")),
+    tenant_id: uuid.UUID = Depends(get_tenant_id_from_token),
+    facility_id: uuid.UUID = Depends(get_facility_id),
+):
+    authorization = await session.scalar(select(PharmacistLocationAuthorization).where(
+        PharmacistLocationAuthorization.tenant_id == tenant_id, PharmacistLocationAuthorization.facility_id == facility_id,
+        PharmacistLocationAuthorization.pharmacy_location_id == pharmacy_location_id,
+        PharmacistLocationAuthorization.user_id == user_id,
+    ))
+    if authorization is None:
+        raise HTTPException(status_code=404, detail="This pharmacist may not sell at this counter")
+    if authorization.is_active:
+        authorization.is_active = False
+        record_audit(
+            session, current_user=current_user, action="WITHDRAW", resource_type="pharmacist_location_authorization",
+            resource_id=authorization.id, old_value={"user_id": str(user_id), "pharmacy_location_id": str(pharmacy_location_id)},
+        )
+        await session.commit()
