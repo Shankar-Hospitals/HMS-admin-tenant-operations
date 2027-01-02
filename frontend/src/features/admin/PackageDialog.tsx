@@ -29,7 +29,8 @@ function Parts({ service, start, onClose }: { service: TariffService; start: Pac
   const qc = useQueryClient()
   const [parts, setParts] = useState(start.parts)
   const [days, setDays] = useState(String(start.valid_days))
-  const [doctorAmount, setDoctorAmount] = useState(String(Number(start.doctor_amount)))
+  const [less, setLess] = useState(start.doctor_less != null)        // the doctor's part: an amount, or the usual fee less a percentage
+  const [doctorPart, setDoctorPart] = useState(String(Number(start.doctor_less ?? start.doctor_amount)))
   const [typed, setTyped] = useState('')
   const [q, setQ] = useState('')
   useEffect(() => { const t = setTimeout(() => setQ(typed.trim()), 250); return () => clearTimeout(t) }, [typed])
@@ -38,10 +39,10 @@ function Parts({ service, start, onClose }: { service: TariffService; start: Pac
   const has = (id: string) => parts.some(p => keyOf(p) === id)
   const add = (part: PackagePart) => { setParts(all => [...all, part]); setTyped(''); setQ('') }
   const daysWrong = !(Number.isInteger(Number(days)) && Number(days) >= 1 && Number(days) <= 730)
-  const amountWrong = !/^\d{1,7}(\.\d{1,2})?$/.test(doctorAmount)
+  const amountWrong = !/^\d{1,7}(\.\d{1,2})?$/.test(doctorPart) || (less && Number(doctorPart) > 100)
   const qtyWrong = (p: PackagePart) => !(Number.isInteger(p.qty) && p.qty >= 1 && p.qty <= 20)
   const save = useMutation({
-    mutationFn: () => tariffService.savePackage(service.id, { valid_days: Number(days), doctor_amount: doctorAmount, parts }),
+    mutationFn: () => tariffService.savePackage(service.id, { valid_days: Number(days), doctor_amount: less ? '0' : doctorPart, doctor_less: less ? doctorPart : null, parts }),
     onSuccess: () => { qc.invalidateQueries({ queryKey: ['tariff'] }); onClose() },
   })
   const choices = (found.data ?? []).filter(s => fits(s) && !has(s.id)).slice(0, 8)
@@ -82,8 +83,14 @@ function Parts({ service, start, onClose }: { service: TariffService; start: Pac
       <FormField label="Days the patient has for the consultations" error={daysWrong ? 'Enter 1 to 730 days.' : undefined}>
         <input type="number" min="1" max="730" value={days} onChange={e => setDays(e.target.value)} className={field} />
       </FormField>
-      <FormField label="A consultant gets for each consultation (₹)" error={amountWrong ? 'Enter an amount, or 0.' : undefined}>
-        <input inputMode="decimal" value={doctorAmount} onChange={e => setDoctorAmount(e.target.value.trim())} className={field} />
+      <FormField label="A consultant gets for each consultation">
+        <select value={less ? 'less' : 'amount'} onChange={e => { setLess(e.target.value === 'less'); setDoctorPart('0') }} className={field}>
+          <option value="amount">A fixed amount</option>
+          <option value="less">The usual fee, reduced by a percentage</option>
+        </select>
+      </FormField>
+      <FormField label={less ? 'Reduced by (%)' : 'Amount (₹)'} error={amountWrong ? (less ? 'Enter 0 to 100.' : 'Enter an amount, or 0.') : undefined}>
+        <input inputMode="decimal" value={doctorPart} onChange={e => setDoctorPart(e.target.value.trim())} className={field} />
       </FormField>
       {save.error && <p role="alert" className="text-sm text-red-700">{serverMessage(save.error, 'The parts were not saved.')}</p>}
       <div className="flex justify-end gap-3">

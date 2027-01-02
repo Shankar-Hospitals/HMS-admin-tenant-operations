@@ -228,7 +228,7 @@ async def save_package(
     """The parts of a check-up package, and how many days a patient has for its consultations. For new sales only."""
     service = await _package(session, service_id)
     old = await packages.definition(session, service)
-    await packages.define(session, service, payload.valid_days, payload.parts, payload.doctor_amount)
+    await packages.define(session, service, payload.valid_days, payload.parts, payload.doctor_amount, payload.doctor_less)
     new = await packages.definition(session, service)
     record_audit(session, current_user=current_user, action="UPDATE", resource_type="package", resource_id=service.id,
                  old_value=jsonable_encoder(old), new_value=jsonable_encoder(new))

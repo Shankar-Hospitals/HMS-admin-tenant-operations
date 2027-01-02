@@ -274,7 +274,7 @@ function Doctors() {
   const list = useQuery({ queryKey: [KEY, 'terms'], queryFn: doctorShareService.terms })
   return (
     <div className="space-y-4">
-      <p className="text-sm text-gray-700">The full fee counts, without GST and before discounts. Free follow-ups, lab tests and medicines never give a share. What a consultation inside a check-up package brings is set with the package, under Services and Prices.</p>
+      <p className="text-sm text-gray-700">The full fee counts, without GST and before discounts. Free follow-ups, lab tests and medicines never give a share. What a consultation inside a check-up package brings is set with the package, under Services and Prices, and counts towards the fixed amount. Procedures come on top.</p>
       <Agreed list={list} first="Doctor" idOf={r => r.doctor_id} nameOf={r => r.doctor_name} noteOf={r => r.specialization} now={r => (r.current ? termsText(r.current) : 'Not set, no share')} later={termsText} onChange={setEditing} />
       {editing && <TermsDialog doctor={editing} onClose={() => setEditing(null)} />}
     </div>

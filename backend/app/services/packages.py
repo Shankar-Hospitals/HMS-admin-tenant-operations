@@ -47,13 +47,14 @@ async def definition(session: AsyncSession, service: Service) -> dict:
                                   .outerjoin(Service, Service.id == PackagePart.service_id)
                                   .outerjoin(Department, Department.id == PackagePart.department_id)
                                   .where(PackagePart.package_id == service.id).order_by(PackagePart.position))).all()
-    return {"valid_days": service.package_valid_days or VALID_DAYS, "doctor_amount": d(service.package_doctor_amount), "parts": [
+    return {"valid_days": service.package_valid_days or VALID_DAYS, "doctor_amount": d(service.package_doctor_amount), "doctor_less": service.package_doctor_less, "parts": [
         {"service_id": part.service_id, "department_id": part.department_id, "qty": part.qty,
          "kind": item.category if item else "consultation", "name": item.name if item else f"Consultation, {department}"}
         for part, item, department in rows]}
 
 
-async def define(session: AsyncSession, service: Service, valid_days: int, parts: list, doctor_amount: Decimal = ZERO) -> None:
+async def define(session: AsyncSession, service: Service, valid_days: int, parts: list, doctor_amount: Decimal = ZERO,
+                 doctor_less: Decimal | None = None) -> None:
     """Replace the parts. Packages already sold keep theirs."""
     if service.category != "package":
         raise HTTPException(status_code=422, detail="Only a package has parts")
@@ -73,7 +74,7 @@ async def define(session: AsyncSession, service: Service, valid_days: int, parts
         if item.category == "consultation" and item.doctor_id is None:
             raise HTTPException(status_code=422, detail=f"Choose a doctor or a department instead of {item.name}")
     await session.execute(delete(PackagePart).where(PackagePart.package_id == service.id))
-    service.package_valid_days, service.package_doctor_amount = valid_days, doctor_amount
+    service.package_valid_days, service.package_doctor_amount, service.package_doctor_less = valid_days, doctor_amount, doctor_less
     session.add_all([PackagePart(package_id=service.id, position=n, service_id=p.service_id, department_id=p.department_id, qty=p.qty)
                      for n, p in enumerate(parts, start=1)])
     await session.flush()
@@ -96,7 +97,7 @@ async def sell(session: AsyncSession, visit: Visit, bill: Invoice, line: Invoice
     sold = PatientPackage(
         id=uuid.uuid4(), patient_id=visit.patient_id, visit_id=visit.id, service_id=service.id, invoice_line_id=line.id, name=service.name,
         valid_until=await tariff.tenant_today(session) + timedelta(days=service.package_valid_days or VALID_DAYS), sold_by=actor,
-        doctor_amount=d(service.package_doctor_amount))
+        doctor_amount=d(service.package_doctor_amount), doctor_less=service.package_doctor_less)
     session.add(sold)
     await session.flush()
     services = {s.id: s for s in await session.scalars(select(Service).where(Service.id.in_([p["service_id"] for p in parts if p["service_id"]])))}
