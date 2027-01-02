@@ -16,6 +16,7 @@ from datetime import date
 from typing import Optional
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Response, status
+from fastapi.encoders import jsonable_encoder
 from sqlalchemy import case, literal, or_, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -30,8 +31,11 @@ from app.models.tenant.tariff import RatePlan, Service, ServicePrice
 from app.models.tenant.visit import Visit
 from app.schemas.tariff import (
     BillingRules,
+    CardTermsIn,
     Catalogue,
     CatalogueItem,
+    PackageDefinition,
+    PackageDefinitionIn,
     PriceQuoteRead,
     RatePlanCreate,
     RatePlanRead,
@@ -45,7 +49,7 @@ from app.schemas.tariff import (
     ServiceUpdate,
     VisitRatePlan,
 )
-from app.services import hospital_settings, tariff, worklist
+from app.services import health_cards, hospital_settings, packages, tariff, worklist
 from app.services.appointment_status import actor_id
 from app.services.audit_service import record_audit
 
@@ -198,6 +202,62 @@ async def update_service(
                  resource_id=service.id, old_value=old, new_value=_snapshot(service, _SERVICE_FIELDS))
     await session.commit()
     return service
+
+
+# ── packages (A-31) ───────────────────────────────────────────────────────────
+
+async def _package(session: AsyncSession, service_id: uuid.UUID, kind: str = "package") -> Service:
+    service = await session.get(Service, service_id)
+    if service is None or service.category != kind:
+        raise HTTPException(status_code=404, detail="Package not found" if kind == "package" else "Health card not found")
+    return service
+
+
+@router.get("/services/{service_id}/package", response_model=PackageDefinition)
+async def read_package(service_id: uuid.UUID, session: AsyncSession = Depends(get_session), _: dict = Depends(require_reader)):
+    return await packages.definition(session, await _package(session, service_id))
+
+
+@router.put("/services/{service_id}/package", response_model=PackageDefinition)
+async def save_package(
+    service_id: uuid.UUID,
+    payload: PackageDefinitionIn,
+    session: AsyncSession = Depends(get_session),
+    current_user: dict = Depends(require_writer),
+):
+    """The parts of a check-up package, and how many days a patient has for its consultations. For new sales only."""
+    service = await _package(session, service_id)
+    old = await packages.definition(session, service)
+    await packages.define(session, service, payload.valid_days, payload.parts, payload.doctor_amount)
+    new = await packages.definition(session, service)
+    record_audit(session, current_user=current_user, action="UPDATE", resource_type="package", resource_id=service.id,
+                 old_value=jsonable_encoder(old), new_value=jsonable_encoder(new))
+    await session.commit()
+    return new
+
+
+@router.get("/services/{service_id}/card", response_model=Optional[CardTermsIn])
+async def read_card(service_id: uuid.UUID, session: AsyncSession = Depends(get_session), _: dict = Depends(require_reader)):
+    """What a health card gives; null until an administrator has entered it."""
+    return await health_cards.terms(session, (await _package(session, service_id, "card")).id)
+
+
+@router.put("/services/{service_id}/card", response_model=CardTermsIn)
+async def save_card(
+    service_id: uuid.UUID,
+    payload: CardTermsIn,
+    session: AsyncSession = Depends(get_session),
+    current_user: dict = Depends(require_writer),
+):
+    """What a health card gives. For new sales only."""
+    service = await _package(session, service_id, "card")
+    old = await health_cards.terms(session, service.id)
+    before = {k: _json(getattr(old, k)) for k in CardTermsIn.model_fields} if old else None
+    saved = await health_cards.set_terms(session, service, payload.model_dump())
+    record_audit(session, current_user=current_user, action="UPDATE", resource_type="card_terms", resource_id=service.id,
+                 old_value=before, new_value={k: _json(v) for k, v in payload.model_dump().items()})
+    await session.commit()
+    return CardTermsIn.model_validate(saved)
 
 
 # ── prices ────────────────────────────────────────────────────────────────────

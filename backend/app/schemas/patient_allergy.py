@@ -1,6 +1,7 @@
 """A-17: patient allergies, banner data, follow-up and clinical document settings."""
 import uuid
 from datetime import date, datetime
+from decimal import Decimal
 from typing import List, Literal, Optional
 
 from pydantic import BaseModel, Field, field_validator
@@ -80,6 +81,9 @@ class FollowUpEligibility(BaseModel):
     index_visit_id: Optional[uuid.UUID] = None
     index_visit_date: Optional[date] = None
     days_since: Optional[int] = None
+    # HMS-R053: a package or health card that pays for it, or for part of it, and what is left before GST
+    covered_by: Optional[str] = None
+    to_pay: Optional[Decimal] = None
 
 
 class FollowUpBook(BaseModel):

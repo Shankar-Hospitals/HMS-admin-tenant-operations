@@ -269,20 +269,30 @@ async def visit_has_line(session: AsyncSession, visit_id: uuid.UUID, source: str
     return bool(found)
 
 
-async def consultation_line(session: AsyncSession, doctor, fee: Decimal, *, waived: bool = False) -> LineInput:
-    """The consultation charge for ``doctor`` at ``fee`` (from the tariff), with the service's SAC and GST rate."""
+@dataclass(frozen=True)
+class Cover:
+    """What a check-up package or a health card takes off a consultation fee (HMS-R053)."""
+    discount: Decimal
+    note: str           # on the bill, such as "part of Basic check-up" or "Gold card, 20% off"
+    method: str         # package | card: how a bill with nothing left to pay was settled
+
+
+async def consultation_line(session: AsyncSession, doctor, fee: Decimal, *, waived: bool = False, cover: Cover | None = None) -> LineInput:
+    """The consultation charge for ``doctor`` at ``fee`` (from the tariff), with the service's SAC and GST rate.
+    ``cover``: the package or health card that pays for it, or for part of it."""
     from app.models.tenant.tariff import Service
     from app.services.tariff import DEFAULT_SAC
 
     service = await session.scalar(select(Service).where(Service.doctor_id == doctor.id))
     fee = q(d(fee))
-    description = (f"Follow-up Consultation — Dr. {doctor.full_name} (fee waived)" if waived
+    description = (f"Consultation — Dr. {doctor.full_name} ({cover.note})" if cover
+                   else f"Follow-up Consultation — Dr. {doctor.full_name} (fee waived)" if waived
                    else f"Consultation Fee — Dr. {doctor.full_name}")
-    return LineInput(description=description, rate=fee, discount=fee if waived else ZERO,
+    return LineInput(description=description, rate=fee, discount=fee if waived else min(q(cover.discount), fee) if cover else ZERO,
                      gst_rate=d(service.gst_rate) if service else ZERO,
                      hsn_sac=service.sac_hsn if service else DEFAULT_SAC,
                      service_id=service.id if service else None, source="consultation",
-                     source_ref=f"consultation:{doctor.id}")
+                     source_ref=f"consultation:{doctor.id}", details={"cover": cover.note, "covered_by": cover.method} if cover else {})
 
 
 async def registration_bill(session: AsyncSession, visit: Visit, doctor, fee: Decimal, *, waive_fee: bool,
@@ -290,20 +300,23 @@ async def registration_bill(session: AsyncSession, visit: Visit, doctor, fee: De
     """Open the visit bill at registration/check-in with the consultation line.
 
     A fee to collect leaves the bill ``draft`` for payment; a waived follow-up records the fee as a full discount
-    and the ₹0 bill as paid (``payment_method = 'follow_up'``). No fee and no waiver: no bill yet.
+    and the ₹0 bill as paid (``payment_method = 'follow_up'``), and so does a consultation that a check-up
+    package or a health card of the patient pays for (``'package'``, ``'card'``, HMS-R053). No fee and no waiver: no bill yet.
     What the patient paid while booking goes on it (HMS-R047); what it does not take is returned.
     """
+    from app.services import covers
     from app.services.prepayments import use_for_visit
     fee = q(d(fee))
     if doctor is None or fee <= 0:
         await use_for_visit(session, visit, None)
         return None
     bill = await open_visit_bill(session, visit, uhid=uhid)
-    await add_lines(session, bill, [await consultation_line(session, doctor, fee, waived=waive_fee)])
+    cover = None if waive_fee else await covers.use(session, visit, doctor, fee)
+    await add_lines(session, bill, [await consultation_line(session, doctor, fee, waived=waive_fee, cover=cover)])
     visit.billing_started_at = now
-    if waive_fee:
+    if d(bill.total) == 0:
         bill.status = "paid"
-        bill.payment_method = "follow_up"
+        bill.payment_method = cover.method if cover else "follow_up"
         bill.paid_at = now
         visit.billing_completed_at = now
     await use_for_visit(session, visit, bill)
@@ -378,6 +391,7 @@ def now_utc() -> datetime:
 
 
 __all__ = [
+    "Cover",
     "LineAmounts", "LineInput", "add_lines", "allocate_discount", "compute_line", "consultation_line", "d",
     "http_error", "invoice_lines", "open_visit_bill", "pharmacy_line_inputs", "q", "registration_bill", "visit_has_line", "gst_summary", "visit_statement",
 ]

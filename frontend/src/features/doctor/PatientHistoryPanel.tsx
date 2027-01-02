@@ -153,6 +153,12 @@ export default function PatientHistoryPanel({ history, loading }: { history: Pat
                               ))}
                             </div>
                           )}
+                          {lo.result?.corrected_at && (
+                            <p className="mt-1 text-xs font-medium text-amber-800">Corrected on {new Date(lo.result.corrected_at).toLocaleDateString()}</p>
+                          )}
+                          {lo.id && ['verified', 'completed'].includes(lo.status) && Object.keys(lo.result?.results ?? {}).length > 0 && (
+                            <span className="mr-3"><LabReportButton orderId={lo.id} own /></span>
+                          )}
                           {lo.result?.report_url && lo.id && (
                             <LabReportButton orderId={lo.id} />
                           )}

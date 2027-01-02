@@ -8,11 +8,12 @@ import { patientService } from '@/services/patientService'
 import { departmentService, doctorService } from '@/services/clinicalService'
 import { useAuthStore } from '@/features/auth/authStore'
 
+const fee = vi.hoisted(() => ({ cover: undefined as object | undefined }))
 vi.mock('@/hooks/useWebSocket', () => ({ useWebSocket: vi.fn() }))
 vi.mock('@/hooks/useViewOnly', () => ({ useViewOnly: () => false }))
 vi.mock('@/services/queueService', () => ({ queueService: { list: vi.fn(), summary: vi.fn(), issue: vi.fn() } }))
 vi.mock('@/services/patientService', () => ({ patientService: { list: vi.fn(), get: vi.fn(), getHistory: vi.fn() } }))
-vi.mock('@/services/patientClinicalService', () => ({ useFollowUpEligibility: () => ({ data: undefined }) }))
+vi.mock('@/services/patientClinicalService', () => ({ useFollowUpEligibility: () => ({ data: fee.cover }) }))
 vi.mock('@/services/clinicalService', () => ({ departmentService: { list: vi.fn() }, doctorService: { list: vi.fn() }, billingService: {} }))
 vi.mock('@/features/privacy/PatientConsentPanel', () => ({ default: () => null }))
 vi.mock('@/features/procedures/ProcedurePanels', () => ({ ProceduresToBill: () => null }))
@@ -20,6 +21,7 @@ vi.mock('@/features/opinions/OpinionDesk', () => ({ default: () => null }))
 
 beforeEach(() => {
   vi.resetAllMocks()
+  fee.cover = undefined
   useAuthStore.setState({ user: { role: 'receptionist' } } as never)
   vi.mocked(queueService.list).mockResolvedValue([])
   vi.mocked(queueService.summary).mockResolvedValue(null as never)
@@ -61,4 +63,18 @@ it('paying later is not offered to an ordinary walk-in', async () => {
   await arrive('normal')
   await screen.findByText('Payment Method')
   expect(screen.queryByRole('button', { name: 'Pay later' })).toBeNull()
+})
+
+it('a health card lowers the fee that the desk collects (HMS-R053)', async () => {
+  fee.cover = { eligible: false, covered_by: 'Gold, 20% off', to_pay: '480.00' }
+  await arrive('normal')
+  expect(await screen.findByText('₹600 before Gold, 20% off')).toBeInTheDocument()
+  expect(screen.getAllByText('₹480').length).toBeGreaterThan(1)
+})
+
+it('a consultation of a package is not charged at the desk (HMS-R053)', async () => {
+  fee.cover = { eligible: false, covered_by: 'part of Basic check-up', to_pay: '0.00' }
+  await arrive('normal')
+  expect(await screen.findByText('part of Basic check-up')).toBeInTheDocument()
+  expect(screen.queryByText('Payment Method')).toBeNull()
 })

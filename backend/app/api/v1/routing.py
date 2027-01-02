@@ -16,8 +16,8 @@ from app.models.tenant.lab_order import LabOrder
 from app.models.tenant.patient import Patient
 from app.models.tenant.queue_token import QueueToken
 from app.models.tenant.visit import Visit
-from app.schemas.patient_route import PatientRouteRead, PatientRouteStepRead, PatientRouteWorkItem, RouteOutcomeRequest, RoutePresentationRequest
-from app.services import lab_payment, patient_search, worklist
+from app.schemas.patient_route import PatientRouteRead, PatientRouteStepRead, PatientRouteWorkItem, RouteOutcomeRequest, RoutePresentationRequest, WaitingTimes
+from app.services import lab_payment, patient_routing, patient_search, worklist
 from app.services.patient_routing import (
     DESTINATION_ROLES, allowed_actions, expire_steps, present_step, record_outcome, transition_service_step,
 )
@@ -185,6 +185,18 @@ async def expire_routing(session: AsyncSession = Depends(get_session), current_u
     count = await expire_steps(session, current_user, facility_id=facility_id)
     await session.commit()
     return {"expired": count}
+
+
+@router.get("/routing/waiting-times", response_model=WaitingTimes)
+async def waiting_times(session: AsyncSession = Depends(get_session), current_user: dict = Depends(require_role("hospital_admin")), facility_id: uuid.UUID = Depends(get_facility_id)):
+    return await patient_routing.waiting_times(session, current_user, facility_id)
+
+
+@router.put("/routing/waiting-times", response_model=WaitingTimes)
+async def save_waiting_times(payload: WaitingTimes, session: AsyncSession = Depends(get_session), current_user: dict = Depends(require_role("hospital_admin")), facility_id: uuid.UUID = Depends(get_facility_id)):
+    saved = await patient_routing.save_waiting_times(session, current_user, facility_id, payload)
+    await session.commit()
+    return saved
 
 
 async def _load_step(session: AsyncSession, step_id: uuid.UUID) -> PatientRouteStep:

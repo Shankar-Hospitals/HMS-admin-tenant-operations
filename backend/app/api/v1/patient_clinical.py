@@ -21,9 +21,10 @@ from app.schemas.patient_allergy import (
     FollowUpEligibility, PatientBanner, PatientScreenSettings,
     PatientScreenSettingsRead,
 )
-from app.services import follow_up, hospital_settings, patient_allergies, picture_suggestions
+from app.services import covers, follow_up, hospital_settings, patient_allergies, picture_suggestions, tariff
 from app.services.appointment_status import actor_id
 from app.services.audit_service import record_audit
+from app.services.hospital_day import hospital_today
 from app.services.doctor_availability_service import first_free_slot
 
 allergies_router = APIRouter()
@@ -134,12 +135,21 @@ async def visit_banner(visit_id: uuid.UUID, session: AsyncSession = Depends(get_
 async def follow_up_eligibility(patient_id: uuid.UUID, doctor_id: uuid.UUID,
                                 session: AsyncSession = Depends(get_session),
                                 _: dict = Depends(require_role("receptionist", "hospital_admin", "doctor", "nurse"))):
-    """Whether checking this patient in with this doctor now would be a free follow-up (read-only preview)."""
+    """Whether checking this patient in with this doctor now would be a free follow-up (read-only preview), or else
+    what a check-up package or health card takes off the fee (HMS-R053)."""
     await _patient(session, patient_id)
     doctor = await session.get(Doctor, doctor_id)
     if doctor is None:
         raise HTTPException(status_code=404, detail="Doctor not found")
-    return (await follow_up.evaluate(session, patient_id, doctor)).as_dict()
+    found = (await follow_up.evaluate(session, patient_id, doctor)).as_dict()
+    if not found["eligible"]:
+        today, patient = await hospital_today(session), await session.get(Patient, patient_id)
+        fee = await tariff.consultation_fee(session, doctor, rate_plan_id=await tariff.visit_plan_id(session, patient.rate_plan_id),
+                                            facility_id=None, on=today)
+        cover = await covers.preview(session, patient_id, doctor, fee, today) if fee > 0 else None
+        if cover is not None:
+            found.update(covered_by=cover.note, to_pay=fee - cover.discount)
+    return found
 
 
 @follow_ups_router.post("/book", response_model=AppointmentRead, status_code=status.HTTP_201_CREATED)

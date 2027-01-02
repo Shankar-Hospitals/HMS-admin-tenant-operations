@@ -1,3 +1,5 @@
+import uuid
+
 from pydantic import BaseModel, Field
 
 
@@ -13,7 +15,7 @@ class ChangePasswordRequest(BaseModel):
 
 class TokenResponse(BaseModel):
     access_token: str
-    refresh_token: str
+    refresh_token: str | None = None     # null when it went into the cookie (HMS-R055)
     token_type: str = "bearer"
     must_change_password: bool = False
     logo_url: str | None = None
@@ -22,7 +24,9 @@ class TokenResponse(BaseModel):
 
 
 class RefreshRequest(BaseModel):
-    refresh_token: str
+    """Either the token itself, or who is signed in on this page, for the token in the cookie (HMS-R055)."""
+    refresh_token: str | None = None
+    user_id: uuid.UUID | None = None
 
 
 class UserPublic(BaseModel):

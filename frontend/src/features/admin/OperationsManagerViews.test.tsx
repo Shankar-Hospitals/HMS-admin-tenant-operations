@@ -14,7 +14,7 @@ vi.mock('@/services/patientService', () => ({ patientService: { list: vi.fn(), d
 
 function asRole(role: string) {
   useAuthStore.setState({
-    accessToken: 't', refreshToken: 'r', sessionExpired: false, features: [],
+    accessToken: 't', sessionExpired: false, features: [],
     user: { id: 'u1', email: '', fullName: 'Test', role, tenantSchema: 'demo', hospitalName: 'Demo', mustChangePassword: false },
   })
 }
@@ -33,7 +33,7 @@ function renderWithClient(node: React.ReactNode) {
 afterEach(() => {
   cleanup()
   vi.clearAllMocks()
-  useAuthStore.setState({ accessToken: null, refreshToken: null, user: null, features: null, sessionExpired: false })
+  useAuthStore.setState({ accessToken: null, user: null, features: null, sessionExpired: false })
 })
 
 describe('Operations Manager views', () => {

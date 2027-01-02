@@ -70,6 +70,7 @@ async def _provision_schema(engine, schema: str):
     from app.models.tenant.document import DocumentVersion, DocumentVersionCounter
     from app.models.tenant.invoice import Invoice, InvoiceLine
     from app.models.tenant.lab_order import LabOrder
+    from app.models.tenant.package import PatientPackage
     from app.models.tenant.dosage_form import DosageForm
     from app.models.tenant.generic_medicine import GenericMedicine
     from app.models.tenant.manufacturer import Manufacturer
@@ -90,7 +91,7 @@ async def _provision_schema(engine, schema: str):
         Department.__table__, Doctor.__table__, DoctorScheduleException.__table__, ScheduleDisruption.__table__,  # A-12: appointments.disruption_id
         Appointment.__table__,
         RatePlan.__table__, LabTestMaster.__table__, Service.__table__, Patient.__table__, Visit.__table__, Consultation.__table__, ConsultationVersion.__table__, MedicineMaster.__table__,
-        GenericMedicine.__table__, DosageForm.__table__, Route.__table__, Manufacturer.__table__, MedicineProduct.__table__, LabOrder.__table__, Invoice.__table__, InvoiceLine.__table__,
+        GenericMedicine.__table__, DosageForm.__table__, Route.__table__, Manufacturer.__table__, MedicineProduct.__table__, LabOrder.__table__, Invoice.__table__, InvoiceLine.__table__, PatientPackage.__table__,
         Prescription.__table__, PrescriptionItem.__table__,
         PharmacyLocation.__table__, PharmacyQueue.__table__, PharmacyDispense.__table__,
         DocumentVersion.__table__, DocumentVersionCounter.__table__,

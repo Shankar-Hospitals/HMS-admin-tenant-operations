@@ -2,10 +2,10 @@
 
 As of 1 Jan 2027 (first version 2 Dec 2026). Shared copy: https://claude.ai/artifact/Dtp1twyYtzrfYFoEXJ2eGa
 
-MSG91 is the message service HMS uses for patient SMS and WhatsApp (decided 1 January 2027). Register 10 WhatsApp templates and 11 SMS templates in the hospital's own MSG91 account. Every SMS template also needs a DLT registration first. HMS sends patient messages only from these approved templates, never as free text.
+MSG91 is the message service HMS uses for patient SMS and WhatsApp (decided 1 January 2027). Register 11 WhatsApp templates and 12 SMS templates in the hospital's own MSG91 account. Every SMS template also needs a DLT registration first. HMS sends patient messages only from these approved templates, never as free text.
 
-- **WhatsApp (10):** templates 1 to 9 and 11 below, category Utility.
-- **SMS (11):** templates 1 to 9 and 11, plus template 10, the patient sign-in code (OTP).
+- **WhatsApp (11):** templates 1 to 9, 11 and 12 below, category Utility.
+- **SMS (12):** templates 1 to 9, 11 and 12, plus template 10, the patient sign-in code (OTP).
 - **Order of sending:** HMS tries WhatsApp first and falls back to SMS, so register both versions.
 - **Start with these four:** 1, 2, 4 and 10. They cover booking, reminder, cancellation and sign-in, which is enough for the first test on a real phone.
 - **Language:** start with English. Other languages can be added later as extra versions of the same template.
@@ -31,6 +31,7 @@ The variables must appear in the template text in the order shown. HMS fills the
 | 9 | `prescription_ready` | Prescription finalised | patient_name, doctor_name (PDF attached) | doctor_name, document_link |
 | 10 | `otp` | Patient sign-in code | Not used | Uses MSG91's OTP service (##OTP##) |
 | 11 | `feedback_request` | After the visit, when patient feedback is turned on | patient_name, doctor_name, feedback_link | doctor_name, feedback_link |
+| 12 | `lab_report_ready` | When the lab presses Send | patient_name (PDF attached) | document_link |
 
 Values HMS sends: patient first name; date as `05 Dec 2026`; time as `02:30 PM`; the doctor's full name as stored in HMS. The `hospital_name` variable is also available, but writing the hospital name into the text is simpler (see the rules section).
 
@@ -82,6 +83,10 @@ The wording can be changed, but keep the variables in the same order, and do not
     - DLT: `Thank you for visiting Shankar Hospital. Please tell us how your visit with {#alphanumeric#} went: {#url#} - Shankar Hospital`
     - MSG91 SMS: `Thank you for visiting Shankar Hospital. Please tell us how your visit with ##var1## went: ##var2## - Shankar Hospital`
     - WhatsApp: `Dear {{1}}, thank you for visiting {{2}} at Shankar Hospital. Please tell us how your visit went: {{3}} Your answer helps us improve.`
+12. **Lab report ready** (`lab_report_ready`), for the lab's Send button
+    - DLT: `Your lab report from Shankar Hospital is ready. Open it here: {#url#} - Shankar Hospital`
+    - MSG91 SMS: `Your lab report from Shankar Hospital is ready. Open it here: ##var1## - Shankar Hospital`
+    - WhatsApp: header type **Document**; body `Dear {{1}}, your lab report from Shankar Hospital is attached.`
 
 ## Rules and DLT checklist
 
@@ -100,10 +105,10 @@ The wording can be changed, but keep the variables in the same order, and do not
 DLT steps (SMS only):
 
 - [ ] Register the 6-letter sender ID (header) on the DLT portal.
-- [ ] Whitelist the HMS web address used in links (URL/CTA whitelisting, as a dynamic URL) before registering templates 9 and 11, or they will be refused.
-- [ ] Register templates 1 to 11 as content type **Service Implicit**.
+- [ ] Whitelist the HMS web address used in links (URL/CTA whitelisting, as a dynamic URL) before registering templates 9, 11 and 12, or they will be refused.
+- [ ] Register templates 1 to 12 as content type **Service Implicit**.
 - [ ] Create each SMS template in MSG91 with its DLT template ID and the sender ID.
-- [ ] Create the 10 WhatsApp templates in MSG91 and wait for Meta approval.
+- [ ] Create the 11 WhatsApp templates in MSG91 and wait for Meta approval.
 
 ## Entering approved templates in HMS
 
@@ -119,7 +124,7 @@ Once MSG91 approves a template, add it in HMS under **Administration → Setting
 | DLT template ID | SMS only, for reference |
 | Variables | The variable names in the same order as the placeholders, e.g. for SMS `appointment_date, appointment_time, doctor_name` |
 | Quick-reply button codes | Template 6 WhatsApp only: `reschedule, other_doctor, cancel`, in that order |
-| Has a document header (prescription PDF) | Template 9 WhatsApp only: ticked |
+| Has a document header (PDF) | Templates 9 and 12, WhatsApp only: ticked |
 
 The MSG91 connection itself (Administration → Settings → Integrations) holds only the account details: the auth key and, for WhatsApp, the integrated number. Template IDs go only on Message Templates.
 

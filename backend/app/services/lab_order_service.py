@@ -73,7 +73,8 @@ async def save_prescribed_lab_tests(session: AsyncSession, visit, uhid: str | No
         .order_by(LabOrder.ordered_at).with_for_update()
     )).all()
     billed = await lab_payment.payments(session, orders)
-    editable = [order for order in orders if order.status in EDITABLE_STATUSES and order.id not in billed]
+    editable = [order for order in orders if order.status in EDITABLE_STATUSES and order.id not in billed
+                and order.patient_package_id is None]     # A-31: a package's own order is the desk's, also after a refund
     started = {str(test.get("test_id")) for order in orders if order not in editable for test in order.tests or []}
     tests = [
         await snapshot_lab_test(session, item.test_id, notes=item.notes,

@@ -34,7 +34,7 @@ from app.models.tenant.invoice import VISIT_BILL_SOURCE, Invoice
 from app.models.tenant.patient import Patient
 from app.models.tenant.prepayment import AppointmentPrepayment as Prepayment
 from app.models.tenant.visit import Visit
-from app.services import follow_up, tariff
+from app.services import covers, follow_up, tariff
 from app.services.audit_service import record_audit
 from app.services.doctor_availability_service import tenant_timezone
 from app.services.invoice_lines import ZERO, compute_line, consultation_line, d, q
@@ -78,14 +78,17 @@ async def possible(session: AsyncSession, schema: str) -> bool:
 
 
 async def fee_to_pay(session: AsyncSession, schema: str, appt: Appointment) -> Decimal:
-    """What check-in will bill for this appointment: the fee of that day in the patient's plan, nothing for a free follow-up."""
+    """What check-in will bill for this appointment: the fee of that day in the patient's plan, nothing for a free
+    follow-up, and less or nothing with a check-up package or a health card (HMS-R053)."""
     doctor, patient = await session.get(Doctor, appt.doctor_id), await session.get(Patient, appt.patient_id)
     _, tz = await tenant_timezone(session, schema)
+    day = appt.slot_time.astimezone(tz).date()
     fee = await tariff.consultation_fee(session, doctor, rate_plan_id=await tariff.visit_plan_id(session, patient.rate_plan_id),
-                                        facility_id=appt.facility_id, on=appt.slot_time.astimezone(tz).date())
+                                        facility_id=appt.facility_id, on=day)
     if fee <= 0 or (await follow_up.evaluate(session, patient.id, doctor, now=appt.slot_time)).eligible:
         return ZERO
-    return q(compute_line(await consultation_line(session, doctor, fee)).total)
+    return q(compute_line(await consultation_line(
+        session, doctor, fee, cover=await covers.preview(session, patient.id, doctor, fee, day))).total)
 
 
 async def of(session: AsyncSession, appointment_ids: Iterable[uuid.UUID]) -> dict[uuid.UUID, Prepayment]:

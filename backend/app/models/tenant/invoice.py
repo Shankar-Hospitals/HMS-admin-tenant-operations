@@ -77,7 +77,7 @@ class Invoice(Base, TimestampMixin):
         return balance if balance > 0 else Decimal("0.00")
 
 
-INVOICE_LINE_SOURCES = ("consultation", "lab", "procedure", "package", "pharmacy", "other")
+INVOICE_LINE_SOURCES = ("consultation", "lab", "procedure", "package", "card", "pharmacy", "other")
 
 
 class InvoiceLine(Base):

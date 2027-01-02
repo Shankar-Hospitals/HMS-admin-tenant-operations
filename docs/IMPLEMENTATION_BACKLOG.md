@@ -511,7 +511,7 @@ exported).
 
 ## Track A — Review follow-ups, later (after A-16 / A-24)
 
-### [ ] A-42 Presentation window per department — after A-17
+### [x] A-42 Presentation window per department (done in HMS-R051) — after A-17
 **Scope:** `patient_route_configurations` is per tenant and facility; add optional `destination`
 (PHARMACY|LAB|BILLING) so each department can have its own window; lookup order department+facility →
 facility → tenant → 30 min. Expiry keeps the current "did not present" status (never "refused").
@@ -1145,6 +1145,23 @@ Reports, Patient Feedback. Off until the hospital admin turns it on. No migratio
 and registered texts.
 - **Messages (1 January 2027):** the hospital chose MSG91 (BD-20). The texts to register follow India's tagged-variable rules (`docs/MSG91_TEMPLATES_SHANKAR_HOSPITAL.md`), prescription links are short enough for an SMS, and Integrations shows the address for MSG91's delivery reports. Left: the proof on a real phone.
 
+### [x] HMS-R050 Issue proper lab reports and sample labels
+**Done:** the lab prints the hospital's own report of verified results, with marks and the names of who tested and verified. A
+correction makes a new version and keeps the earlier one. Labels with a barcode, finding an order by scanning it, and sending the
+report by link (`docs/API.md`, "Lab report, corrections and sample label"). Migration 0150. Uploading a file works as before.
+**Open:** the lab head's yes to the layout; an uploaded file cannot be replaced after verification.
+
+### [x] HMS-R051 Set waiting time by department (A-42)
+**Done:** pharmacy, lab and billing can each have their own waiting time in a branch; an empty one uses the branch's general
+time, then the hospital's, then 30 minutes. An administrator sets them on Logo & Colors (`docs/API.md`, "Waiting time by
+department"). Migration 0151. Patients already sent keep the time they were given; "did not come" still cancels nothing.
+
+### [x] HMS-R055 Harden the browser session
+**Done:** the refresh token of the web app is in an HTTP-only, same-site cookie (`docs/API.md`, "Staying signed in"); only the
+access token, one hour long, can be read by a script. The nginx site sends a content policy that refuses inline scripts
+(`infra/nginx/hms-headers.conf`). No migration. Everyone signs in once more within an hour of the update.
+**Open:** a Razorpay payment with the policy switched on.
+
 ## Track A — Billing (weeks 3–6)
 
 ### [ ] A-13 Service/tariff master and rate plans — week 3
@@ -1265,9 +1282,20 @@ Website team integrates; API docs and test tenant provided. Done when online boo
   admins (unchanged). Covered by `backend/tests/test_reception_payments_a29b.py` (role contract) and
   `frontend/src/components/shared/navConfig.test.ts`.
 - [ ] **A-30** Insurance/TPA (pre-auth, claim status, co-pay split) and corporate credit with monthly statements.
-- [ ] **A-31** Health check packages (booked and billed as one item, components tracked).
-- [ ] **A-32** Doctor revenue share rules and monthly payout report.
-- [ ] **A-33** Accounting export to Tally (day book, sales, receipts).
+- [x] **A-31** Health check packages (billed as one item, components tracked), and health cards (HMS-R053). Booking a package online
+  as one item is not part of it. Acceptance criteria: one price on the bill; its tests and procedures are ordered at the sale and wait
+  for the full payment; consultations are free until the last day; refund or cancellation ends it; a card's discount and free
+  consultations are applied by HMS, once paid; two desks at once cannot sell or use the same thing twice.
+  Migrations 0152, 0153; `backend/tests/test_packages_r053.py`, `test_health_cards_r053.py`.
+- [x] **A-32** Doctor revenue share rules and monthly payout report (HMS-R053). Acceptance criteria: consultants only, never residents;
+  a fixed amount a month that the first full fees go towards, then a part of each fee for the hospital, set per doctor; a share set
+  per procedure; the full fee counts, once the work is done and paid; nothing for lab tests or medicines;
+  a closed month never changes and later refunds count in their own month; a doctor sees only the own statement.
+  Migration 0154; `backend/tests/test_doctor_share_r053.py`.
+- [x] **A-33** Accounting export to Tally (HMS-R053). Acceptance criteria: bills, credit notes, money received and given back per day, in
+  balance and equal to the revenue and collection reports; the hospital's own ledger names; no patient in the file; a day imported twice
+  counts once, and days that changed later come again. Migration 0155; `backend/tests/test_tally_r053.py`. Open: a trial import in the
+  accountant's Tally.
 - [ ] **A-34** Barcode scanning at GRN and dispensing; reorder level → suggested purchase order.
 - [ ] **A-35** ABDM: ABHA creation/linking and Scan & Share registration (sandbox first).
 - [ ] **A-36** Zoho CRM sync consumer on the outbox + backfill (after contract).

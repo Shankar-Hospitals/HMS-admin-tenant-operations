@@ -10,7 +10,6 @@ const ALL_FEATURES = ['appointments', 'opd_queue', 'vitals', 'nurse_roster', 'la
 function setRole(role: string) {
   useAuthStore.setState({
     accessToken: 'test-token',
-    refreshToken: 'test-refresh',
     sessionExpired: false,
     features: ALL_FEATURES,
     user: {
@@ -44,7 +43,7 @@ beforeEach(() => {
 
 afterEach(() => {
   cleanup()
-  useAuthStore.setState({ accessToken: null, refreshToken: null, user: null, features: null, sessionExpired: false })
+  useAuthStore.setState({ accessToken: null, user: null, features: null, sessionExpired: false })
 })
 
 describe('Sidebar active-route behaviour', () => {

@@ -5,6 +5,8 @@ import Dialog from '@/components/shared/Dialog'
 import { useAuthStore } from '@/features/auth/authStore'
 import FormField from '@/components/shared/FormField'
 import ListState from '@/components/shared/ListState'
+import CardDialog from './CardDialog'
+import PackageDialog from './PackageDialog'
 import ListTable from '@/components/shared/ListTable'
 import LoadMore from '@/components/shared/LoadMore'
 import PageHeader from '@/components/shared/PageHeader'
@@ -16,7 +18,7 @@ import { departmentService } from '@/services/clinicalService'
 import { tariffService, type RatePlan, type ServicePrice, type TariffService, type TypedCharges } from '@/services/tariffService'
 import type { Department, PaymentRule } from '@/types/common'
 
-const CATEGORIES: Record<string, string> = { consultation: 'Consultation', lab: 'Lab test', procedure: 'Procedure', package: 'Package', pharmacy: 'Pharmacy' }
+const CATEGORIES: Record<string, string> = { consultation: 'Consultation', lab: 'Lab test', procedure: 'Procedure', package: 'Package', card: 'Health card', pharmacy: 'Pharmacy' }
 const PLAN_TYPES: Record<string, string> = { corporate: 'Company', staff: 'Staff', senior: 'Senior citizens', insurance: 'Insurance', other: 'Other', general: 'General' }
 const TABS = [['services', 'Services and prices'], ['plans', 'Rate plans'], ['rules', 'Billing rules']] as const
 type Tab = typeof TABS[number][0]
@@ -74,6 +76,7 @@ function Services() {
   const [inactive, setInactive] = useState(false)
   const [editing, setEditing] = useState<TariffService | 'new' | null>(null)
   const [pricing, setPricing] = useState<TariffService | null>(null)
+  const [packing, setPacking] = useState<TariffService | null>(null)
   useEffect(() => { const t = setTimeout(() => setQ(typed.trim()), 250); return () => clearTimeout(t) }, [typed])
   const list = useWorklist(['tariff', 'services', q, category, inactive], paging =>
     tariffService.services({ q, ...(category && { category }), include_inactive: inactive, ...paging }))
@@ -102,6 +105,8 @@ function Services() {
                   <td className={cell}>{s.price == null ? 'No price' : rupees(s.price)}</td>
                   <td className={`${cell} space-x-3 whitespace-nowrap`}>
                     <button type="button" aria-label={`Prices of ${s.name}`} onClick={() => setPricing(s)} className={link}>Prices</button>
+                    {s.category === 'package' && <button type="button" aria-label={`Parts of ${s.name}`} onClick={() => setPacking(s)} className={link}>Parts</button>}
+                    {s.category === 'card' && <button type="button" aria-label={`What ${s.name} gives`} onClick={() => setPacking(s)} className={link}>What it gives</button>}
                     <button type="button" aria-label={`Edit ${s.name}`} onClick={() => setEditing(s)} className={link}>Edit</button>
                   </td>
                 </tr>
@@ -113,6 +118,8 @@ function Services() {
       </ListState>
       {editing && <ServiceDialog service={editing === 'new' ? null : editing} onClose={() => setEditing(null)} onAdded={s => { setEditing(null); setPricing(s) }} />}
       {pricing && <PricesDialog service={pricing} onClose={() => setPricing(null)} />}
+      {packing?.category === 'card' && <CardDialog service={packing} onClose={() => setPacking(null)} />}
+      {packing?.category === 'package' && <PackageDialog service={packing} onClose={() => setPacking(null)} />}
     </div>
   )
 }

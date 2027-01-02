@@ -10,6 +10,7 @@ from app.models.tenant.prescription import Prescription, PrescriptionItem, Presc
 from app.models.tenant.lab_critical_alert import LabCriticalAlert
 from app.models.tenant.lab_order import LabOrder, LabResult
 from app.models.tenant.lab_report_file import LabReportFile
+from app.models.tenant.lab_result_correction import LabResultCorrection
 from app.models.tenant.lab_sample import LabSample
 from app.models.tenant.prescription_draft import PrescriptionDraft
 from app.models.tenant.lab_test_master import LabTestMaster
@@ -38,6 +39,10 @@ from app.models.tenant.invoice import (
     Refund,
 )
 from app.models.tenant.prepayment import AppointmentPrepayment
+from app.models.tenant.doctor_share import DoctorShareEntry, DoctorShareMonth, DoctorShareTerms, ProcedureShare
+from app.models.tenant.tally import TallyDay
+from app.models.tenant.health_card import CardTerms, PatientCard, PatientCardVisit
+from app.models.tenant.package import PackagePart, PatientPackage, PatientPackagePart
 from app.models.tenant.document import DocumentVersion, DocumentVersionCounter
 from app.models.tenant.document_request import PrescriptionDocumentRequest
 from app.models.tenant.patient_route import PatientRoute, PatientRouteConfiguration, PatientRouteEvent, PatientRouteStep
@@ -110,6 +115,7 @@ __all__ = [
     "LabCriticalAlert",
     "LabOrder",
     "LabReportFile",
+    "LabResultCorrection",
     "LabResult",
     "LabSample",
     "PrescriptionDraft",
@@ -125,6 +131,17 @@ __all__ = [
     "PatientRouteStep",
     "Payment",
     "AppointmentPrepayment",
+    "TallyDay",
+    "DoctorShareEntry",
+    "DoctorShareMonth",
+    "DoctorShareTerms",
+    "ProcedureShare",
+    "CardTerms",
+    "PatientCard",
+    "PatientCardVisit",
+    "PackagePart",
+    "PatientPackage",
+    "PatientPackagePart",
     "InvoiceLine",
     "CashierShift",
     "PatientAllergy",

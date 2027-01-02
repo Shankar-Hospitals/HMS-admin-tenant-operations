@@ -17,6 +17,7 @@ import CriticalLabLimitsCard from './CriticalLabLimitsCard'
 import VitalsSkipCard from './VitalsSkipCard'
 import LabVerificationCard from './LabVerificationCard'
 import UhidSettingsCard from './UhidSettingsCard'
+import WaitingTimesCard from './WaitingTimesCard'
 import { Check, Palette, UploadCloud } from 'lucide-react'
 import { tenantService } from '@/services/tenantService'
 import { generateSuggestedPalettes, hslToCssValue, hexToHslColor, type SuggestedPalette } from '@/lib/colorTheme'
@@ -189,6 +190,7 @@ export default function BrandingPage() {
       <VitalFlagRangesCard />
       <CriticalLabLimitsCard />
       <LabVerificationCard />
+      <WaitingTimesCard />
       <UhidSettingsCard />
 
       {toast && (

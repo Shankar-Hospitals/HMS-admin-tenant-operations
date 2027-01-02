@@ -32,6 +32,7 @@ class TemplateKey:
     PATIENT_WELCOME = "patient_welcome"
     PRESCRIPTION_READY = "prescription_ready"
     FEEDBACK_REQUEST = "feedback_request"           # HMS-R049
+    LAB_REPORT_READY = "lab_report_ready"           # HMS-R050
     OTP = "otp"
 
 
@@ -62,6 +63,8 @@ TEMPLATE_KEYS: dict[str, tuple[str, list[str], list[str]]] = {
                                    ["whatsapp", "sms"]),
     TemplateKey.FEEDBACK_REQUEST: ("Asks how the visit was, when this is turned on",
                                    ["patient_name", "hospital_name", "doctor_name", FEEDBACK_LINK_VARIABLE], ["whatsapp", "sms"]),
+    TemplateKey.LAB_REPORT_READY: ("Lab report link, when the lab sends it",
+                                   ["patient_name", "hospital_name", DOCUMENT_LINK_VARIABLE], ["whatsapp", "sms"]),
     TemplateKey.OTP: ("Patient sign-in code (vendors without their own OTP service, e.g. Twilio)",
                       ["otp", "expiry_minutes"], ["sms"]),
 }

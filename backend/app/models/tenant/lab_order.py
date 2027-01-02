@@ -2,7 +2,7 @@ from typing import Optional
 import uuid
 from datetime import datetime
 
-from sqlalchemy import DateTime, ForeignKey, String, Text, func
+from sqlalchemy import DateTime, ForeignKey, Integer, String, Text, func
 from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import Mapped, mapped_column
 
@@ -48,6 +48,9 @@ class LabOrder(Base):
     cancelled_at: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True), nullable=True)
     cancelled_by: Mapped[Optional[uuid.UUID]] = mapped_column(nullable=True)
     cancel_reason: Mapped[Optional[str]] = mapped_column(String(500), nullable=True)
+    # A-31: the tests of a check-up package, paid with the package's bill
+    patient_package_id: Mapped[Optional[uuid.UUID]] = mapped_column(
+        ForeignKey("patient_packages.id", name="fk_lab_orders_patient_package", use_alter=True), nullable=True)
 
 
 class LabResult(Base):
@@ -69,3 +72,6 @@ class LabResult(Base):
     )
     verified_by_user_id: Mapped[Optional[uuid.UUID]] = mapped_column()
     verified_at: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True), nullable=True)
+    # HMS-R050: 1, and one more for every correction after verification (LabResultCorrection)
+    revision: Mapped[int] = mapped_column(Integer, nullable=False, default=1, server_default="1")
+    corrected_at: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True), nullable=True)

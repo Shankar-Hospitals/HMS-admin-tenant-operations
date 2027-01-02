@@ -4,17 +4,19 @@ import uuid
 from datetime import datetime, timedelta, timezone
 
 from fastapi import HTTPException
-from sqlalchemy import select
+from sqlalchemy import or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
 from app.core import roles as user_roles
 from app.db.engine import tenant_schema_var
+from app.models.tenant.facility import Facility
 from app.models.tenant.invoice import Invoice
 from app.models.tenant.lab_order import LabOrder
 from app.models.tenant.patient_route import PatientRoute, PatientRouteConfiguration, PatientRouteEvent, PatientRouteStep
 from app.models.tenant.pharmacy_queue import PharmacyQueue
 from app.models.tenant.prescription import Prescription
+from app.schemas.patient_route import WaitingTimes
 from app.services.audit_service import record_audit
 
 TERMINAL_STEP_STATES = {"COMPLETED", "NOT_PRESENTED", "DECLINED", "EXTERNAL_PURCHASE_CONFIRMED", "EXTERNAL_LAB_CONFIRMED", "CANCELLED"}
@@ -26,6 +28,7 @@ OWNED_DESTINATIONS = {
     "LAB": "when the lab has verified the results",
     "BILLING": "when the bill is paid",
 }
+DEFAULT_WAIT_MINUTES = 30
 DESTINATION_ROLES = {"PHARMACY": "pharmacist", "LAB": "lab_technician", "BILLING": "billing_officer"}
 
 
@@ -81,15 +84,59 @@ def _event(session: AsyncSession, route: PatientRoute, step: PatientRouteStep | 
     ))
 
 
-async def _window_minutes(session: AsyncSession, current_user: dict, facility_id: uuid.UUID) -> int:
+def _tenant(current_user: dict) -> uuid.UUID:
     try:
-        tenant_id = uuid.UUID(str(current_user["tenant_id"]))
+        return uuid.UUID(str(current_user["tenant_id"]))
     except (KeyError, TypeError, ValueError) as exc:
         raise HTTPException(status_code=403, detail="Tenant context is required") from exc
-    config = await session.scalar(select(PatientRouteConfiguration).where(PatientRouteConfiguration.tenant_id == tenant_id, PatientRouteConfiguration.facility_id == facility_id))
-    if config is None:
-        config = await session.scalar(select(PatientRouteConfiguration).where(PatientRouteConfiguration.tenant_id == tenant_id, PatientRouteConfiguration.facility_id.is_(None)))
-    return max(1, config.presentation_window_minutes if config else 30)
+
+
+async def _window_rows(session: AsyncSession, tenant_id: uuid.UUID, facility_id: uuid.UUID) -> dict[tuple[bool, str | None], PatientRouteConfiguration]:
+    """The waiting times that count for a branch, by (set for the branch, department)."""
+    rows = (await session.execute(select(PatientRouteConfiguration).where(
+        PatientRouteConfiguration.tenant_id == tenant_id,
+        or_(PatientRouteConfiguration.facility_id == facility_id, PatientRouteConfiguration.facility_id.is_(None))))).scalars().all()
+    return {(row.facility_id is not None, row.destination): row for row in rows}
+
+
+def _times(rows: dict[tuple[bool, str | None], PatientRouteConfiguration]) -> WaitingTimes:
+    """The department's own time in this branch, then the branch's, then the hospital's, then 30 minutes (HMS-R051)."""
+    general = rows.get((True, None)) or rows.get((False, None))
+    own = {name.lower(): rows[(True, name)].presentation_window_minutes for name in OWNED_DESTINATIONS if (True, name) in rows}
+    return WaitingTimes.model_construct(**{"minutes": general.presentation_window_minutes if general else DEFAULT_WAIT_MINUTES,
+                                           **{name.lower(): None for name in OWNED_DESTINATIONS}, **own})
+
+
+async def waiting_times(session: AsyncSession, current_user: dict, facility_id: uuid.UUID) -> WaitingTimes:
+    return _times(await _window_rows(session, _tenant(current_user), facility_id))
+
+
+async def save_waiting_times(session: AsyncSession, current_user: dict, facility_id: uuid.UUID, wanted: WaitingTimes) -> WaitingTimes:
+    """Set them for one branch. Patients already on their way keep the time they were given."""
+    tenant_id = _tenant(current_user)
+    if await session.scalar(select(Facility.id).where(Facility.id == facility_id).with_for_update()) is None:     # one admin at a time
+        raise HTTPException(status_code=404, detail="Facility not found")
+    rows = await _window_rows(session, tenant_id, facility_id)
+    before = _times(rows)
+    if wanted == before:
+        return before
+    changes: dict[str | None, int | None] = {name: getattr(wanted, name.lower()) for name in OWNED_DESTINATIONS}
+    if wanted.minutes != before.minutes:
+        changes[None] = wanted.minutes
+    for destination, minutes in changes.items():
+        row = rows.get((True, destination))
+        if minutes is None:
+            if row is not None:
+                await session.delete(row)
+        elif row is not None:
+            row.presentation_window_minutes = minutes
+        else:
+            session.add(PatientRouteConfiguration(id=uuid.uuid4(), tenant_id=tenant_id, facility_id=facility_id,
+                                                  destination=destination, presentation_window_minutes=minutes))
+    record_audit(session, current_user=current_user, action="UPDATE", resource_type="waiting_times", resource_id=facility_id,
+                 old_value=before.model_dump(), new_value=wanted.model_dump())
+    await session.flush()
+    return wanted
 
 
 async def _aggregate_route(session: AsyncSession, route: PatientRoute, current_user: dict) -> None:
@@ -124,7 +171,7 @@ async def ensure_route(session: AsyncSession, visit, consultation, current_user:
     facility_id = _facility(current_user)
     if facility_id != visit.facility_id:
         raise HTTPException(status_code=404, detail="Visit not found")
-    minutes = await _window_minutes(session, current_user, visit.facility_id)
+    waits = await waiting_times(session, current_user, visit.facility_id)
     route = PatientRoute(id=uuid.uuid4(), visit_id=visit.id, consultation_id=consultation.id if consultation else None, patient_id=visit.patient_id, uhid=visit.uhid, facility_id=visit.facility_id, status="AWAITING_PATIENT", version=1)
     session.add(route)
     await session.flush()
@@ -145,6 +192,7 @@ async def ensure_route(session: AsyncSession, visit, consultation, current_user:
     if not sources:
         sources.append(("EXIT", None, None, None))
     for destination, source_type, source_id, source_ids in sources:
+        minutes = getattr(waits, destination.lower(), None) or waits.minutes
         step = PatientRouteStep(id=uuid.uuid4(), route_id=route.id, visit_id=visit.id, destination=destination, source_type=source_type, source_record_id=source_id, source_record_ids=[str(item) for item in source_ids] if source_ids else None, status="AWAITING_PATIENT", presentation_deadline_at=now + timedelta(minutes=minutes))
         session.add(step)
         await session.flush()

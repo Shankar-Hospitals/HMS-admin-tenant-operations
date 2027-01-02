@@ -1223,6 +1223,24 @@ An alert is escalated when it has waited `escalation_minutes`, or at once when t
 visit's current doctor after a hand-over. When sex or age is unknown, every limit that cannot be ruled out applies.
 `GET /api/v1/lab` adds `critical_alert` (who was told, who acknowledged, when) to the order.
 
+## Lab report, corrections and sample label (HMS-R050)
+
+Migration 0150: table `lab_result_corrections`, columns `lab_results.revision` and `corrected_at`. Roles: lab_technician and
+hospital_admin; the two `GET` of the report also for the patient's doctor.
+
+| Method | Path | Notes |
+| --- | --- | --- |
+| GET | `/api/v1/lab/{order_id}/report.pdf?version=` | The hospital's own report of verified values: logo, patient, sample, usual range, LOW, HIGH or CRITICAL mark, who tested and who verified. Made when first opened and never changed. Without `version` the present one. 409 before verification, 404 when no values were typed (only a file) or the version does not exist. |
+| GET | `/api/v1/lab/{order_id}/report/versions` | `[{version, created_at, is_current}]` |
+| POST | `/api/v1/lab/{order_id}/report/send` | Queues the message `lab_report_ready` (`patient_name`, `hospital_name`, `document_link`), 202. 409 while a critical result was not seen by a doctor, a correction waits, the patient has no phone number, or no text is registered. Audited. |
+| GET | `/api/v1/lab/{order_id}/label.pdf?copies=` | Labels of 50 by 25 mm with name, UHID, age, sex, tests and the sample number as Code 128. 409 without a sample. |
+| POST | `/api/v1/lab/{order_id}/correction` | `{results, notes?, critical_flags?, reason}`: **all** values as they should be. Only for verified or completed orders, one at a time (409). The earlier results count until it is verified. Audited. |
+| POST | `/api/v1/lab/{order_id}/correction/verify` | Optional `{critical_confirmed}`. 403 and 409 as for `/verify`. Changes the results, keeps the earlier ones, makes the next version of the report. A new critical value alerts the doctor again; an open alert about a value that was wrong is closed. |
+| POST | `/api/v1/lab/{order_id}/correction/withdraw` | Drops the waiting correction. |
+
+`GET /api/v1/lab?search=` finds orders by a whole sample number (`S-000123`, as the label's barcode gives it) or UHID, also old and
+finished ones. Orders have `corrections`, results `revision` and `corrected_at`. A patient's link always opens the present version.
+
 ## Lab report files, samples and verification (HMS-R016, HMS-R018)
 
 | Method | Path | Roles | Notes |
@@ -1615,3 +1633,79 @@ must not be in the future. A purchase order or goods receipt without a date gets
 - `POST /api/v1/setup-checklist/icd10` adds the standard diagnosis list and returns `{added}`. Codes the hospital already has
   keep their wording and stay switched off if they were. A new hospital gets the list when it is created.
 - `GET /api/v1/master-data/icd10?q=` now puts codes and descriptions that start with `q` first, then the shortest wording.
+
+## Waiting time by department (HMS-R051, hospital_admin only)
+
+- `GET /api/v1/routing/waiting-times` returns `{minutes, pharmacy, lab, billing}` for the branch of the signed-in user. `null`
+  means that the department uses `minutes`. Without any setting `minutes` is the hospital's general time, or 30.
+- `PUT /api/v1/routing/waiting-times` takes the same four fields, 1 to 1440 minutes each; 422 otherwise. A department sent as
+  `null` or left out goes back to `minutes`. Changes are audited and count for patients sent afterwards.
+
+## Staying signed in (HMS-R055)
+
+The web app sends `X-Session-Cookie: 1` with `POST /api/v1/auth/login` and `/auth/change-password`. The answer then has
+`refresh_token: null`, and the refresh token is set as the cookie `hms_refresh`: HTTP-only, `SameSite=Strict`, for
+`/api/v1/auth` only, and `Secure` over https. Without that header the answers are as before.
+
+- `POST /api/v1/auth/refresh` takes `{user_id}` with the cookie, or `{refresh_token}` as before. `user_id` is the person the
+  page is signed in as; 401 when the cookie belongs to someone who signed in from another tab since.
+- `POST /api/v1/auth/logout` takes the same. It removes the cookie when it is that person's. When it is someone else's, the
+  access token in the `Authorization` header ends the page's own session and the cookie stays.
+
+## Check-up packages, health cards and doctor share (HMS-R053: A-31, A-32)
+
+**Packages.** A price-list entry of category `package` with parts is sold as one charge on the visit's bill.
+
+- `GET /api/v1/tariff/services/{id}/package`; `PUT` (hospital_admin): `valid_days` (1 to 730), `parts` (`service_id` of a lab test,
+  a procedure or a doctor's consultation, or `department_id` for a consultation with any of its doctors; `qty`), `doctor_amount`
+  (what a consultant gets per consultation, default 0). Counts for new sales; packages sold keep what they were sold with. Without
+  parts the entry stays a plain charge.
+- Billing it (`source: "package"` line) orders the lab tests and procedures. Nothing of it starts before the bill is paid in full.
+  Consultations are free at check-in until `valid_until`; afterwards they cost the normal fee, tests and procedures still go on.
+- A package that is cancelled or fully credited ends: its unfinished tests and procedures go back to the desk as ordinary ones.
+- `GET /api/v1/patient-packages?patient_id=` (receptionist, billing_officer, hospital_admin): packages with the state of each part.
+- `POST /api/v1/patient-packages/{id}/valid-until` (billing_officer, hospital_admin): `valid_until`, `reason`; audited.
+
+**Health cards.** A price-list entry of category `card`, for one person.
+
+- `GET /api/v1/tariff/services/{id}/card` (`null` = not set); `PUT` (hospital_admin): `months`, `consultation_percent`, `lab_percent`,
+  `free_consultations`. A card without terms cannot be sold.
+- It counts once its bill is paid, on that bill too. A renewal starts the day after the old card ends. The discount is put on
+  consultations and lab tests by HMS and needs no approval; procedures, packages and medicines get none.
+- `GET /api/v1/patient-packages/cards?patient_id=`.
+
+What covers a consultation is decided in this order: free follow-up, package, health card.
+`GET /api/v1/follow-ups/eligibility` also returns `covered_by` and `to_pay` for the screen.
+
+**Doctor share.** Finance is billing_officer and hospital_admin. `month` is always the first day of a month.
+
+- `GET /api/v1/doctor-share/terms` (finance). `PUT /api/v1/doctor-share/terms/{doctor_id}` (hospital_admin): `effective_from` (first day
+  of a month), `is_consultant`, `monthly_amount`, `guaranteed`, `hospital_kind` (`amount` per consultation or `percent` of the fee),
+  `hospital_part`. 422 when a resident is given anything, 409 when the month is closed. A doctor without terms gets no share.
+- `GET /api/v1/doctor-share/procedures` (finance). `PUT /api/v1/doctor-share/procedures/{service_id}` (hospital_admin):
+  `effective_from`, `doctor_kind` (`amount` each or `percent` of the price), `doctor_part`.
+- `GET /api/v1/doctor-share/statement?month=&doctor_id=` (finance): totals per doctor; with `doctor_id` also each charge (UHID, no name).
+- `GET /api/v1/doctor-share/mine?month=` (doctor): the own statement.
+- `POST /api/v1/doctor-share/close` (finance): `month`, `expected_total` (409 when the amounts changed since). Months are closed in
+  order, after they are over, once, for good.
+
+The full consultation fees go to the doctor until they reach `monthly_amount`; of every fee after that the hospital keeps its part.
+With `guaranteed`, a month that is over and did not reach the amount is filled up to it. Example: 50,000 a month, fee 1,000, hospital
+250: 50 patients in full, then 750 each. Procedures the doctor did and consultations inside packages come on top.
+The full fee counts: without GST, before any discount, also of a health card. A charge counts in the month in which both the
+work is done and the patient has paid what was asked. Free follow-ups, fees waived in full, lab tests and medicines never count (code of
+medical ethics 6.4). A charge credited in full later is taken back in that month, by what it had brought in its own; a partial
+refund does not change the share.
+
+## File for Tally (HMS-R053: A-33; billing_officer, hospital_admin)
+
+- `GET /api/v1/tally`: `last_day` in a file, `yesterday`, and `changed`: days that are different since they were in a file (400 days back).
+- `GET`/`PUT /api/v1/tally/names`: `ledgers` and `voucher_types` as they are called in Tally. The keys are fixed and all needed.
+- `POST /api/v1/tally/file`: `first`, `last` (1 to 62 days, all over; 409 for today). Answers the XML file and records the days; days that
+  changed since they were in a file are added to it.
+
+A day has up to four vouchers with totals only, no patient: bills (by the bill's day and kind, with GST, as the revenue report), credit
+notes and returns, money received by way of payment (money paid while booking on the day it was paid), money given back. All go
+through one ledger, what patients owe. `REMOTEID` is the same for the same hospital, day and kind, so that a second import changes the
+voucher instead of adding one; a voucher that became empty is sent with `ACTION="Delete"`. Counter sales keep their GST as one sum: it is
+split in halves, and returns at the counter are posted as cash. The file follows Tally's published examples; it was not imported into a real Tally yet.

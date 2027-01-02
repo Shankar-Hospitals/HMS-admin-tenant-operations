@@ -15,6 +15,7 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.models.tenant.lab_order import LabOrder, LabResult
+from app.models.tenant.lab_result_correction import LabResultCorrection
 from app.models.tenant.lab_sample import LabSample
 from app.models.tenant.patient_route import PatientRouteStep
 from app.services import hospital_settings
@@ -81,9 +82,10 @@ def _may_be_alone(settings: dict, local: time) -> bool:
     return start <= local < end if start < end else local >= start or local < end
 
 
-async def require_second_person(session: AsyncSession, result: LabResult, current_user: dict, *, now: datetime | None = None) -> None:
+async def require_second_person(session: AsyncSession, result: LabResult | LabResultCorrection, current_user: dict, *, now: datetime | None = None) -> None:
     """403 when the hospital wants another person to verify, and this one typed the results."""
-    if str(result.reported_by_user_id) != str(current_user["sub"]):
+    typed_by = result.entered_by_user_id if isinstance(result, LabResultCorrection) else result.reported_by_user_id
+    if str(typed_by) != str(current_user["sub"]):
         return
     settings = await get_settings(session)
     if not settings["second_person"]:

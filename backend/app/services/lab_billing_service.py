@@ -5,11 +5,15 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy import select
 
 from app.models.tenant.invoice import LAB_BILL_SOURCE, Invoice, InvoiceLine
+from app.models.tenant.lab_order import LabOrder
+from app.models.tenant.package import PatientPackage
 from app.models.tenant.patient import Patient
 from app.models.tenant.visit import Visit
 from app.models.tenant.tariff import Service
 from app.services.audit_service import record_audit
-from app.services.invoice_lines import LineInput, add_lines, d, open_visit_bill
+from app.services import health_cards
+from app.services.invoice_lines import LineInput, add_lines, d, open_visit_bill, q
+from app.services.packages import standing
 from app.services.tariff import DEFAULT_SAC
 
 
@@ -34,6 +38,13 @@ async def create_lab_invoice_if_needed(
     lab invoice) is not billed again. Prices are the ones snapshotted at order time (A-13 tariff); the GST rate
     and SAC come from the test's tariff service.
     """
+    order = await session.get(LabOrder, lab_order_id)
+    if order is not None and order.patient_package_id:      # A-31: part of a package, paid on the package's bill
+        sold = await session.get(PatientPackage, order.patient_package_id)
+        if (await standing(session, [sold.id]))[sold.id] != "ended":
+            return await session.scalar(select(Invoice).join(InvoiceLine, InvoiceLine.invoice_id == Invoice.id)
+                                        .where(InvoiceLine.id == sold.invoice_line_id))
+
     legacy = await session.scalar(select(Invoice).where(
         Invoice.lab_order_id == lab_order_id, Invoice.status.not_in(("cancelled", "refunded"))))
     if legacy is not None:
@@ -63,6 +74,7 @@ async def create_lab_invoice_if_needed(
         return billed
     bill = await open_visit_bill(session, visit, uhid=uhid, source=LAB_BILL_SOURCE)
 
+    percent, words = await health_cards.lab_discount(session, patient_id or visit.patient_id)      # HMS-R053
     lines: list[LineInput] = []
     for n, test in enumerate(tests, start=1):
         test_name = test.get("test_name") or test.get("test", "Lab Test")
@@ -74,8 +86,9 @@ async def create_lab_invoice_if_needed(
             except ValueError:
                 service = None
         lines.append(LineInput(
-            description=f"{test_code}: {test_name}" if test_code else f"Lab Test: {test_name}",
+            description=(f"{test_code}: {test_name}" if test_code else f"Lab Test: {test_name}") + words,
             rate=d(test["price"]),
+            discount=q(d(test["price"]) * percent / 100),
             gst_rate=d(service.gst_rate) if service else d(0),
             hsn_sac=service.sac_hsn if service else DEFAULT_SAC,
             service_id=service.id if service else None,

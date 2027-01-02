@@ -60,6 +60,19 @@ stateDiagram-v2
 HMS-R070: an order on a bill cannot be declined. An emergency token, a sample taken again, and a hospital with
 `lab_payment` `later` or without billing need no payment first.
 
+### Correction of verified lab results (HMS-R050)
+
+```mermaid
+stateDiagram-v2
+    [*] --> Waiting: right values entered with a reason
+    Waiting --> InForce: verified (by another person where the hospital asks for one)
+    Waiting --> Withdrawn: dropped
+    InForce --> [*]: results changed, next version of the report
+    Withdrawn --> [*]: nothing changed
+```
+
+The lab order keeps its status (`verified` or `completed`). One correction waits at a time.
+
 ### Critical lab result alert (HMS-R017)
 
 ```mermaid
@@ -278,7 +291,7 @@ batches in id order.
 stateDiagram-v2
     [*] --> AWAITING_PATIENT: consultation completed
     AWAITING_PATIENT --> PRESENTED: arrival confirmed, or the department starts work
-    AWAITING_PATIENT --> NOT_PRESENTED: time limit passed
+    AWAITING_PATIENT --> NOT_PRESENTED: the waiting time of the department passed (HMS-R051)
     NOT_PRESENTED --> PRESENTED_LATE: patient comes after all
     PRESENTED --> IN_SERVICE
     PRESENTED_LATE --> IN_SERVICE
@@ -319,6 +332,33 @@ stateDiagram-v2
         UNBILLED --> DECLINED: patient declines (not once done)
     }
 ```
+
+## Packages, health cards and months of doctor share (HMS-R053)
+
+The state of a package or card a patient bought is not stored: it follows from its bill.
+
+```mermaid
+stateDiagram-v2
+    state "check-up package" as P {
+        [*] --> unpaid: sold on a bill
+        unpaid --> paid: bill paid in full, its parts can start
+        unpaid --> ended: bill cancelled
+        paid --> ended: charge credited in full
+    }
+    state "health card" as C {
+        [*] --> c_unpaid: sold on a bill
+        c_unpaid --> later: paid, an older card still runs
+        c_unpaid --> active: paid
+        later --> active: first day
+        active --> expired: last day passed
+    }
+    state "month of doctor share" as M {
+        [*] --> open
+        open --> closed: finance closes it, the month is over and the one before is closed
+    }
+```
+
+A package past `valid_until` stays `paid`: only its consultations stop being free. A closed month is never opened again.
 
 ## Patient merge state (A-52)
 

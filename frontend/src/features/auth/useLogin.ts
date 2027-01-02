@@ -10,20 +10,19 @@ interface LoginPayload {
 
 interface TokenResponse {
   access_token: string
-  refresh_token: string
   token_type: string
   must_change_password: boolean
 }
 
 export function useLogin() {
-  const { setTokens } = useAuthStore()
+  const { setToken } = useAuthStore()
   const navigate = useNavigate()
 
   return useMutation({
     mutationFn: (payload: LoginPayload) =>
       apiClient.post<TokenResponse>('/auth/login', payload).then((r) => r.data),
     onSuccess: (data) => {
-      setTokens(data.access_token, data.refresh_token)
+      setToken(data.access_token)
       const user = useAuthStore.getState().user
       if (user?.mustChangePassword) {
         navigate('/change-password', { replace: true })

@@ -256,6 +256,9 @@ export const NAV_TREE: NavEntry[] = [
     children: [
       // A-20: billing figures inside are hidden from the operations manager by the page and the API.
       { kind: 'link', id: 'mis-reports', label: 'MIS Reports', to: '/reports/mis', icon: BarChart3, roles: [...ADMIN, ...OPS, 'billing_officer'] },
+      // A-32: doctors see only their own statement (enforced by the API).
+      { kind: 'link', id: 'doctor-share', label: 'Doctor Share', to: '/reports/doctor-share', icon: BarChart3, roles: [...ADMIN, 'billing_officer', 'doctor'] },
+      { kind: 'link', id: 'tally', label: 'Tally', to: '/reports/tally', icon: BarChart3, roles: [...ADMIN, 'billing_officer'] },
       { kind: 'link', id: 'feedback', label: 'Patient Feedback', to: '/reports/feedback', icon: ClipboardList, roles: [...ADMIN, ...OPS] },
       { kind: 'link', id: 'audit-log', label: 'Audit Log', to: '/admin/audit-log', icon: ClipboardList, roles: [...ADMIN, 'auditor'] },
       // A-54: doctors see only their own patients (enforced by the API).

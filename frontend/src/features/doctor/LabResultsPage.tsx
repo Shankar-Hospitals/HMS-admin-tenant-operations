@@ -18,6 +18,7 @@ import type { LabOrder, LabResultFlag, Visit } from '@/types/common'
 import { flagLabel } from '@/features/lab/criticalText'
 import ListState from '@/components/shared/ListState'
 import { localDay } from '@/lib/localDay'
+import LabReportButton from '@/components/shared/LabReportButton'
 import ListTable from '@/components/shared/ListTable'
 import StatusBadge from '@/components/shared/StatusBadge'
 import PageHeader from '@/components/shared/PageHeader'
@@ -229,6 +230,18 @@ export default function DoctorLabResultsPage() {
                 <p className="text-red-600 text-sm">Could not load lab results. Please try again.</p>
               </div>
             ) : filteredRows.length > 0 ? (
+              <>
+              <ul className="space-y-1 border-b border-gray-200 px-6 py-3 text-sm text-gray-700">
+                {labOrders.filter(order => Object.keys(order.result?.results ?? {}).length > 0).map(order => (
+                  <li key={order.id} className="flex flex-wrap items-center gap-3">
+                    <span>{`Ordered ${formatDate(order.ordered_at)}: ${order.tests.map(t => t.test_name || t.test).join(', ')}`}</span>
+                    <LabReportButton orderId={order.id} own />
+                    {order.corrections?.filter(c => c.verified_at).slice(-1).map(c => (
+                      <span key={c.id} className="font-medium text-amber-800">Corrected on {formatDate(c.verified_at!)}: {c.reason}</span>
+                    ))}
+                  </li>
+                ))}
+              </ul>
               <ListTable className="w-full divide-y divide-gray-200">
                 <thead className="bg-gray-50">
                   <tr>
@@ -263,6 +276,7 @@ export default function DoctorLabResultsPage() {
                   ))}
                 </tbody>
               </ListTable>
+              </>
             ) : (
               <div className="text-center py-12">
                 <p className="text-gray-500 text-sm">No lab results found for this visit.</p>

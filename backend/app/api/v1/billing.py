@@ -69,11 +69,12 @@ from app.schemas.invoice import (
     RefundCreate,
     VisitStatement,
 )
-from app.services import billing_controls, billing_worklist, lab_payment, payment_refunds, tariff, worklist
+from app.services import billing_controls, billing_worklist, covers, health_cards, lab_payment, packages, payment_refunds, tariff, worklist
 from app.services.invoice_lines import (
     LineInput,
     add_lines,
     allocate_discount,
+    q,
     compute_line,
     invoice_lines,
     open_visit_bill,
@@ -400,7 +401,7 @@ async def create_invoice(
             rate = quote.amount if given is None else given
             if quote is not None and tariff.money(rate) != quote.amount:
                 overridden.append({"service": service.code, "list_price": str(quote.amount), "charged": str(tariff.money(rate))})
-        source = service.category if service and service.category in ("consultation", "lab", "procedure", "package") else "other"
+        source = service.category if service and service.category in ("consultation", "lab", "procedure", "package", "card") else "other"
         inputs.append(LineInput(
             description=(item.description if may_type else None) or (service.name if service else "Charge"),
             qty=Decimal(str(item.qty)),
@@ -410,6 +411,10 @@ async def create_invoice(
             service_id=service.id if service else None,
             source=source,
         ))
+        if source == "lab" and quote is not None and tariff.money(rate) == quote.amount:     # HMS-R053: the health card
+            percent, words = await health_cards.lab_discount(session, visit.patient_id)
+            line = inputs[-1]
+            line.discount, line.description = q(line.qty * q(line.rate) * percent / 100), line.description + words
     try:
         allocate_discount(inputs, Decimal(str(payload.discount or 0)))
         groups = [(name, lines) for name, lines in (    # HMS-R070: lab charges are on a bill of their own
@@ -420,9 +425,16 @@ async def create_invoice(
             bill = await open_visit_bill(session, visit, uhid=patient.uhid if patient else None, source=bill_source)
             gross_added = sum((compute_line(li).taxable_value + compute_line(li).discount for li in lines), Decimal("0"))
             discount = sum((Decimal(str(li.discount)) for li in lines), Decimal("0"))
-            await _controls(billing_controls.check_inline_discount(session, bill, current_user, discount, gross_added))
+            await _controls(billing_controls.check_inline_discount(     # what a health card gives needs no approval by itself
+                session, bill, current_user, discount if payload.discount else Decimal("0"), gross_added))
             created = not bill.line_items
-            changed.append((bill, created, discount, await add_lines(session, bill, lines)))
+            added = await add_lines(session, bill, lines)
+            changed.append((bill, created, discount, added))
+            for line in added:
+                if line.source in ("package", "card"):      # HMS-R053: what it gives is ordered, followed and applied
+                    sell = packages.sell if line.source == "package" else health_cards.sell
+                    await sell(session, visit, bill, line, await session.get(Service, line.service_id), current_user)
+                    await covers.lower_todays_fee(session, visit, bill)
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
     if visit.billing_started_at is None:

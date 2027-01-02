@@ -67,6 +67,9 @@ const KINDS = {
     refunded: ['Refunded', 'neutral'],
     partially_refunded: ['Part-refunded', 'neutral'],
   },
+  package: { unpaid: ['Not paid', 'waiting'], paid: ['Paid', 'done'], ended: ['Cancelled or refunded', 'neutral'] },
+  card: { unpaid: ['Not paid', 'waiting'], later: ['Starts later', 'neutral'], active: ['In use', 'done'] },
+  packagePart: { open: ['To do', 'neutral'], started: ['Started', 'active'], done: ['Done', 'done'] },
   dispense: {
     draft: ['Not started', 'neutral'],
     validated: ['Checked', 'active'],

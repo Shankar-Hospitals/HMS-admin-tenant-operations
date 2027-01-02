@@ -1334,7 +1334,7 @@ Priority: P0 must be fixed before the stage it blocks, P1 next, P2 useful, P3 la
 | Risks | Layout needs lab sign-off |
 | Rollback | Keep upload |
 | Business approval required | Yes, BD-04 |
-| Status | Proposed, not started |
+| Status | Done, waiting for review; the layout needs the lab head's yes. BD-04 default used (a second person verifies, when the hospital turns it on) |
 
 ### HMS-R051
 
@@ -1358,7 +1358,7 @@ Priority: P0 must be fixed before the stage it blocks, P1 next, P2 useful, P3 la
 | Risks | None |
 | Rollback | Fall back to the hospital value |
 | Business approval required | Yes, BD-05 |
-| Status | Proposed, not started |
+| Status | Done, waiting for review. BD-05 default used (HMS-R007); no department has its own time until an administrator sets one |
 
 ### HMS-R052
 
@@ -1382,7 +1382,7 @@ Priority: P0 must be fixed before the stage it blocks, P1 next, P2 useful, P3 la
 | Risks | Payer rules vary |
 | Rollback | Keep the button hidden |
 | Business approval required | Yes, BD-21 |
-| Status | Proposed, not started |
+| Status | Left out: the hospital has no insurance in OPD (BD-21, 1 January 2027) |
 
 ### HMS-R053
 
@@ -1406,7 +1406,7 @@ Priority: P0 must be fixed before the stage it blocks, P1 next, P2 useful, P3 la
 | Risks | None yet |
 | Rollback | Per task |
 | Business approval required | Yes, BD-21 |
-| Status | Proposed, not started |
+| Status | Packages (A-31, with health cards) and doctor share (A-32) and the Tally file (A-33) done, waiting for review; a trial import in a real Tally is open. Pharmacy barcodes (A-34) not started |
 
 ### HMS-R054
 
@@ -1454,7 +1454,7 @@ Priority: P0 must be fixed before the stage it blocks, P1 next, P2 useful, P3 la
 | Risks | Signs everyone out once |
 | Rollback | Revert |
 | Business approval required | No |
-| Status | Proposed, not started |
+| Status | Done, waiting for review. The policy is enforced at once, after the whole browser suite ran with it; a Razorpay payment is still to be tried |
 
 ### HMS-R056
 

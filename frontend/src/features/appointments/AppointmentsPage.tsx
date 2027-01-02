@@ -84,7 +84,7 @@ function CheckInConfirmModal({
   const [payMode, setPayMode] = useState<'cash' | 'online'>('cash')
   const [payError, setPayError] = useState('')
 
-  const fee = doctor?.consultation_fee ?? 0
+  const listFee = doctor?.consultation_fee ?? 0
 
   // Fetch last visit history for follow-up check
   const { data: history = [] } = useQuery({
@@ -101,8 +101,9 @@ function CheckInConfirmModal({
   const daysDiff = lastVisit ? Math.floor((today.getTime() - new Date(lastVisit).setHours(0, 0, 0, 0)) / 86400000) : null
   // A-17: the server applies the doctor's free follow-up rule at check-in; this is its preview.
   const { data: followUp } = useFollowUpEligibility(appt.patient_id, appt.doctor_id)
-  const waiveFee = fee > 0 && !!followUp?.eligible
-  const isFollowUp = waiveFee
+  const isFollowUp = listFee > 0 && !!followUp?.eligible
+  const waiveFee = isFollowUp || (listFee > 0 && followUp?.to_pay != null && Number(followUp.to_pay) === 0)      // HMS-R053: a package or card
+  const fee = waiveFee || followUp?.to_pay == null ? listFee : Number(followUp.to_pay)
   const lastVisitLabel = lastVisit
     ? `${lastVisit.toLocaleDateString('en-GB')} (${daysDiff === 0 ? 'today' : daysDiff === 1 ? '1 day ago' : `${daysDiff} days ago`})`
     : null
@@ -163,7 +164,8 @@ function CheckInConfirmModal({
             {fee > 0 && (
               <ConfirmRow
                 label="Consultation Fee"
-                value={waiveFee ? 'Free (follow-up)' : `₹${fee}`}
+                value={waiveFee ? (isFollowUp ? 'Free (follow-up)' : 'Nothing to pay') : `₹${fee}`}
+                sub={!waiveFee && followUp?.covered_by ? `₹${listFee} before ${followUp.covered_by}` : undefined}
                 highlight={waiveFee ? 'green' : 'blue'}
               />
             )}
@@ -172,8 +174,8 @@ function CheckInConfirmModal({
           {/* Free follow-up (A-17: decided by the doctor's rule on the server) */}
           {waiveFee && (
             <div className="bg-green-50 border border-green-200 rounded-xl px-4 py-3">
-              <p className="text-sm font-medium text-green-800">Free follow-up — no consultation fee</p>
-              <p className="text-xs text-green-700 mt-0.5">{followUp?.reason}</p>
+              <p className="text-sm font-medium text-green-800">{isFollowUp ? 'Free follow-up — no consultation fee' : 'Already paid: no consultation fee'}</p>
+              <p className="text-xs text-green-700 mt-0.5">{isFollowUp ? followUp?.reason : followUp?.covered_by}</p>
             </div>
           )}
 

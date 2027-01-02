@@ -120,7 +120,7 @@ export default function QueuePage() {
   // A-17: the server applies the doctor's free follow-up rule at check-in; this is its preview.
   const { data: followUp } = useFollowUpEligibility(
     issueStep === 'confirm' ? selectedPatient?.id : undefined, selectedDoctorId || undefined)
-  const waiveFee = !!followUp?.eligible
+  const waiveFee = !!followUp?.eligible || (followUp?.to_pay != null && Number(followUp.to_pay) === 0)      // HMS-R053: a package or card
 
   const { data: deptDoctors = [] } = useQuery<Doctor[]>({
     queryKey: ['doctors', 'by-dept', selectedDeptId],
@@ -697,7 +697,8 @@ export default function QueuePage() {
       {issueForm && issueStep === 'confirm' && (() => {
         const selDoctor = deptDoctors.find(d => d.id === selectedDoctorId) ?? null
         const selDept = departments.find(d => d.id === selectedDeptId) ?? null
-        const fee = selDoctor?.consultation_fee ?? 0
+        const listFee = selDoctor?.consultation_fee ?? 0
+        const fee = waiveFee || followUp?.to_pay == null ? listFee : Number(followUp.to_pay)
 
         // Last visit calculation
         const today = new Date(); today.setHours(0, 0, 0, 0)
@@ -706,7 +707,7 @@ export default function QueuePage() {
         )
         const lastVisit = pastVisits.length > 0 ? new Date(pastVisits[0].visit_date) : null
         const daysDiff = lastVisit ? Math.floor((today.getTime() - new Date(lastVisit).setHours(0,0,0,0)) / 86400000) : null
-        const isFollowUp = waiveFee
+        const isFollowUp = !!followUp?.eligible
         const lastVisitLabel = lastVisit
           ? `${lastVisit.toLocaleDateString('en-GB')} (${daysDiff === 0 ? 'today' : daysDiff === 1 ? '1 day ago' : `${daysDiff} days ago`})`
           : null
@@ -736,15 +737,15 @@ export default function QueuePage() {
                     />
                   )}
                   {fee > 0 && (
-                    <ConfirmRow label="Consultation Fee" value={waiveFee ? 'Free (follow-up)' : `₹${fee}`} highlight={waiveFee ? 'green' : 'blue'} />
+                    <ConfirmRow label="Consultation Fee" value={waiveFee ? (followUp?.eligible ? 'Free (follow-up)' : 'Nothing to pay') : `₹${fee}`} sub={!waiveFee && followUp?.covered_by ? `₹${listFee} before ${followUp.covered_by}` : undefined} highlight={waiveFee ? 'green' : 'blue'} />
                   )}
                 </div>
 
                 {/* Free follow-up (A-17: decided by the doctor's rule on the server) */}
                 {waiveFee && (
                   <div className="bg-green-50 border border-green-200 rounded-xl px-4 py-3">
-                    <p className="text-sm font-medium text-green-800">Free follow-up — no consultation fee</p>
-                    <p className="text-xs text-green-700 mt-0.5">{followUp?.reason}</p>
+                    <p className="text-sm font-medium text-green-800">{followUp?.eligible ? 'Free follow-up — no consultation fee' : 'Already paid: no consultation fee'}</p>
+                    <p className="text-xs text-green-700 mt-0.5">{followUp?.eligible ? followUp.reason : followUp?.covered_by}</p>
                   </div>
                 )}
 

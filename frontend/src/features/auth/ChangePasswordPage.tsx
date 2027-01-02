@@ -46,11 +46,11 @@ export default function ChangePasswordPage() {
   const onSubmit = async (data: FormValues) => {
     setServerError(null)
     try {
-      const res = await apiClient.post<{ access_token: string; refresh_token: string; must_change_password: boolean }>('/auth/change-password', {
+      const res = await apiClient.post<{ access_token: string; must_change_password: boolean }>('/auth/change-password', {
         current_password: data.current_password,
         new_password: data.new_password,
       })
-      useAuthStore.getState().setTokens(res.data.access_token, res.data.refresh_token)
+      useAuthStore.getState().setToken(res.data.access_token)
       setSuccess(true)
       reset()
     } catch (err: unknown) {

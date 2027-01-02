@@ -43,6 +43,11 @@ async def payments(session: AsyncSession, orders: Iterable[LabOrder]) -> dict[uu
     if not orders:
         return {}
     found: dict[uuid.UUID, bool] = {}
+    of_package = {o.id: o.patient_package_id for o in orders if o.patient_package_id}
+    if of_package:      # A-31: paid with the package; once that has ended they are ordinary tests again
+        from app.services.packages import standing
+        states_ = await standing(session, set(of_package.values()))
+        found = {order_id: states_[p] == "paid" for order_id, p in of_package.items() if states_[p] != "ended"}
     for order_id, total, paid in (await session.execute(select(
             Invoice.lab_order_id, Invoice.total, Invoice.paid_amount).where(
             Invoice.lab_order_id.in_([o.id for o in orders]), Invoice.status.not_in(CLOSED_INVOICE_STATUSES)))).all():

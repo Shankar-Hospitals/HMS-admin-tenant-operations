@@ -165,6 +165,7 @@ class PatientHistoryLabResult(BaseModel):
     results: Optional[Dict[str, Any]] = None
     reported_at: datetime
     report_url: Optional[str] = None
+    corrected_at: Optional[datetime] = None     # HMS-R050
 
 
 class PatientHistoryLabOrder(BaseModel):

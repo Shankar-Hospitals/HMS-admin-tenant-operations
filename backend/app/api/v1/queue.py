@@ -277,6 +277,7 @@ async def issue_token(
     # A-14: open the visit's consolidated bill with the consultation line (or a ₹0 paid bill for a waived follow-up)
     invoice = await registration_bill(session, visit, doctor, fee, waive_fee=waive_fee,
                                       uhid=patient.uhid, now=now)
+    needs_payment = needs_payment and invoice.balance > 0        # A-31: or it is part of a package
 
     await session.commit()
     await session.refresh(token)

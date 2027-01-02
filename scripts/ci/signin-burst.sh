@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # Sign-in burst (HMS-R025): runs the HMS nginx site with a stand-in for the API and checks its limits from one address.
 # 50 people can sign in at the same moment and 100 open pages can renew their session; a flood of sign-ins is refused.
+# Also checks that every kind of answer carries the security headers (HMS-R055).
 # Needs nginx, openssl, curl and python3. Uses its own ports and folder; does not touch an installed nginx.
 set -euo pipefail
 cd "$(dirname "${BASH_SOURCE[0]}")/../.."
@@ -17,8 +18,10 @@ openssl req -x509 -newkey rsa:2048 -nodes -days 1 -subj /CN=localhost -keyout "$
 sed "s/127\.0\.0\.1:8100/127.0.0.1:$api/" infra/nginx/hms-proxy.conf > "$work/hms-proxy.conf"
 sed -e "s/HMS_DOMAIN/localhost/g; s/listen 80;/listen 127.0.0.1:$http;/; s/listen 443 ssl/listen 127.0.0.1:$https ssl/; /listen \[::\]/d" \
     -e "s#/etc/letsencrypt/live/localhost/fullchain.pem#$work/cert.pem#; s#/etc/letsencrypt/live/localhost/privkey.pem#$work/key.pem#" \
-    -e "s#/etc/nginx/hms-proxy.conf#$work/hms-proxy.conf#; s#/var/log/nginx#$work#; s#/var/www/hms#$work#" \
+    -e "s#/etc/nginx/hms-proxy.conf#$work/hms-proxy.conf#; s#/etc/nginx/hms-headers.conf#$work/hms-headers.conf#; s#/var/log/nginx#$work#; s#/var/www/hms#$work#" \
     infra/nginx/hms-site.conf.example > "$work/site.conf"
+cp infra/nginx/hms-headers.conf "$work/"
+mkdir "$work/assets"; echo '<!doctype html>' > "$work/index.html"; echo '1' > "$work/assets/app.js"
 cat > "$work/nginx.conf" <<CONF
 pid $work/nginx.pid;
 error_log $work/error.log;
@@ -48,6 +51,16 @@ PY
 python3 "$work/api.py" "$api" & stub=$!
 nginx -e "$work/error.log" -p "$work" -c "$work/nginx.conf"
 sleep 1
+
+# HMS-R055: the page, its scripts and the API. A location with its own add_header loses those of the server block.
+for path in / /doctor/queue /assets/app.js /api/v1/patients; do
+    headers="$(curl -sk -o /dev/null -D - "https://localhost:$https$path" | tr -d '\r')"
+    for name in Strict-Transport-Security X-Content-Type-Options X-Frame-Options Referrer-Policy Content-Security-Policy; do
+        grep -qi "^$name: " <<< "$headers" || { echo "$path has no $name"; exit 1; }
+    done
+    policy="$(grep -i '^Content-Security-Policy: ' <<< "$headers")"
+    grep -q "script-src 'self' https://\*.razorpay.com;" <<< "$policy" || { echo "$path allows other scripts: $policy"; exit 1; }
+done
 
 # count <path> <requests>: how many were let through
 count() {

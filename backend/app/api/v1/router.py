@@ -23,6 +23,9 @@ from app.api.v1.integrations import router as integrations_router, webhook_route
 from app.api.v1.doctors import router as doctors_router
 from app.api.v1.facilities import router as facilities_router
 from app.api.v1.tariff import router as tariff_router
+from app.api.v1.doctor_share import router as doctor_share_router
+from app.api.v1.tally import router as tally_router
+from app.api.v1.patient_packages import router as packages_router
 from app.api.v1.doctor_schedules import router as doctor_schedules_router
 from app.api.v1.disruptions import router as disruptions_router
 from app.api.v1.lab import router as lab_router
@@ -95,6 +98,9 @@ api_router.include_router(notifications_router, prefix="/notifications", tags=["
 api_router.include_router(notification_templates_router, prefix="/notification-templates", tags=["notifications"], **_tenant_guard)
 api_router.include_router(facilities_router, prefix="/facilities", tags=["facilities"], **_tenant_guard)
 api_router.include_router(tariff_router, prefix="/tariff", tags=["tariff"], **_tenant_guard)
+api_router.include_router(doctor_share_router, prefix="/doctor-share", tags=["billing"], **_tenant_guard)  # A-32
+api_router.include_router(tally_router, prefix="/tally", tags=["billing"], **_tenant_guard)  # A-33
+api_router.include_router(packages_router, prefix="/patient-packages", tags=["billing"], **_tenant_guard)  # A-31
 api_router.include_router(online_payments_router, prefix="/billing", tags=["billing"], **_tenant_guard)  # HMS-R047; before /billing/{id}
 api_router.include_router(billing_router, prefix="/billing", tags=["billing"], **_tenant_guard)
 api_router.include_router(billing_webhook_router, prefix="/billing", tags=["billing"])  # no guard — Razorpay webhook
